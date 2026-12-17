@@ -10,6 +10,7 @@ use ShipMonk\MySqlParser\Ast\Statement\ColumnAssignment;
 use ShipMonk\MySqlParser\Ast\Statement\DeleteStatement;
 use ShipMonk\MySqlParser\Ast\Statement\DmlOption;
 use ShipMonk\MySqlParser\Ast\Statement\GenericStatement;
+use ShipMonk\MySqlParser\Ast\Statement\InsertRowAlias;
 use ShipMonk\MySqlParser\Ast\Statement\InsertStatement;
 use ShipMonk\MySqlParser\Ast\Statement\SelectStatement;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
@@ -130,12 +131,7 @@ final class DmlParser
             }
         }
 
-        if ($aliasAllowed && !$isReplace && $tokens->tryKeyword('AS')) {
-            $tokens->expectIdentifier('alias');
-            if ($tokens->isSymbol('(')) {
-                $queries->parseIdentifierList();
-            }
-        }
+        $rowAlias = $aliasAllowed && !$isReplace && $tokens->isKeyword('AS') ? $this->parseRowAlias() : null;
 
         $onDuplicateKeyUpdate = [];
         if (!$isReplace && $tokens->tryKeyword('ON')) {
@@ -144,9 +140,25 @@ final class DmlParser
         }
 
         return $tokens->locate(
-            new InsertStatement($isReplace, $options, $table, $partitions, $columns, $rows, $assignments, $query, $onDuplicateKeyUpdate),
+            new InsertStatement($isReplace, $options, $table, $partitions, $columns, $rows, $assignments, $query, $rowAlias, $onDuplicateKeyUpdate),
             $start,
         );
+    }
+
+    /**
+     * `AS alias [(column, ...)]`
+     *
+     * @throws SqlSyntaxException
+     */
+    private function parseRowAlias(): InsertRowAlias
+    {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+        $tokens->expectKeyword('AS');
+        $name = $tokens->expectIdentifier('alias');
+        $columns = $tokens->isSymbol('(') ? $this->session->queries->parseIdentifierList() : [];
+
+        return $tokens->locate(new InsertRowAlias($name, $columns), $start);
     }
 
     /**
@@ -222,6 +234,8 @@ final class DmlParser
             $options[] = DmlOption::from($option);
         }
 
+        $alias = null;
+        $partitions = [];
         $references = [];
         $orderBy = [];
         $limit = null;
@@ -233,7 +247,7 @@ final class DmlParser
             $references = $queries->parseTableReferenceList();
             $where = $tokens->tryKeyword('WHERE') ? $this->session->expressions->parseExpression() : null;
 
-            return $tokens->locate(new DeleteStatement($with, $options, $targets, $references, $where, $orderBy, $limit), $start);
+            return $tokens->locate(new DeleteStatement($with, $options, $targets, $alias, $partitions, $references, $where, $orderBy, $limit), $start);
         }
 
         $targets = $this->parseDeleteTargets();
@@ -243,16 +257,16 @@ final class DmlParser
             $references = $queries->parseTableReferenceList();
             $where = $tokens->tryKeyword('WHERE') ? $this->session->expressions->parseExpression() : null;
 
-            return $tokens->locate(new DeleteStatement($with, $options, $targets, $references, $where, $orderBy, $limit), $start);
+            return $tokens->locate(new DeleteStatement($with, $options, $targets, $alias, $partitions, $references, $where, $orderBy, $limit), $start);
         }
 
         if (count($targets) > 1 || $this->lastTargetHadWildcard) {
             throw $tokens->error('expected USING');
         }
 
-        $queries->tryParseAlias(allowString: false);
+        $alias = $queries->tryParseAlias(allowString: false);
         if ($tokens->tryKeyword('PARTITION')) {
-            $queries->parseIdentifierList();
+            $partitions = $queries->parseIdentifierList();
         }
 
         $where = $tokens->tryKeyword('WHERE') ? $this->session->expressions->parseExpression() : null;
@@ -264,7 +278,7 @@ final class DmlParser
 
         $limit = $tokens->isKeyword('LIMIT') ? $this->parseSimpleLimit() : null;
 
-        return $tokens->locate(new DeleteStatement($with, $options, $targets, $references, $where, $orderBy, $limit), $start);
+        return $tokens->locate(new DeleteStatement($with, $options, $targets, $alias, $partitions, $references, $where, $orderBy, $limit), $start);
     }
 
     /**

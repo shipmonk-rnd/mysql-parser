@@ -13,9 +13,9 @@ final class QueryExpression extends Node
 {
 
     /**
-     * @param list<OrderByItem> $orderBy
-     * @param IntoClause|null   $into    INTO at the end of the query. INTO after the select list is in SelectSpecification.
-     * @param list<string>      $locking upper-case locking clauses, e.g. `FOR UPDATE` or `LOCK IN SHARE MODE`
+     * @param list<OrderByItem>   $orderBy
+     * @param IntoClause|null     $into    INTO at the end of the query. INTO after the select list is in SelectSpecification.
+     * @param list<LockingClause> $locking
      */
     public function __construct(
         public readonly ?WithClause $with,
@@ -30,7 +30,8 @@ final class QueryExpression extends Node
 
     public function getChildren(): array
     {
-        return self::collect($this->with, $this->body, $this->orderBy, $this->limit, $this->into);
+        // INTO can be before or after the locking clauses
+        return self::collectInSourceOrder($this->with, $this->body, $this->orderBy, $this->limit, $this->into, $this->locking);
     }
 
     /**

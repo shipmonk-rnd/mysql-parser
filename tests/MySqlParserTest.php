@@ -830,7 +830,8 @@ final class MySqlParserTest extends TestCase
         $query = $statement->query;
         self::assertNull($query->with);
         self::assertNull($query->getInto());
-        self::assertSame(['FOR UPDATE SKIP LOCKED'], $query->locking);
+        self::assertCount(1, $query->locking);
+        self::assertSame('FOR UPDATE SKIP LOCKED', $query->locking[0]->getSql());
         self::assertCount(2, $query->orderBy);
         self::assertSame(SortDirection::Desc, $query->orderBy[0]->direction);
         self::assertNull($query->orderBy[1]->direction);

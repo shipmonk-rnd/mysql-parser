@@ -1824,7 +1824,7 @@ final class ExpressionParser
         return $this->parseSignedLiteral();
     }
 
-    private static function userVariableName(Token $token): string
+    public static function userVariableName(Token $token): string
     {
         $name = substr($token->text, 1);
         $quote = $name[0];
