@@ -2,11 +2,16 @@
 
 namespace ShipMonk\MySqlParserTests\Ast;
 
+use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterColumn;
+use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
 use ShipMonk\MySqlParser\Ast\Expression\Literal;
 use ShipMonk\MySqlParser\Ast\Expression\LiteralType;
+use ShipMonk\MySqlParser\Ast\QualifiedName;
 use ShipMonk\MySqlParser\MySqlParser;
+use ShipMonk\MySqlParser\Printer\SqlPrinter;
 
 final class LiteralTest extends TestCase
 {
@@ -34,6 +39,17 @@ final class LiteralTest extends TestCase
             self::assertSame($charset, $literals[0]->charset);
             self::assertSame($sql, $literals[0]->getSql());
         }
+    }
+
+    public function testPrinterDoesNotDropCharsetOfHandBuiltLiteral(): void
+    {
+        $setDefault = new AlterColumn('a', setDefault: new Literal(LiteralType::String, 'x', 'latin1'), dropDefault: false, visible: null);
+        $statement = new AlterTableStatement(new QualifiedName(null, 't'), [$setDefault], [], null, null, null, null, false);
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('that the parser did not create');
+
+        (new SqlPrinter())->print($statement);
     }
 
     /**

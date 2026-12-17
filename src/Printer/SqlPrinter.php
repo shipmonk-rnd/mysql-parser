@@ -725,9 +725,7 @@ final class SqlPrinter
 
     private function hasCharsetIntroducer(Literal $literal): bool
     {
-        $first = $literal->getSql()[0] ?? "'";
-
-        return $first !== "'" && $first !== '"';
+        return $literal->charset !== null;
     }
 
     /**
