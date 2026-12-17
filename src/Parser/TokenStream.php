@@ -77,9 +77,6 @@ final class TokenStream
     public function skip(int $count): void
     {
         $this->position += $count;
-        if ($this->position > $this->lastIndex) {
-            $this->position = $this->lastIndex;
-        }
     }
 
     public function peek(int $ahead = 0): Token

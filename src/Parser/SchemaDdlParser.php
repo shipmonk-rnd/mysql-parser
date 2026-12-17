@@ -8,6 +8,7 @@ use ShipMonk\MySqlParser\Ast\Statement\Statement;
 use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
 use ShipMonk\MySqlParser\Lexer\TokenType;
 use ShipMonk\MySqlParser\SqlSyntaxException;
+use function intval;
 
 /**
  * CREATE, ALTER and DROP of the schema objects other than tables and indexes:
@@ -507,8 +508,13 @@ final class SchemaDdlParser
             $count++;
             if ($alter && $tokens->tryKeywords('READ', 'ONLY')) {
                 $tokens->trySymbol('=');
-                if (!$tokens->tryKeyword('DEFAULT') && $tokens->tryType(TokenType::Integer) === null) {
-                    throw $tokens->error('expected 0, 1 or DEFAULT');
+                if (!$tokens->tryKeyword('DEFAULT')) {
+                    $position = $tokens->getPosition();
+                    $value = intval($this->session->tableDdl->parseNumber(), 0);
+                    if ($value !== 0 && $value !== 1) {
+                        $tokens->rewind($position);
+                        throw $tokens->error('expected 0, 1 or DEFAULT');
+                    }
                 }
                 continue;
             }

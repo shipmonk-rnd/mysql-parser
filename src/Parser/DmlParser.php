@@ -349,12 +349,7 @@ final class DmlParser
      */
     private function parseColumnReference(): Identifier
     {
-        $column = $this->session->expressions->parseIdentifier(allowJsonOperator: false);
-        if (!$column instanceof Identifier) {
-            throw $this->tokens->error('expected column name');
-        }
-
-        return $column;
+        return $this->session->expressions->parseIdentifier(allowJsonOperator: false);
     }
 
     /**

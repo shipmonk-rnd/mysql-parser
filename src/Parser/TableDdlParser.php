@@ -3,6 +3,7 @@
 namespace ShipMonk\MySqlParser\Parser;
 
 use BackedEnum;
+use LogicException;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddCheck;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddColumns;
@@ -851,7 +852,7 @@ final class TableDdlParser
     /**
      * @throws SqlSyntaxException
      */
-    private function parseNumber(): string
+    public function parseNumber(): string
     {
         $token = $this->tokens->peek();
         if (
@@ -1007,9 +1008,7 @@ final class TableDdlParser
 
                     return $tokens->locate(new TableOption(TableOption::COLLATE, $dataTypes->parseCollationName(), TableOptionValueKind::Name), $start);
                 }
-                if (!$dataTypes->tryCharacterSetKeyword()) {
-                    throw $tokens->error('expected CHARACTER SET or COLLATE');
-                }
+                $dataTypes->tryCharacterSetKeyword();
                 $tokens->trySymbol('=');
 
                 return $tokens->locate(new TableOption(TableOption::CHARACTER_SET, $dataTypes->parseCharsetName(), TableOptionValueKind::Name), $start);
@@ -1051,7 +1050,7 @@ final class TableDdlParser
                 return $tokens->locate(new TableOption($name, $this->parseNumber(), TableOptionValueKind::Number), $start);
 
             default:
-                throw $tokens->error('expected table option');
+                throw new LogicException("Unknown table option {$name}");
         }
     }
 
@@ -1181,18 +1180,12 @@ final class TableDdlParser
                 } else {
                     $tokens->expectKeyword('IN');
                     if ($tokens->isSymbol('(') && $tokens->isSymbol('(', 1)) {
-                        // ((a, b), (c, d)) for LIST COLUMNS with several columns, or ((a + b), c) with an expression in parentheses
-                        $position = $tokens->getPosition();
-                        try {
-                            $tokens->next();
-                            do {
-                                $this->parsePartitionValueList();
-                            } while ($tokens->trySymbol(','));
-                            $tokens->expectSymbol(')');
-                        } catch (SqlSyntaxException $e) {
-                            $tokens->rewind($position);
+                        // ((a, b), (c, d)) for LIST COLUMNS with several columns
+                        $tokens->next();
+                        do {
                             $this->parsePartitionValueList();
-                        }
+                        } while ($tokens->trySymbol(','));
+                        $tokens->expectSymbol(')');
                     } else {
                         $this->parsePartitionValueList();
                     }

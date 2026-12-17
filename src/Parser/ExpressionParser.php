@@ -728,6 +728,8 @@ final class ExpressionParser
     /**
      * Column reference: ident, ident.ident or ident.ident.ident, optionally followed by a JSON path operator.
      *
+     * @return ($allowJsonOperator is true ? Expression : Identifier)
+     *
      * @throws SqlSyntaxException
      */
     public function parseIdentifier(bool $allowJsonOperator = true): Expression
@@ -876,11 +878,7 @@ final class ExpressionParser
         $hasParenthesis = $tokens->trySymbol('(');
         $columns = [];
         do {
-            $column = $this->parseIdentifier(allowJsonOperator: false);
-            if (!$column instanceof Identifier) {
-                throw $tokens->error('expected column name');
-            }
-            $columns[] = $column;
+            $columns[] = $this->parseIdentifier(allowJsonOperator: false);
         } while ($tokens->trySymbol(','));
         if ($hasParenthesis) {
             $tokens->expectSymbol(')');

@@ -4,27 +4,25 @@ namespace ShipMonk\MySqlParserTests\Server;
 
 use PDO;
 use PDOException;
-use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\DataProviderExternal;
 use PHPUnit\Framework\TestCase;
 use ShipMonk\MySqlParser\Lexer\Lexer;
 use ShipMonk\MySqlParser\Lexer\Token;
 use ShipMonk\MySqlParser\Lexer\TokenType;
 use ShipMonk\MySqlParser\MySqlParser;
 use ShipMonk\MySqlParser\SqlSyntaxException;
+use ShipMonk\MySqlParserTests\StatementFile;
 use function array_map;
 use function array_pop;
 use function array_splice;
 use function count;
-use function file_get_contents;
 use function getenv;
 use function implode;
 use function is_int;
 use function mt_rand;
 use function mt_srand;
-use function preg_split;
 use function strlen;
 use function substr;
-use function trim;
 
 /**
  * Compares the parser with the syntax check of the real MySQL server.
@@ -68,7 +66,7 @@ final class ServerAgreementTest extends TestCase
         'FROM',
     ];
 
-    #[DataProvider('provideAcceptedStatements')]
+    #[DataProviderExternal(StatementFile::class, 'provideAccepted')]
     public function testServerAndParserAcceptStatement(string $sql): void
     {
         $serverErrorCode = self::getServerErrorCode(self::createPdo(), $sql);
@@ -78,7 +76,7 @@ final class ServerAgreementTest extends TestCase
         self::assertNull(self::getParserError($sql));
     }
 
-    #[DataProvider('provideRejectedStatements')]
+    #[DataProviderExternal(StatementFile::class, 'provideRejected')]
     public function testServerAndParserRejectStatement(string $sql): void
     {
         self::assertSame(self::ER_PARSE_ERROR, self::getServerErrorCode(self::createPdo(), $sql), 'The server must reject the statement.');
@@ -97,7 +95,7 @@ final class ServerAgreementTest extends TestCase
         $acceptedByServer = 0;
         $falseRejects = [];
 
-        foreach (self::readStatements('accepted') as $sql) {
+        foreach (StatementFile::provideAccepted() as [$sql]) {
             $tokens = self::getTokenTexts($lexer, $sql);
 
             for ($i = 0; $i < self::MUTANTS_PER_STATEMENT; $i++) {
@@ -116,40 +114,6 @@ final class ServerAgreementTest extends TestCase
 
         self::assertGreaterThan(100, $acceptedByServer);
         self::assertSame([], $falseRejects);
-    }
-
-    /**
-     * @return iterable<array{string}>
-     */
-    public static function provideAcceptedStatements(): iterable
-    {
-        foreach (self::readStatements('accepted') as $sql) {
-            yield [$sql];
-        }
-    }
-
-    /**
-     * @return iterable<array{string}>
-     */
-    public static function provideRejectedStatements(): iterable
-    {
-        foreach (self::readStatements('rejected') as $sql) {
-            yield [$sql];
-        }
-    }
-
-    /**
-     * @return list<string>
-     */
-    private static function readStatements(string $name): array
-    {
-        $content = file_get_contents(__DIR__ . "/../Data/{$name}.sql");
-        self::assertNotFalse($content);
-
-        $statements = preg_split('~\n;\n~', trim($content));
-        self::assertNotFalse($statements);
-
-        return $statements;
     }
 
     private static function createPdo(): PDO

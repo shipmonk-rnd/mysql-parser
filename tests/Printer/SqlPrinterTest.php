@@ -2,12 +2,16 @@
 
 namespace ShipMonk\MySqlParserTests\Printer;
 
+use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddColumn;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\ColumnPosition;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateTableStatement;
+use ShipMonk\MySqlParser\Ast\Expression\FunctionCall;
+use ShipMonk\MySqlParser\Ast\QualifiedName;
 use ShipMonk\MySqlParser\MySqlParser;
 use ShipMonk\MySqlParser\Printer\SqlPrinter;
 use function array_reverse;
@@ -325,6 +329,17 @@ final class SqlPrinterTest extends TestCase
 
         self::assertSame("ALTER TABLE test\nADD COLUMN name VARCHAR(255),\nALGORITHM INSTANT", (new SqlPrinter(indent: ''))->print($statement));
         self::assertSame("ALTER TABLE test\n\tADD COLUMN name VARCHAR(255),\n\tALGORITHM INSTANT", (new SqlPrinter(indent: "\t"))->print($statement));
+    }
+
+    public function testExpressionBuiltWithoutParserIsNotPrinted(): void
+    {
+        $setDefault = new AlterColumn('a', setDefault: new FunctionCall('NOW', []), dropDefault: false, visible: null);
+        $statement = new AlterTableStatement(new QualifiedName(null, 't'), [$setDefault], [], null, null, null, null, false);
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('that the parser did not create');
+
+        (new SqlPrinter())->print($statement);
     }
 
     public function testPrintsStatementsBuiltFromParsedParts(): void

@@ -146,6 +146,13 @@ final class MySqlParserTest extends TestCase
         }
     }
 
+    public function testNullByteIsSkipped(): void
+    {
+        $statement = (new MySqlParser())->parseSingleStatement("SELECT\0 1");
+
+        self::assertSame(StatementKind::Select, $statement->kind);
+    }
+
     public function testSyntaxErrorShortensSourceText(): void
     {
         $parser = new MySqlParser();
@@ -603,6 +610,8 @@ final class MySqlParserTest extends TestCase
         self::assertSame([DataTypeAttribute::Unsigned], $id->type->attributes);
         self::assertTrue($id->autoIncrement);
         self::assertFalse($id->nullable);
+        self::assertFalse($id->hasDefault());
+        self::assertTrue($name->hasDefault());
 
         self::assertSame('BINARY', $uuid->type->name);
         self::assertSame(['16'], $uuid->type->parameters);
