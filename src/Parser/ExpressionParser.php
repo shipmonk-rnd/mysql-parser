@@ -2,6 +2,7 @@
 
 namespace ShipMonk\MySqlParser\Parser;
 
+use ShipMonk\MySqlParser\Ast\Ddl\DataType;
 use ShipMonk\MySqlParser\Ast\Expression\Assignment;
 use ShipMonk\MySqlParser\Ast\Expression\Asterisk;
 use ShipMonk\MySqlParser\Ast\Expression\BetweenOperation;
@@ -19,6 +20,9 @@ use ShipMonk\MySqlParser\Ast\Expression\InOperation;
 use ShipMonk\MySqlParser\Ast\Expression\IntervalExpression;
 use ShipMonk\MySqlParser\Ast\Expression\IntervalUnit;
 use ShipMonk\MySqlParser\Ast\Expression\IsOperation;
+use ShipMonk\MySqlParser\Ast\Expression\JsonFallback;
+use ShipMonk\MySqlParser\Ast\Expression\JsonFallbackKind;
+use ShipMonk\MySqlParser\Ast\Expression\JsonValueExpression;
 use ShipMonk\MySqlParser\Ast\Expression\LikeOperation;
 use ShipMonk\MySqlParser\Ast\Expression\Literal;
 use ShipMonk\MySqlParser\Ast\Expression\LiteralType;
@@ -1023,7 +1027,7 @@ final class ExpressionParser
         $name = $tokens->peek()->upper;
         if ($tokens->isSymbol('(', 1)) {
             $call = $this->tryParseSpecialFunctionCall($name);
-            assert($call !== null);
+            assert($call instanceof FunctionCall);
 
             return $call;
         }
@@ -1121,11 +1125,11 @@ final class ExpressionParser
     /**
      * Reads a function whose call syntax the grammar defines by its name. The current token is the name and `(` follows.
      *
-     * @return FunctionCall|null null when the name has no rule of its own
+     * @return Expression|null null when the name has no rule of its own
      *
      * @throws SqlSyntaxException
      */
-    private function tryParseSpecialFunctionCall(string $name): ?FunctionCall
+    private function tryParseSpecialFunctionCall(string $name): ?Expression
     {
         $tokens = $this->tokens;
         $start = $tokens->getPosition();
@@ -1392,16 +1396,14 @@ final class ExpressionParser
 
             case 'JSON_VALUE':
                 $tokens->skip(2);
-                $arguments = [$this->parseSimpleExpression()];
+                $document = $this->parseSimpleExpression();
                 $tokens->expectSymbol(',');
-                $arguments[] = $this->parseTextLiteral('JSON path');
-                if ($tokens->tryKeyword('RETURNING')) {
-                    $this->parseCastType();
-                }
-                $this->parseJsonOnEmptyOrError(errorFirstAllowed: false);
+                $path = $this->parseTextLiteral('JSON path');
+                $returning = $tokens->tryKeyword('RETURNING') ? $this->parseCastType() : null;
+                [$onEmpty, $onError] = $this->parseJsonOnEmptyOrError(errorFirstAllowed: false);
                 $tokens->expectSymbol(')');
 
-                return $tokens->locate(new FunctionCall($name, $arguments), $start);
+                return $tokens->locate(new JsonValueExpression($document, $path, $returning, $onEmpty, $onError), $start);
 
             default:
                 return null;
@@ -1552,32 +1554,35 @@ final class ExpressionParser
      *
      * @throws SqlSyntaxException
      */
-    public function parseCastType(): void
+    public function parseCastType(): DataType
     {
         $tokens = $this->tokens;
-        $type = $tokens->peek()->type === TokenType::Word ? $tokens->peek()->upper : '';
+        $start = $tokens->getPosition();
+        $token = $tokens->peek();
+        $name = strtoupper($token->text);
+        $parameters = [];
+        $attributes = [];
+        $charset = null;
 
-        switch ($type) {
+        switch ($token->type === TokenType::Word ? $token->upper : '') {
             case 'BINARY':
+            case 'NCHAR':
+            case 'FLOAT':
                 $tokens->next();
-                $this->tryParseLength();
+                $parameters = $this->tryParseLength();
                 break;
 
             case 'CHAR':
                 $tokens->next();
-                $this->tryParseLength();
-                $this->session->dataTypes->tryParseCharsetWithBinary();
-                break;
-
-            case 'NCHAR':
-                $tokens->next();
-                $this->tryParseLength();
+                $parameters = $this->tryParseLength();
+                [$attributes, $charset] = $this->session->dataTypes->tryParseCharsetWithBinary();
                 break;
 
             case 'NATIONAL':
                 $tokens->next();
                 $tokens->expectKeyword('CHAR');
-                $this->tryParseLength();
+                $name .= ' CHAR';
+                $parameters = $this->tryParseLength();
                 break;
 
             case 'SIGNED':
@@ -1603,15 +1608,15 @@ final class ExpressionParser
             case 'TIME':
             case 'DATETIME':
                 $tokens->next();
-                $this->tryParseDatetimePrecision();
+                $parameters = $this->tryParseDatetimePrecision();
                 break;
 
             case 'DECIMAL':
                 $tokens->next();
                 if ($tokens->trySymbol('(')) {
-                    $tokens->expectUnsignedInteger();
+                    $parameters[] = $tokens->expectUnsignedInteger();
                     if ($tokens->trySymbol(',')) {
-                        $tokens->expectUnsignedInteger();
+                        $parameters[] = $tokens->expectUnsignedInteger();
                     }
                     $tokens->expectSymbol(')');
                 }
@@ -1619,29 +1624,30 @@ final class ExpressionParser
 
             case 'DOUBLE':
                 $tokens->next();
-                $tokens->tryKeyword('PRECISION');
-                break;
-
-            case 'FLOAT':
-                $tokens->next();
-                $this->tryParseLength();
+                if ($tokens->tryKeyword('PRECISION')) {
+                    $name .= ' PRECISION';
+                }
                 break;
 
             default:
                 throw $tokens->error('expected data type');
         }
+
+        return $tokens->locate(new DataType($name, $parameters, values: [], attributes: $attributes, charset: $charset), $start);
     }
 
     /**
      * `(length)`: the grammar accepts an integer or a decimal number
      *
+     * @return list<string>
+     *
      * @throws SqlSyntaxException
      */
-    public function tryParseLength(): ?string
+    private function tryParseLength(): array
     {
         $tokens = $this->tokens;
         if (!$tokens->trySymbol('(')) {
-            return null;
+            return [];
         }
 
         $token = $tokens->peek();
@@ -1651,23 +1657,25 @@ final class ExpressionParser
         $tokens->next();
         $tokens->expectSymbol(')');
 
-        return $token->text;
+        return [$token->text];
     }
 
     /**
+     * @return list<string>
+     *
      * @throws SqlSyntaxException
      */
-    public function tryParseDatetimePrecision(): ?string
+    private function tryParseDatetimePrecision(): array
     {
         $tokens = $this->tokens;
         if (!$tokens->trySymbol('(')) {
-            return null;
+            return [];
         }
 
         $precision = $tokens->expectUnsignedInteger('precision');
         $tokens->expectSymbol(')');
 
-        return $precision;
+        return [$precision];
     }
 
     /**
@@ -1688,29 +1696,41 @@ final class ExpressionParser
      * [{ERROR | NULL | DEFAULT literal} ON EMPTY] [{ERROR | NULL | DEFAULT literal} ON ERROR]
      *
      * @param bool $errorFirstAllowed JSON_TABLE accepts ON ERROR before ON EMPTY
+     * @return array{JsonFallback|null, JsonFallback|null} ON EMPTY and ON ERROR
      *
      * @throws SqlSyntaxException
      */
-    public function parseJsonOnEmptyOrError(bool $errorFirstAllowed): void
+    public function parseJsonOnEmptyOrError(bool $errorFirstAllowed): array
     {
         $tokens = $this->tokens;
-        $seen = [];
+        $onEmpty = null;
+        $onError = null;
 
-        while ($tokens->isAnyKeyword('ERROR', 'NULL', 'DEFAULT')) {
-            if ($tokens->next()->upper === 'DEFAULT') {
-                $this->parseSignedLiteral();
+        while (true) {
+            $start = $tokens->getPosition();
+            $kind = $tokens->tryKeywordOf(JsonFallbackKind::class);
+            if ($kind === null) {
+                return [$onEmpty, $onError];
             }
-            $tokens->expectKeyword('ON');
-            $kind = $tokens->expectAnyKeyword('EMPTY', 'ERROR');
 
-            $isRepeated = isset($seen[$kind]);
-            $isWrongOrder = $kind === 'EMPTY' && isset($seen['ERROR']) && !$errorFirstAllowed;
+            $default = $kind === JsonFallbackKind::Default ? $this->parseSignedLiteral() : null;
+            $tokens->expectKeyword('ON');
+            $isEmpty = $tokens->expectAnyKeyword('EMPTY', 'ERROR') === 'EMPTY';
+
+            $isRepeated = ($isEmpty ? $onEmpty : $onError) !== null;
+            $isWrongOrder = $isEmpty && $onError !== null && !$errorFirstAllowed;
             if ($isRepeated || $isWrongOrder) {
                 $tokens->rewind($tokens->getPosition() - 1);
 
                 throw $tokens->error('unexpected clause');
             }
-            $seen[$kind] = true;
+
+            $fallback = $tokens->locate(new JsonFallback($kind, $default), $start);
+            if ($isEmpty) {
+                $onEmpty = $fallback;
+            } else {
+                $onError = $fallback;
+            }
         }
     }
 
