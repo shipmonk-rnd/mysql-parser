@@ -69,7 +69,6 @@ try {
 
 The AST does not hold every detail yet. Use `getSql()` of the nearest node to read these parts:
 
-- index hints, optimizer hints, window frames and the columns of `JSON_TABLE`
 
 Other facts:
 

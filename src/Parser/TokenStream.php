@@ -16,6 +16,7 @@ use function str_replace;
 use function strcspn;
 use function strlen;
 use function substr;
+use function trim;
 
 /**
  * Cursor over the tokens of one SQL source text.
@@ -254,6 +255,18 @@ final class TokenStream
         }
 
         return $case;
+    }
+
+    /**
+     * Content of an optimizer hint comment, without `/*+` and the end of the comment
+     *
+     * @phpstan-impure
+     */
+    public function tryOptimizerHints(): ?string
+    {
+        $token = $this->tryType(TokenType::OptimizerHint);
+
+        return $token === null ? null : trim(substr($token->text, strlen('/*+'), -strlen('*/')));
     }
 
     public function isSymbol(

@@ -22,17 +22,14 @@ final class WindowSpecification extends Node
         public readonly ?string $baseWindow,
         public readonly array $partitionBy,
         public readonly array $orderBy,
-        public readonly bool $hasFrame,
+        public readonly ?WindowFrame $frame,
     )
     {
     }
 
-    /**
-     * @return list<Expression|OrderByItem>
-     */
     public function getChildren(): array
     {
-        return [...$this->partitionBy, ...$this->orderBy];
+        return self::collect($this->partitionBy, $this->orderBy, $this->frame);
     }
 
 }

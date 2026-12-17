@@ -13,23 +13,24 @@ final class TableName extends TableReference
 {
 
     /**
-     * @param list<string> $partitions
+     * @param list<string>    $partitions
+     * @param list<IndexHint> $indexHints
      */
     public function __construct(
         public readonly QualifiedName $name,
         public readonly ?string $alias,
         public readonly array $partitions,
-        public readonly bool $hasIndexHints,
+        public readonly array $indexHints,
     )
     {
     }
 
     /**
-     * @return list<QualifiedName>
+     * @return list<QualifiedName|IndexHint>
      */
     public function getChildren(): array
     {
-        return [$this->name];
+        return [$this->name, ...$this->indexHints];
     }
 
 }

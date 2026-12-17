@@ -6,6 +6,7 @@ use ShipMonk\MySqlParser\Ast\Expression\Asterisk;
 use ShipMonk\MySqlParser\Ast\Expression\DefaultKeyword;
 use ShipMonk\MySqlParser\Ast\Expression\Expression;
 use ShipMonk\MySqlParser\Ast\Expression\Identifier;
+use ShipMonk\MySqlParser\Ast\Expression\IntervalExpression;
 use ShipMonk\MySqlParser\Ast\Expression\Literal;
 use ShipMonk\MySqlParser\Ast\Expression\LiteralType;
 use ShipMonk\MySqlParser\Ast\Expression\Placeholder;
@@ -16,13 +17,20 @@ use ShipMonk\MySqlParser\Ast\Query\CommonTableExpression;
 use ShipMonk\MySqlParser\Ast\Query\DerivedTable;
 use ShipMonk\MySqlParser\Ast\Query\ExplicitTable;
 use ShipMonk\MySqlParser\Ast\Query\FieldOptions;
+use ShipMonk\MySqlParser\Ast\Query\IndexHint;
+use ShipMonk\MySqlParser\Ast\Query\IndexHintAction;
+use ShipMonk\MySqlParser\Ast\Query\IndexHintScope;
 use ShipMonk\MySqlParser\Ast\Query\IntoClause;
 use ShipMonk\MySqlParser\Ast\Query\IntoDumpfile;
 use ShipMonk\MySqlParser\Ast\Query\IntoOutfile;
 use ShipMonk\MySqlParser\Ast\Query\IntoVariables;
 use ShipMonk\MySqlParser\Ast\Query\JoinedTable;
 use ShipMonk\MySqlParser\Ast\Query\JoinType;
+use ShipMonk\MySqlParser\Ast\Query\JsonNestedPath;
+use ShipMonk\MySqlParser\Ast\Query\JsonOrdinalityColumn;
+use ShipMonk\MySqlParser\Ast\Query\JsonPathColumn;
 use ShipMonk\MySqlParser\Ast\Query\JsonTable;
+use ShipMonk\MySqlParser\Ast\Query\JsonTableColumn;
 use ShipMonk\MySqlParser\Ast\Query\LimitClause;
 use ShipMonk\MySqlParser\Ast\Query\LineOptions;
 use ShipMonk\MySqlParser\Ast\Query\LockedRowsAction;
@@ -43,6 +51,11 @@ use ShipMonk\MySqlParser\Ast\Query\SortDirection;
 use ShipMonk\MySqlParser\Ast\Query\TableName;
 use ShipMonk\MySqlParser\Ast\Query\TableReference;
 use ShipMonk\MySqlParser\Ast\Query\TableValueConstructor;
+use ShipMonk\MySqlParser\Ast\Query\WindowFrame;
+use ShipMonk\MySqlParser\Ast\Query\WindowFrameBound;
+use ShipMonk\MySqlParser\Ast\Query\WindowFrameBoundType;
+use ShipMonk\MySqlParser\Ast\Query\WindowFrameExclusion;
+use ShipMonk\MySqlParser\Ast\Query\WindowFrameUnit;
 use ShipMonk\MySqlParser\Ast\Query\WindowSpecification;
 use ShipMonk\MySqlParser\Ast\Query\WithClause;
 use ShipMonk\MySqlParser\Lexer\TokenType;
@@ -319,7 +332,7 @@ final class QueryParser
         $expressions = $this->session->expressions;
         $start = $tokens->getPosition();
         $tokens->expectKeyword('SELECT');
-        $tokens->tryType(TokenType::OptimizerHint);
+        $optimizerHints = $tokens->tryOptimizerHints();
 
         $options = [];
         while (($option = $tokens->tryKeywordOf(SelectOption::class)) !== null) {
@@ -370,7 +383,7 @@ final class QueryParser
             } while ($tokens->trySymbol(','));
         }
 
-        return $tokens->locate(new SelectSpecification($options, $items, $into, $from, $where, $groupBy, $withRollup, $having, $windows), $start);
+        return $tokens->locate(new SelectSpecification($options, $items, $into, $from, $where, $groupBy, $withRollup, $having, $windows, $optimizerHints), $start);
     }
 
     /**
@@ -742,63 +755,111 @@ final class QueryParser
             $orderBy = $this->parseOrderList();
         }
 
-        $hasFrame = false;
-        if ($tokens->tryAnyKeyword('ROWS', 'RANGE', 'GROUPS') !== null) {
-            $hasFrame = true;
-            if ($tokens->tryKeyword('BETWEEN')) {
-                $this->parseWindowFrameBound(followingAllowed: true);
-                $tokens->expectKeyword('AND');
-                $this->parseWindowFrameBound(followingAllowed: true);
-            } else {
-                $this->parseWindowFrameBound(followingAllowed: false);
-            }
-
-            if ($tokens->tryKeyword('EXCLUDE')) {
-                if ($tokens->tryKeyword('CURRENT')) {
-                    $tokens->expectKeyword('ROW');
-                } elseif ($tokens->tryKeyword('NO')) {
-                    $tokens->expectKeyword('OTHERS');
-                } else {
-                    $tokens->expectAnyKeyword('GROUP', 'TIES');
-                }
-            }
-        }
-
+        $frame = $this->tryParseWindowFrame();
         $tokens->expectSymbol(')');
 
-        return $tokens->locate(new WindowSpecification($name, $baseWindow, $partitionBy, $orderBy, $hasFrame), $start);
+        return $tokens->locate(new WindowSpecification($name, $baseWindow, $partitionBy, $orderBy, $frame), $start);
     }
 
     /**
      * @throws SqlSyntaxException
      */
-    private function parseWindowFrameBound(bool $followingAllowed): void
+    private function tryParseWindowFrame(): ?WindowFrame
+    {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+        $unit = $tokens->tryKeywordOf(WindowFrameUnit::class);
+        if ($unit === null) {
+            return null;
+        }
+
+        $endBound = null;
+        if ($tokens->tryKeyword('BETWEEN')) {
+            $startBound = $this->parseWindowFrameBound(followingAllowed: true);
+            $tokens->expectKeyword('AND');
+            $endBound = $this->parseWindowFrameBound(followingAllowed: true);
+        } else {
+            $startBound = $this->parseWindowFrameBound(followingAllowed: false);
+        }
+
+        $exclusion = $tokens->tryKeyword('EXCLUDE') ? $this->parseWindowFrameExclusion() : null;
+
+        return $tokens->locate(new WindowFrame($unit, $startBound, $endBound, $exclusion), $start);
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    private function parseWindowFrameExclusion(): WindowFrameExclusion
     {
         $tokens = $this->tokens;
 
         if ($tokens->tryKeyword('CURRENT')) {
             $tokens->expectKeyword('ROW');
 
-            return;
+            return WindowFrameExclusion::CurrentRow;
+        }
+        if ($tokens->tryKeyword('NO')) {
+            $tokens->expectKeyword('OTHERS');
+
+            return WindowFrameExclusion::NoOthers;
         }
 
-        if ($tokens->isKeyword('INTERVAL')) {
-            $this->session->expressions->parseIntervalValue();
-        } elseif (
-            !$tokens->tryKeyword('UNBOUNDED')
-            && $tokens->tryType(TokenType::Integer) === null
-            && $tokens->tryType(TokenType::Decimal) === null
-            && $tokens->tryType(TokenType::Float) === null
-            && $tokens->tryType(TokenType::Placeholder) === null
-        ) {
-            throw $tokens->error('expected frame bound');
+        return WindowFrameExclusion::from($tokens->expectAnyKeyword('GROUP', 'TIES'));
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    private function parseWindowFrameBound(bool $followingAllowed): WindowFrameBound
+    {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+
+        if ($tokens->tryKeyword('CURRENT')) {
+            $tokens->expectKeyword('ROW');
+
+            return $tokens->locate(new WindowFrameBound(WindowFrameBoundType::CurrentRow, offset: null), $start);
         }
+
+        $offset = $tokens->tryKeyword('UNBOUNDED') ? null : $this->parseWindowFrameOffset();
 
         if ($followingAllowed) {
-            $tokens->expectAnyKeyword('PRECEDING', 'FOLLOWING');
+            $isPreceding = $tokens->expectAnyKeyword('PRECEDING', 'FOLLOWING') === 'PRECEDING';
         } else {
             $tokens->expectKeyword('PRECEDING');
+            $isPreceding = true;
         }
+
+        $type = $offset === null
+            ? ($isPreceding ? WindowFrameBoundType::UnboundedPreceding : WindowFrameBoundType::UnboundedFollowing)
+            : ($isPreceding ? WindowFrameBoundType::Preceding : WindowFrameBoundType::Following);
+
+        return $tokens->locate(new WindowFrameBound($type, $offset), $start);
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    private function parseWindowFrameOffset(): Literal|Placeholder|IntervalExpression
+    {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+        $token = $tokens->peek();
+
+        if ($tokens->isKeyword('INTERVAL')) {
+            return $this->session->expressions->parseIntervalValue();
+        }
+        if ($token->type === TokenType::Integer || $token->type === TokenType::Decimal || $token->type === TokenType::Float) {
+            return $this->session->expressions->parseLiteral();
+        }
+        if ($token->type === TokenType::Placeholder) {
+            $tokens->next();
+
+            return $tokens->locate(new Placeholder($token->text === '?' ? null : substr($token->text, 1)), $start);
+        }
+
+        throw $tokens->error('expected frame bound');
     }
 
     /**
@@ -991,9 +1052,9 @@ final class QueryParser
         }
 
         $alias = $this->tryParseAlias(allowString: false);
-        $hasIndexHints = $this->parseIndexHints();
+        $indexHints = $this->parseIndexHints();
 
-        return $tokens->locate(new TableName($name, $alias, $partitions, $hasIndexHints), $start);
+        return $tokens->locate(new TableName($name, $alias, $partitions, $indexHints), $start);
     }
 
     /**
@@ -1044,37 +1105,51 @@ final class QueryParser
     }
 
     /**
+     * @return list<IndexHint>
+     *
      * @throws SqlSyntaxException
      */
-    private function parseIndexHints(): bool
+    private function parseIndexHints(): array
     {
         $tokens = $this->tokens;
-        $hasHints = false;
+        $hints = [];
 
         while ($tokens->isAnyKeyword('USE', 'FORCE', 'IGNORE') && ($tokens->isKeyword('INDEX', 1) || $tokens->isKeyword('KEY', 1))) {
-            $hasHints = true;
-            $type = $tokens->next()->upper;
+            $start = $tokens->getPosition();
+            $action = IndexHintAction::from($tokens->next()->upper);
             $tokens->next();
+            $scope = $tokens->tryKeyword('FOR') ? $this->parseIndexHintScope() : null;
 
-            if ($tokens->tryKeyword('FOR')) {
-                if (!$tokens->tryKeyword('JOIN')) {
-                    $tokens->expectAnyKeyword('ORDER', 'GROUP');
-                    $tokens->expectKeyword('BY');
-                }
-            }
-
+            $indexes = [];
             $tokens->expectSymbol('(');
-            if (!($type === 'USE' && $tokens->isSymbol(')'))) {
+            if (!($action === IndexHintAction::Use && $tokens->isSymbol(')'))) {
                 do {
-                    if (!$tokens->tryKeyword('PRIMARY')) {
-                        $tokens->expectIdentifier('index name');
-                    }
+                    $indexes[] = $tokens->tryKeyword('PRIMARY') ? 'PRIMARY' : $tokens->expectIdentifier('index name');
                 } while ($tokens->trySymbol(','));
             }
             $tokens->expectSymbol(')');
+
+            $hints[] = $tokens->locate(new IndexHint($action, $scope, $indexes), $start);
         }
 
-        return $hasHints;
+        return $hints;
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    private function parseIndexHintScope(): IndexHintScope
+    {
+        $tokens = $this->tokens;
+
+        if ($tokens->tryKeyword('JOIN')) {
+            return IndexHintScope::Join;
+        }
+
+        $scope = $tokens->expectAnyKeyword('ORDER', 'GROUP') === 'ORDER' ? IndexHintScope::OrderBy : IndexHintScope::GroupBy;
+        $tokens->expectKeyword('BY');
+
+        return $scope;
     }
 
     /**
@@ -1088,57 +1163,74 @@ final class QueryParser
 
         $expression = $this->session->expressions->parseExpression();
         $tokens->expectSymbol(',');
-        $this->parseJsonPath();
-        $this->parseJsonTableColumns();
+        $path = $this->parseJsonPath();
+        $columns = $this->parseJsonTableColumns();
         $tokens->expectSymbol(')');
 
         $alias = $this->tryParseAlias(allowString: false);
 
-        return $tokens->locate(new JsonTable($expression, $alias), $start);
+        return $tokens->locate(new JsonTable($expression, $path, $columns, $alias), $start);
     }
 
     /**
      * @throws SqlSyntaxException
      */
-    private function parseJsonPath(): void
+    private function parseJsonPath(): Literal
     {
-        $this->session->expressions->parseTextLiteral('JSON path');
+        return $this->session->expressions->parseTextLiteral('JSON path');
     }
 
     /**
+     * @return non-empty-list<JsonTableColumn>
+     *
      * @throws SqlSyntaxException
      */
-    private function parseJsonTableColumns(): void
+    private function parseJsonTableColumns(): array
     {
         $tokens = $this->tokens;
         $tokens->expectKeyword('COLUMNS');
         $tokens->expectSymbol('(');
 
+        $columns = [];
         do {
-            if ($tokens->tryKeyword('NESTED')) {
-                $tokens->expectKeyword('PATH');
-                $this->parseJsonPath();
-                $this->parseJsonTableColumns();
-                continue;
-            }
-
-            $tokens->expectIdentifier('column name');
-            if ($tokens->tryKeyword('FOR')) {
-                $tokens->expectKeyword('ORDINALITY');
-                continue;
-            }
-
-            $this->session->dataTypes->parseDataType();
-            if ($tokens->tryKeyword('COLLATE')) {
-                $this->session->dataTypes->parseCollationName();
-            }
-            $tokens->tryKeyword('EXISTS');
-            $tokens->expectKeyword('PATH');
-            $this->parseJsonPath();
-            $this->session->expressions->parseJsonOnEmptyOrError(errorFirstAllowed: true);
+            $columns[] = $this->parseJsonTableColumn();
         } while ($tokens->trySymbol(','));
 
         $tokens->expectSymbol(')');
+
+        return $columns;
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    private function parseJsonTableColumn(): JsonTableColumn
+    {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+
+        if ($tokens->tryKeyword('NESTED')) {
+            $tokens->expectKeyword('PATH');
+            $path = $this->parseJsonPath();
+
+            return $tokens->locate(new JsonNestedPath($path, $this->parseJsonTableColumns()), $start);
+        }
+
+        $name = $tokens->expectIdentifier('column name');
+        if ($tokens->tryKeyword('FOR')) {
+            $tokens->expectKeyword('ORDINALITY');
+
+            return $tokens->locate(new JsonOrdinalityColumn($name), $start);
+        }
+
+        $type = $this->session->dataTypes->parseDataType();
+        $collation = $tokens->tryKeyword('COLLATE') ? $this->session->dataTypes->parseCollationName() : null;
+        $exists = $tokens->tryKeyword('EXISTS');
+        $tokens->expectKeyword('PATH');
+        $path = $this->parseJsonPath();
+        [$onEmpty, $onError] = $this->session->expressions->parseJsonOnEmptyOrError(errorFirstAllowed: true);
+
+        return $tokens->locate(new JsonPathColumn($name, $type, $collation, $exists, $path, $onEmpty, $onError), $start);
     }
 
 }
