@@ -10,16 +10,24 @@ use ShipMonk\MySqlParser\Ast\Expression\Literal;
 use ShipMonk\MySqlParser\Ast\Expression\LiteralType;
 use ShipMonk\MySqlParser\Ast\Expression\Placeholder;
 use ShipMonk\MySqlParser\Ast\Expression\Subquery;
+use ShipMonk\MySqlParser\Ast\Expression\UserVariable;
 use ShipMonk\MySqlParser\Ast\QualifiedName;
 use ShipMonk\MySqlParser\Ast\Query\CommonTableExpression;
 use ShipMonk\MySqlParser\Ast\Query\DerivedTable;
 use ShipMonk\MySqlParser\Ast\Query\ExplicitTable;
+use ShipMonk\MySqlParser\Ast\Query\FieldOptions;
 use ShipMonk\MySqlParser\Ast\Query\IntoClause;
-use ShipMonk\MySqlParser\Ast\Query\IntoTarget;
+use ShipMonk\MySqlParser\Ast\Query\IntoDumpfile;
+use ShipMonk\MySqlParser\Ast\Query\IntoOutfile;
+use ShipMonk\MySqlParser\Ast\Query\IntoVariables;
 use ShipMonk\MySqlParser\Ast\Query\JoinedTable;
 use ShipMonk\MySqlParser\Ast\Query\JoinType;
 use ShipMonk\MySqlParser\Ast\Query\JsonTable;
 use ShipMonk\MySqlParser\Ast\Query\LimitClause;
+use ShipMonk\MySqlParser\Ast\Query\LineOptions;
+use ShipMonk\MySqlParser\Ast\Query\LockedRowsAction;
+use ShipMonk\MySqlParser\Ast\Query\LockingClause;
+use ShipMonk\MySqlParser\Ast\Query\LockStrength;
 use ShipMonk\MySqlParser\Ast\Query\OrderByItem;
 use ShipMonk\MySqlParser\Ast\Query\ParenthesizedQuery;
 use ShipMonk\MySqlParser\Ast\Query\ParenthesizedTableReference;
@@ -492,70 +500,105 @@ final class QueryParser
         $tokens->expectKeyword('INTO');
 
         if ($tokens->tryKeyword('OUTFILE')) {
-            $tokens->expectString('file name');
-            if ($this->session->dataTypes->tryCharacterSetKeyword()) {
-                $this->session->dataTypes->parseCharsetName();
-            }
-            $this->parseFieldAndLineOptions();
+            $fileName = $tokens->expectString('file name');
+            $charset = $this->session->dataTypes->tryCharacterSetKeyword() ? $this->session->dataTypes->parseCharsetName() : null;
+            $fields = $tokens->isKeyword('COLUMNS') ? $this->parseFieldOptions() : null;
+            $lines = $tokens->isKeyword('LINES') ? $this->parseLineOptions() : null;
 
-            return $tokens->locate(new IntoClause(IntoTarget::Outfile), $start);
+            return $tokens->locate(new IntoOutfile($fileName, $charset, $fields, $lines), $start);
         }
 
         if ($tokens->tryKeyword('DUMPFILE')) {
-            $tokens->expectString('file name');
-
-            return $tokens->locate(new IntoClause(IntoTarget::Dumpfile), $start);
+            return $tokens->locate(new IntoDumpfile($tokens->expectString('file name')), $start);
         }
 
+        $variables = [];
         do {
-            if ($tokens->tryType(TokenType::UserVariable) === null) {
-                $tokens->expectIdentifierOrString('variable');
-            }
+            $variableStart = $tokens->getPosition();
+            $userVariable = $tokens->tryType(TokenType::UserVariable);
+            $variables[] = $tokens->locate(
+                $userVariable !== null
+                    ? new UserVariable(ExpressionParser::userVariableName($userVariable))
+                    : new Identifier([$tokens->expectIdentifierOrString('variable')]),
+                $variableStart,
+            );
         } while ($tokens->trySymbol(','));
 
-        return $tokens->locate(new IntoClause(IntoTarget::Variables), $start);
+        return $tokens->locate(new IntoVariables($variables), $start);
     }
 
     /**
-     * `[{FIELDS | COLUMNS} ...] [LINES ...]` of SELECT INTO OUTFILE and LOAD DATA
+     * `{FIELDS | COLUMNS} ...` of SELECT INTO OUTFILE
      *
      * @throws SqlSyntaxException
      */
-    public function parseFieldAndLineOptions(): void
+    private function parseFieldOptions(): FieldOptions
     {
         $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+        $tokens->expectKeyword('COLUMNS');
 
-        if ($tokens->tryKeyword('COLUMNS')) {
-            $count = 0;
-            while (true) {
-                if ($tokens->tryKeyword('TERMINATED') || $tokens->tryKeyword('ESCAPED')) {
-                    $tokens->expectKeyword('BY');
-                } elseif ($tokens->tryKeyword('OPTIONALLY')) {
-                    $tokens->expectKeywords('ENCLOSED', 'BY');
-                } elseif ($tokens->tryKeyword('ENCLOSED')) {
-                    $tokens->expectKeyword('BY');
-                } else {
-                    break;
-                }
-                $this->parseTextString();
-                $count++;
-            }
-            if ($count === 0) {
-                throw $tokens->error('expected TERMINATED, ENCLOSED or ESCAPED');
-            }
-        }
+        $terminatedBy = null;
+        $enclosedBy = null;
+        $optionallyEnclosed = false;
+        $escapedBy = null;
 
-        if ($tokens->tryKeyword('LINES')) {
-            $count = 0;
-            while ($tokens->tryAnyKeyword('TERMINATED', 'STARTING') !== null) {
+        while (true) {
+            if ($tokens->tryKeyword('TERMINATED')) {
                 $tokens->expectKeyword('BY');
-                $this->parseTextString();
-                $count++;
-            }
-            if ($count === 0) {
-                throw $tokens->error('expected TERMINATED or STARTING');
+                $terminatedBy = $this->parseTextString();
+            } elseif ($tokens->tryKeyword('ESCAPED')) {
+                $tokens->expectKeyword('BY');
+                $escapedBy = $this->parseTextString();
+            } elseif ($tokens->tryKeyword('OPTIONALLY')) {
+                $tokens->expectKeywords('ENCLOSED', 'BY');
+                $enclosedBy = $this->parseTextString();
+                // a later ENCLOSED without OPTIONALLY changes only the text
+                $optionallyEnclosed = true;
+            } elseif ($tokens->tryKeyword('ENCLOSED')) {
+                $tokens->expectKeyword('BY');
+                $enclosedBy = $this->parseTextString();
+            } else {
+                break;
             }
         }
+        if ($terminatedBy === null && $enclosedBy === null && $escapedBy === null) {
+            throw $tokens->error('expected TERMINATED, ENCLOSED or ESCAPED');
+        }
+
+        return $tokens->locate(new FieldOptions($terminatedBy, $enclosedBy, $optionallyEnclosed, $escapedBy), $start);
+    }
+
+    /**
+     * `LINES ...` of SELECT INTO OUTFILE
+     *
+     * @throws SqlSyntaxException
+     */
+    private function parseLineOptions(): LineOptions
+    {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+        $tokens->expectKeyword('LINES');
+
+        $startingBy = null;
+        $terminatedBy = null;
+
+        while (true) {
+            if ($tokens->tryKeyword('TERMINATED')) {
+                $tokens->expectKeyword('BY');
+                $terminatedBy = $this->parseTextString();
+            } elseif ($tokens->tryKeyword('STARTING')) {
+                $tokens->expectKeyword('BY');
+                $startingBy = $this->parseTextString();
+            } else {
+                break;
+            }
+        }
+        if ($startingBy === null && $terminatedBy === null) {
+            throw $tokens->error('expected TERMINATED or STARTING');
+        }
+
+        return $tokens->locate(new LineOptions($startingBy, $terminatedBy), $start);
     }
 
     /**
@@ -563,25 +606,28 @@ final class QueryParser
      *
      * @throws SqlSyntaxException
      */
-    public function parseTextString(): string
+    private function parseTextString(): Literal
     {
-        $token = $this->tokens->peek();
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+        $token = $tokens->peek();
+
         if ($token->type === TokenType::String) {
-            $this->tokens->next();
-
-            return TokenStream::stringValue($token);
+            $literal = new Literal(LiteralType::String, TokenStream::stringValue($token));
+        } elseif ($token->type === TokenType::HexLiteral) {
+            $literal = new Literal(LiteralType::Hexadecimal, $token->text);
+        } elseif ($token->type === TokenType::BitLiteral) {
+            $literal = new Literal(LiteralType::Bit, $token->text);
+        } else {
+            throw $tokens->error('expected string');
         }
-        if ($token->type === TokenType::HexLiteral || $token->type === TokenType::BitLiteral) {
-            $this->tokens->next();
+        $tokens->next();
 
-            return $token->text;
-        }
-
-        throw $this->tokens->error('expected string');
+        return $tokens->locate($literal, $start);
     }
 
     /**
-     * @return list<string>
+     * @return list<LockingClause>
      *
      * @throws SqlSyntaxException
      */
@@ -591,28 +637,32 @@ final class QueryParser
         $clauses = [];
 
         while (true) {
+            $start = $tokens->getPosition();
+
             if ($tokens->isKeyword('FOR') && ($tokens->isKeyword('UPDATE', 1) || $tokens->isKeyword('SHARE', 1))) {
                 $tokens->next();
-                $clause = 'FOR ' . $tokens->next()->upper;
+                $strength = $tokens->expectKeywordOf(LockStrength::class);
+                $tables = [];
                 if ($tokens->tryKeyword('OF')) {
                     do {
-                        $this->parseQualifiedName();
+                        $tables[] = $this->parseQualifiedName();
                     } while ($tokens->trySymbol(','));
                 }
+                $lockedRows = null;
                 if ($tokens->tryKeyword('SKIP')) {
                     $tokens->expectKeyword('LOCKED');
-                    $clause .= ' SKIP LOCKED';
+                    $lockedRows = LockedRowsAction::SkipLocked;
                 } elseif ($tokens->tryKeyword('NOWAIT')) {
-                    $clause .= ' NOWAIT';
+                    $lockedRows = LockedRowsAction::Nowait;
                 }
-                $clauses[] = $clause;
+                $clauses[] = $tokens->locate(new LockingClause($strength, $tables, $lockedRows), $start);
                 continue;
             }
 
             if ($tokens->isKeywords('LOCK', 'IN')) {
                 $tokens->skip(2);
                 $tokens->expectKeywords('SHARE', 'MODE');
-                $clauses[] = 'LOCK IN SHARE MODE';
+                $clauses[] = $tokens->locate(new LockingClause(LockStrength::Share, tables: [], lockedRows: null), $start);
                 continue;
             }
 

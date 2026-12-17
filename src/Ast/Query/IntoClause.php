@@ -5,20 +5,11 @@ namespace ShipMonk\MySqlParser\Ast\Query;
 use ShipMonk\MySqlParser\Ast\Node;
 
 /**
+ * INTO clause of a query: IntoVariables, IntoOutfile or IntoDumpfile
+ *
  * @api
  */
-final class IntoClause extends Node
+abstract class IntoClause extends Node
 {
-
-    public function __construct(
-        public readonly IntoTarget $target,
-    )
-    {
-    }
-
-    public function getChildren(): array
-    {
-        return [];
-    }
 
 }
