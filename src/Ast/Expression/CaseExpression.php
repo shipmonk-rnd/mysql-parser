@@ -9,7 +9,7 @@ final class CaseExpression extends Expression
 {
 
     /**
-     * @param non-empty-list<array{Expression, Expression}> $branches pairs of WHEN and THEN expressions
+     * @param non-empty-list<CaseBranch> $branches
      */
     public function __construct(
         public readonly ?Expression $subject,

@@ -694,8 +694,8 @@ final class SqlPrinter
     private function printRenameTable(RenameTableStatement $statement): string
     {
         $renames = [];
-        foreach ($statement->renames as [$from, $to]) {
-            $renames[] = $this->printQualifiedName($from) . ' TO ' . $this->printQualifiedName($to);
+        foreach ($statement->renames as $rename) {
+            $renames[] = $this->printQualifiedName($rename->oldName) . ' TO ' . $this->printQualifiedName($rename->newName);
         }
 
         return 'RENAME TABLE ' . implode(', ', $renames);

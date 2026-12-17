@@ -7,6 +7,7 @@ use ShipMonk\MySqlParser\Ast\Expression\Asterisk;
 use ShipMonk\MySqlParser\Ast\Expression\BetweenOperation;
 use ShipMonk\MySqlParser\Ast\Expression\BinaryOperation;
 use ShipMonk\MySqlParser\Ast\Expression\BinaryOperator;
+use ShipMonk\MySqlParser\Ast\Expression\CaseBranch;
 use ShipMonk\MySqlParser\Ast\Expression\CaseExpression;
 use ShipMonk\MySqlParser\Ast\Expression\CollateExpression;
 use ShipMonk\MySqlParser\Ast\Expression\ExistsExpression;
@@ -854,10 +855,11 @@ final class ExpressionParser
         $branches = [];
 
         do {
+            $branchStart = $tokens->getPosition();
             $tokens->expectKeyword('WHEN');
             $when = $this->parseExpression();
             $tokens->expectKeyword('THEN');
-            $branches[] = [$when, $this->parseExpression()];
+            $branches[] = $tokens->locate(new CaseBranch($when, $this->parseExpression()), $branchStart);
         } while ($tokens->isKeyword('WHEN'));
 
         $else = $tokens->tryKeyword('ELSE') ? $this->parseExpression() : null;

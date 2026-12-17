@@ -804,8 +804,8 @@ final class MySqlParserTest extends TestCase
         $rename = $parser->parseSingleStatement('RENAME TABLE a TO b, c TO d');
         self::assertInstanceOf(RenameTableStatement::class, $rename);
         self::assertCount(2, $rename->renames);
-        self::assertSame('c', $rename->renames[1][0]->name);
-        self::assertSame('d', $rename->renames[1][1]->name);
+        self::assertSame('c', $rename->renames[1]->oldName->name);
+        self::assertSame('d', $rename->renames[1]->newName->name);
 
         $truncate = $parser->parseSingleStatement('TRUNCATE TABLE db.t');
         self::assertInstanceOf(TruncateTableStatement::class, $truncate);
