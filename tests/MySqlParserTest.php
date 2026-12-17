@@ -47,6 +47,7 @@ use ShipMonk\MySqlParser\Ast\Ddl\RenameTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\TableOption;
 use ShipMonk\MySqlParser\Ast\Ddl\TableOptionValueKind;
 use ShipMonk\MySqlParser\Ast\Ddl\TruncateTableStatement;
+use ShipMonk\MySqlParser\Ast\Expression\AggregateFunctionCall;
 use ShipMonk\MySqlParser\Ast\Expression\Assignment;
 use ShipMonk\MySqlParser\Ast\Expression\Asterisk;
 use ShipMonk\MySqlParser\Ast\Expression\BinaryOperation;
@@ -851,7 +852,7 @@ final class MySqlParserTest extends TestCase
         self::assertSame('id', $body->items[0]->expression->getName());
 
         self::assertSame('total', $body->items[1]->alias);
-        self::assertInstanceOf(FunctionCall::class, $body->items[1]->expression);
+        self::assertInstanceOf(AggregateFunctionCall::class, $body->items[1]->expression);
         self::assertSame('COUNT', $body->items[1]->expression->name);
         self::assertInstanceOf(Asterisk::class, $body->items[1]->expression->arguments[0]);
 
