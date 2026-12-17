@@ -38,7 +38,7 @@ final class InsertStatement extends Statement
         public readonly ?QueryExpression $query,
         public readonly ?InsertRowAlias $rowAlias,
         public readonly array $onDuplicateKeyUpdate,
-        public readonly ?string $optimizerHints = null,
+        public readonly ?string $optimizerHints,
     )
     {
         parent::__construct($isReplace ? StatementKind::Replace : StatementKind::Insert);

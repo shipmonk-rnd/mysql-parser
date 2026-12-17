@@ -30,7 +30,7 @@ final class SelectSpecification extends QueryBody
         public readonly bool $withRollup,
         public readonly ?Expression $having,
         public readonly array $windows,
-        public readonly ?string $optimizerHints = null,
+        public readonly ?string $optimizerHints,
     )
     {
     }

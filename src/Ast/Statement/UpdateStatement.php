@@ -29,7 +29,7 @@ final class UpdateStatement extends Statement
         public readonly ?Expression $where,
         public readonly array $orderBy,
         public readonly ?LimitClause $limit,
-        public readonly ?string $optimizerHints = null,
+        public readonly ?string $optimizerHints,
     )
     {
         parent::__construct(StatementKind::Update);
