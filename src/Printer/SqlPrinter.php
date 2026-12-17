@@ -80,6 +80,9 @@ use function trim;
  *
  * A statement that contains a comment always keeps its text, thus the comment is not lost.
  *
+ * A table or index statement can be built from parts of parsed statements. The printer throws LogicException for a node
+ * that it can write only from its source text when the parser did not create the node.
+ *
  * @api
  */
 final class SqlPrinter
@@ -162,9 +165,9 @@ final class SqlPrinter
             $statement instanceof DropTableStatement => $this->printDropTable($statement),
             $statement instanceof RenameTableStatement => $this->printRenameTable($statement),
             $statement instanceof TruncateTableStatement => 'TRUNCATE TABLE ' . $this->printQualifiedName($statement->table),
-            $statement instanceof SelectStatement => $this->formatSource($statement->getSql(), breakClauses: true),
-            $statement instanceof InsertStatement && $statement->query !== null => $this->formatSource($statement->getSql(), breakClauses: true),
-            default => $this->formatSource($statement->getSql(), breakClauses: false),
+            $statement instanceof SelectStatement => $this->printSource($statement, breakClauses: true),
+            $statement instanceof InsertStatement && $statement->query !== null => $this->printSource($statement, breakClauses: true),
+            default => $this->printSource($statement, breakClauses: false),
         };
     }
 
@@ -210,6 +213,10 @@ final class SqlPrinter
         $result .= $this->printQualifiedName($statement->table);
 
         if ($statement->like !== null) {
+            if ($statement->elements !== [] || $statement->options !== [] || $statement->partitioning !== null || $statement->query !== null) {
+                throw new LogicException('CREATE TABLE ... LIKE cannot have definitions, options, partitioning or a query.');
+            }
+
             return $result . ' LIKE ' . $this->printQualifiedName($statement->like);
         }
 
@@ -226,11 +233,15 @@ final class SqlPrinter
             $result .= ' ' . $this->printFragment($statement->partitioning);
         }
 
+        if ($statement->query === null && $statement->duplicateHandling !== null) {
+            throw new LogicException('CREATE TABLE cannot have duplicate handling without a query.');
+        }
+
         if ($statement->query !== null) {
             if ($statement->duplicateHandling !== null) {
                 $result .= "\n" . $statement->duplicateHandling->value;
             }
-            $result .= "\nAS " . $this->formatSource($statement->query->getSql(), breakClauses: true);
+            $result .= "\nAS " . $this->printSource($statement->query, breakClauses: true);
         }
 
         return $result;
@@ -542,6 +553,10 @@ final class SqlPrinter
             $result .= "\n" . $this->indent . implode(",\n" . $this->indent, $lines);
         }
 
+        if ($statement->partitioning !== null && $statement->removePartitioning) {
+            throw new LogicException('ALTER TABLE cannot set and remove partitioning together.');
+        }
+
         if ($statement->partitioning !== null) {
             $result .= "\n" . $this->printFragment($statement->partitioning);
         } elseif ($statement->removePartitioning) {
@@ -604,7 +619,11 @@ final class SqlPrinter
             return $result . ' SET DEFAULT ' . $this->printExpression($action->setDefault);
         }
 
-        return $result . ($action->visible === true ? ' SET VISIBLE' : ' SET INVISIBLE');
+        if ($action->visible === null) {
+            throw new LogicException('ALTER COLUMN has no change.');
+        }
+
+        return $result . ($action->visible ? ' SET VISIBLE' : ' SET INVISIBLE');
     }
 
     private function printPosition(?ColumnPosition $position): string
@@ -618,6 +637,13 @@ final class SqlPrinter
 
     private function printCreateIndex(CreateIndexStatement $statement): string
     {
+        if ($statement->index->kind === IndexKind::PrimaryKey) {
+            throw new LogicException('CREATE INDEX cannot create a primary key.');
+        }
+        if ($statement->index->name === null) {
+            throw new LogicException('CREATE INDEX needs an index name.');
+        }
+
         $result = 'CREATE ' . $this->printIndexHead($statement->index)
             . ' ON ' . $this->printQualifiedName($statement->table)
             . ' ' . $this->printIndexTail($statement->index);
@@ -689,6 +715,11 @@ final class SqlPrinter
             return $this->printString($expression->value);
         }
 
+        // the value of a temporal literal does not tell DATE, TIME and TIMESTAMP apart
+        if ($expression instanceof Literal && $expression->getSql() === '' && $expression->value !== '' && $expression->type !== LiteralType::Temporal) {
+            return $expression->value;
+        }
+
         return $this->printFragment($expression);
     }
 
@@ -704,12 +735,41 @@ final class SqlPrinter
      */
     private function printFragment(Node $node): string
     {
+        return $this->printSource($node, breakClauses: false);
+    }
+
+    private function printSource(
+        Node $node,
+        bool $breakClauses,
+    ): string
+    {
         $sql = $node->getSql();
         if ($sql === '') {
             throw new LogicException('Cannot print ' . $node::class . ' that the parser did not create.');
         }
 
-        return $this->formatSource($sql, breakClauses: false);
+        return $this->formatSource($this->completeVersionComments($sql), $breakClauses);
+    }
+
+    /**
+     * A version comment can start inside a node and end after it, e.g. the expression in `CHECK (1 /*!80000 + 1 *\/)`.
+     * It can also start before a node and end inside it. The missing start or end is added.
+     */
+    private function completeVersionComments(string $sql): string
+    {
+        if (!str_contains($sql, '/*!') && !str_contains($sql, '*/')) {
+            return $sql;
+        }
+
+        $tokenCount = count($this->tokenize($sql));
+
+        // a comment end that closes nothing is the tokens `*` and `/`
+        if (count($this->tokenize("/*! {$sql}")) < $tokenCount) {
+            $sql = "/*! {$sql}";
+            $tokenCount -= 2;
+        }
+
+        return count($this->tokenize("{$sql} */")) === $tokenCount ? "{$sql} */" : $sql;
     }
 
     private function hasComment(string $sql): bool

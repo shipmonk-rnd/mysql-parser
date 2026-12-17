@@ -6,12 +6,35 @@ use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddColumn;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterAction;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\ColumnPosition;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\OtherAction;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
+use ShipMonk\MySqlParser\Ast\Ddl\CreateIndexStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateTableStatement;
+use ShipMonk\MySqlParser\Ast\Ddl\DuplicateHandling;
+use ShipMonk\MySqlParser\Ast\Ddl\IndexDefinition;
+use ShipMonk\MySqlParser\Ast\Ddl\IndexKind;
+use ShipMonk\MySqlParser\Ast\Ddl\IndexPart;
+use ShipMonk\MySqlParser\Ast\Ddl\PartitioningClause;
+use ShipMonk\MySqlParser\Ast\Ddl\TableElement;
+use ShipMonk\MySqlParser\Ast\Ddl\TableOption;
+use ShipMonk\MySqlParser\Ast\Ddl\TableOptionValueKind;
+use ShipMonk\MySqlParser\Ast\Expression\Expression;
 use ShipMonk\MySqlParser\Ast\Expression\FunctionCall;
+use ShipMonk\MySqlParser\Ast\Expression\Literal;
+use ShipMonk\MySqlParser\Ast\Expression\LiteralType;
 use ShipMonk\MySqlParser\Ast\QualifiedName;
+use ShipMonk\MySqlParser\Ast\Query\QueryExpression;
+use ShipMonk\MySqlParser\Ast\Query\SelectItem;
+use ShipMonk\MySqlParser\Ast\Query\SelectSpecification;
+use ShipMonk\MySqlParser\Ast\Statement\DeleteStatement;
+use ShipMonk\MySqlParser\Ast\Statement\GenericStatement;
+use ShipMonk\MySqlParser\Ast\Statement\InsertStatement;
+use ShipMonk\MySqlParser\Ast\Statement\SelectStatement;
+use ShipMonk\MySqlParser\Ast\Statement\Statement;
+use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
 use ShipMonk\MySqlParser\MySqlParser;
 use ShipMonk\MySqlParser\Printer\SqlPrinter;
 use function array_reverse;
@@ -331,15 +354,195 @@ final class SqlPrinterTest extends TestCase
         self::assertSame("ALTER TABLE test\n\tADD COLUMN name VARCHAR(255),\n\tALGORITHM INSTANT", (new SqlPrinter(indent: "\t"))->print($statement));
     }
 
-    public function testExpressionBuiltWithoutParserIsNotPrinted(): void
+    #[DataProvider('provideStatementsThatCannotBePrinted')]
+    public function testStatementThatCannotBePrinted(
+        Statement $statement,
+        string $expectedMessage,
+    ): void
     {
-        $setDefault = new AlterColumn('a', setDefault: new FunctionCall('NOW', []), dropDefault: false, visible: null);
-        $statement = new AlterTableStatement(new QualifiedName(null, 't'), [$setDefault], [], null, null, null, null, false);
-
         $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('that the parser did not create');
+        $this->expectExceptionMessage($expectedMessage);
 
         (new SqlPrinter())->print($statement);
+    }
+
+    /**
+     * @return iterable<string, array{Statement, string}>
+     */
+    public static function provideStatementsThatCannotBePrinted(): iterable
+    {
+        $table = new QualifiedName(null, 't');
+        $one = new Literal(LiteralType::Integer, '1');
+        $query = new QueryExpression(null, new SelectSpecification([], [new SelectItem($one)], null, [], null, [], false, null, []), [], null, null, []);
+        $column = new IndexPart('a', null, null, null);
+
+        yield 'SELECT' => [new SelectStatement($query), 'Cannot print ' . SelectStatement::class . ' that the parser did not create.'];
+
+        yield 'DELETE' => [new DeleteStatement(null, [], [$table], [], null, [], null), 'Cannot print ' . DeleteStatement::class . ' that the parser did not create.'];
+
+        yield 'INSERT ... VALUES' => [self::createInsert($table, [[$one]], null), 'Cannot print ' . InsertStatement::class . ' that the parser did not create.'];
+
+        yield 'INSERT ... SELECT' => [self::createInsert($table, [], $query), 'Cannot print ' . InsertStatement::class . ' that the parser did not create.'];
+
+        yield 'generic statement' => [new GenericStatement(StatementKind::Show, isChecked: false), 'Cannot print ' . GenericStatement::class . ' that the parser did not create.'];
+
+        yield 'query of CREATE TABLE' => [self::createTable(query: $query), 'Cannot print ' . QueryExpression::class . ' that the parser did not create.'];
+
+        yield 'partitioning' => [self::createTable(partitioning: new PartitioningClause()), 'Cannot print ' . PartitioningClause::class . ' that the parser did not create.'];
+
+        yield 'CREATE TABLE ... LIKE with options' => [
+            self::createTable(options: [new TableOption(TableOption::ENGINE, 'InnoDB', TableOptionValueKind::Name)], like: $table),
+            'CREATE TABLE ... LIKE cannot have definitions, options, partitioning or a query.',
+        ];
+
+        yield 'duplicate handling without a query' => [self::createTable(duplicateHandling: DuplicateHandling::Ignore), 'CREATE TABLE cannot have duplicate handling without a query.'];
+
+        yield 'expression' => [
+            self::createAlterTable(new AlterColumn('a', setDefault: new FunctionCall('NOW', []), dropDefault: false, visible: null)),
+            'Cannot print ' . FunctionCall::class . ' that the parser did not create.',
+        ];
+
+        yield 'temporal literal' => [
+            self::createAlterTable(new AlterColumn('a', setDefault: new Literal(LiteralType::Temporal, '2026-01-01'), dropDefault: false, visible: null)),
+            'Cannot print ' . Literal::class . ' that the parser did not create.',
+        ];
+
+        yield 'number without a value' => [
+            self::createAlterTable(new AlterColumn('a', setDefault: new Literal(LiteralType::Integer, ''), dropDefault: false, visible: null)),
+            'Cannot print ' . Literal::class . ' that the parser did not create.',
+        ];
+
+        yield 'ALTER COLUMN without a change' => [self::createAlterTable(new AlterColumn('a', setDefault: null, dropDefault: false, visible: null)), 'ALTER COLUMN has no change.'];
+
+        yield 'other action' => [self::createAlterTable(new OtherAction('FORCE')), 'Cannot print ' . OtherAction::class . ' that the parser did not create.'];
+
+        yield 'set and remove partitioning' => [
+            new AlterTableStatement($table, [], [], null, null, null, new PartitioningClause(), removePartitioning: true),
+            'ALTER TABLE cannot set and remove partitioning together.',
+        ];
+
+        yield 'CREATE INDEX of a primary key' => [
+            new CreateIndexStatement(self::createIndex(IndexKind::PrimaryKey, null, $column), $table, null, null),
+            'CREATE INDEX cannot create a primary key.',
+        ];
+
+        yield 'CREATE INDEX without a name' => [
+            new CreateIndexStatement(self::createIndex(IndexKind::Unique, null, $column), $table, null, null),
+            'CREATE INDEX needs an index name.',
+        ];
+
+        yield 'empty index part' => [
+            new CreateIndexStatement(self::createIndex(IndexKind::Index, 'i', new IndexPart(null, null, null, null)), $table, null, null),
+            'Index part has neither a column nor an expression.',
+        ];
+    }
+
+    #[DataProvider('provideLiterals')]
+    public function testPrintsLiteralBuiltWithoutParser(
+        LiteralType $type,
+        string $value,
+        string $expected,
+    ): void
+    {
+        $statement = self::createAlterTable(new AlterColumn('a', setDefault: new Literal($type, $value), dropDefault: false, visible: null));
+
+        self::assertSame("ALTER TABLE t\n    ALTER COLUMN a SET DEFAULT {$expected}", (new SqlPrinter())->print($statement));
+    }
+
+    /**
+     * @return iterable<array{LiteralType, string, string}>
+     */
+    public static function provideLiterals(): iterable
+    {
+        yield [LiteralType::String, "it's", "'it''s'"];
+        yield [LiteralType::String, '', "''"];
+        yield [LiteralType::Integer, '0', '0'];
+        yield [LiteralType::Decimal, '1.50', '1.50'];
+        yield [LiteralType::Float, '1e3', '1e3'];
+        yield [LiteralType::Hexadecimal, '0x41', '0x41'];
+        yield [LiteralType::Bit, "b'01'", "b'01'"];
+        yield [LiteralType::Boolean, 'TRUE', 'TRUE'];
+        yield [LiteralType::Null, 'NULL', 'NULL'];
+    }
+
+    #[DataProvider('provideVersionComments')]
+    public function testCompletesVersionCommentOfParsedPart(
+        string $sql,
+        string $expected,
+    ): void
+    {
+        $parsed = (new MySqlParser())->parseSingleStatement($sql);
+        self::assertInstanceOf(CreateTableStatement::class, $parsed);
+
+        $statement = self::createTable($parsed->elements, partitioning: $parsed->partitioning, query: $parsed->query);
+
+        self::assertSame($expected, (new SqlPrinter())->print($statement));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function provideVersionComments(): iterable
+    {
+        yield 'comment ends after the expression' => ['CREATE TABLE t (a INT CHECK (1 /*!80000 + 1 */))', "CREATE TABLE t (\n    a INT CHECK (1 /*!80000 + 1 */)\n)"];
+
+        yield 'comment starts before the expression' => ['CREATE TABLE t (a INT CHECK (/*!80000 1 + */ 2))', "CREATE TABLE t (\n    a INT CHECK (/*! 1 + */ 2)\n)"];
+
+        yield 'comment is inside the expression' => ['CREATE TABLE t (a INT CHECK (1 /*!80000 + 1 */ + 2))', "CREATE TABLE t (\n    a INT CHECK (1 /*!80000 + 1 */ + 2)\n)"];
+
+        yield 'two comments' => [
+            'CREATE TABLE t (a INT CHECK (/*!80000 1 + */ 2 /*!80000 + 3 */))',
+            "CREATE TABLE t (\n    a INT CHECK (/*! 1 + */ 2 /*!80000 + 3 */)\n)",
+        ];
+
+        yield 'partitioning' => [
+            'CREATE TABLE t (a INT) PARTITION BY HASH (a) /*!50100 PARTITIONS 4 */',
+            "CREATE TABLE t (\n    a INT\n) PARTITION BY HASH (a) /*!50100 PARTITIONS 4 */",
+        ];
+
+        yield 'query' => ['CREATE TABLE t AS SELECT 1 /*!80000 + 1 */', "CREATE TABLE t\nAS SELECT 1 /*!80000 + 1 */"];
+    }
+
+    /**
+     * @param list<TableElement> $elements
+     * @param list<TableOption>  $options
+     */
+    private static function createTable(
+        array $elements = [],
+        array $options = [],
+        ?PartitioningClause $partitioning = null,
+        ?QualifiedName $like = null,
+        ?DuplicateHandling $duplicateHandling = null,
+        ?QueryExpression $query = null,
+    ): CreateTableStatement
+    {
+        return new CreateTableStatement(new QualifiedName(null, 't'), false, false, $elements, $options, $partitioning, $like, $duplicateHandling, $query);
+    }
+
+    private static function createAlterTable(AlterAction $action): AlterTableStatement
+    {
+        return new AlterTableStatement(new QualifiedName(null, 't'), [$action], [], null, null, null, null, false);
+    }
+
+    private static function createIndex(
+        IndexKind $kind,
+        ?string $name,
+        IndexPart $part,
+    ): IndexDefinition
+    {
+        return new IndexDefinition($kind, false, null, $name, [$part], null, null, null, null, null, null, null);
+    }
+
+    /**
+     * @param list<list<Expression>> $rows
+     */
+    private static function createInsert(
+        QualifiedName $table,
+        array $rows,
+        ?QueryExpression $query,
+    ): InsertStatement
+    {
+        return new InsertStatement(false, [], $table, [], null, $rows, [], $query, []);
     }
 
     public function testPrintsStatementsBuiltFromParsedParts(): void

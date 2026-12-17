@@ -107,7 +107,13 @@ CREATE TABLE book (
 - All other statements keep their text on one line.
 - A statement with a comment keeps its text, thus no comment is lost.
 
-You can build a new table or index statement from parsed parts and print it. Expressions, except simple literals, must come from the parser, because the printer writes their source text.
+You can build a new table or index statement from parsed parts and print it:
+
+- Expressions must come from the parser, because the printer writes their source text. Literals can be new, except `DATE`, `TIME` and `TIMESTAMP` literals.
+- Partition definitions, the query of `CREATE TABLE ... SELECT` and `OtherAction` must also come from the parser.
+- Comments between the parts are not printed.
+
+The printer throws `LogicException` when it cannot write a node. All other statements, for example `SELECT` and `DELETE`, must come from the parser.
 
 ## Verification
 
