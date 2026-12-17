@@ -12,6 +12,7 @@ use ShipMonk\MySqlParser\Ast\Expression\CaseExpression;
 use ShipMonk\MySqlParser\Ast\Expression\CollateExpression;
 use ShipMonk\MySqlParser\Ast\Expression\ExistsExpression;
 use ShipMonk\MySqlParser\Ast\Expression\Expression;
+use ShipMonk\MySqlParser\Ast\Expression\FulltextSearchMode;
 use ShipMonk\MySqlParser\Ast\Expression\FunctionCall;
 use ShipMonk\MySqlParser\Ast\Expression\Identifier;
 use ShipMonk\MySqlParser\Ast\Expression\InOperation;
@@ -922,22 +923,24 @@ final class ExpressionParser
         $tokens->expectSymbol('(');
         $against = $this->parseBitExpression();
 
+        $mode = null;
         if ($tokens->tryKeyword('IN')) {
             if ($tokens->tryKeyword('BOOLEAN')) {
                 $tokens->expectKeyword('MODE');
+                $mode = FulltextSearchMode::Boolean;
             } else {
                 $tokens->expectKeywords('NATURAL', 'LANGUAGE', 'MODE');
-                if ($tokens->tryKeyword('WITH')) {
-                    $tokens->expectKeywords('QUERY', 'EXPANSION');
-                }
+                $mode = FulltextSearchMode::NaturalLanguage;
             }
-        } elseif ($tokens->tryKeyword('WITH')) {
+        }
+        if ($mode !== FulltextSearchMode::Boolean && $tokens->tryKeyword('WITH')) {
             $tokens->expectKeywords('QUERY', 'EXPANSION');
+            $mode = FulltextSearchMode::QueryExpansion;
         }
 
         $tokens->expectSymbol(')');
 
-        return $tokens->locate(new MatchAgainst($columns, $against), $start);
+        return $tokens->locate(new MatchAgainst($columns, $against, $mode), $start);
     }
 
     /**

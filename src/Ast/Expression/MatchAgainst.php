@@ -10,10 +10,12 @@ final class MatchAgainst extends Expression
 
     /**
      * @param non-empty-list<Identifier> $columns
+     * @param FulltextSearchMode|null    $mode    null when not given
      */
     public function __construct(
         public readonly array $columns,
         public readonly Expression $against,
+        public readonly ?FulltextSearchMode $mode,
     )
     {
     }

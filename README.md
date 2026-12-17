@@ -70,7 +70,6 @@ try {
 The AST does not hold every detail yet. Use `getSql()` of the nearest node to read these parts:
 
 - keywords inside a function call: `DISTINCT`, the type in `CAST`, the unit in `EXTRACT`, `ORDER BY` and `SEPARATOR` in `GROUP_CONCAT`
-- the search mode of `MATCH ... AGAINST`
 - index hints, optimizer hints, window frames and the columns of `JSON_TABLE`
 - the variables and the file of `INTO`
 - the alias in `DELETE FROM t AS a` and the row alias of `INSERT`
