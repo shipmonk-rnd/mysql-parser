@@ -2,8 +2,8 @@
 
 namespace ShipMonk\MySqlParser\Parser;
 
-use ShipMonk\MySqlParser\Ast\Ddl\DataType;
-use ShipMonk\MySqlParser\Ast\Ddl\DataTypeAttribute;
+use ShipMonk\MySqlParser\Ast\DataType;
+use ShipMonk\MySqlParser\Ast\DataTypeAttribute;
 use ShipMonk\MySqlParser\Lexer\TokenType;
 use ShipMonk\MySqlParser\SqlSyntaxException;
 use function strtoupper;

@@ -7,7 +7,7 @@ namespace ShipMonk\MySqlParser\Ast\Expression;
  *
  * @api
  */
-final class TrimExpression extends Expression
+final class TrimExpression extends FunctionCall
 {
 
     /**
@@ -20,6 +20,7 @@ final class TrimExpression extends Expression
         public readonly Expression $expression,
     )
     {
+        parent::__construct('TRIM');
     }
 
     /**

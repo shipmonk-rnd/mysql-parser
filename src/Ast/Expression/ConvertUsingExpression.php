@@ -7,7 +7,7 @@ namespace ShipMonk\MySqlParser\Ast\Expression;
  *
  * @api
  */
-final class ConvertUsingExpression extends Expression
+final class ConvertUsingExpression extends FunctionCall
 {
 
     public function __construct(
@@ -15,6 +15,7 @@ final class ConvertUsingExpression extends Expression
         public readonly string $charset,
     )
     {
+        parent::__construct('CONVERT');
     }
 
     /**

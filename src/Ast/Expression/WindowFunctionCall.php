@@ -9,7 +9,7 @@ use ShipMonk\MySqlParser\Ast\Query\WindowSpecification;
  *
  * @api
  */
-final class WindowFunctionCall extends Expression
+final class WindowFunctionCall extends FunctionCall
 {
 
     /**
@@ -19,13 +19,14 @@ final class WindowFunctionCall extends Expression
      * @param WindowSpecification|string $over      window specification or window name
      */
     public function __construct(
-        public readonly string $name,
+        string $name,
         public readonly array $arguments,
         public readonly ?NthValueOrigin $origin,
         public readonly ?NullTreatment $nullTreatment,
         public readonly WindowSpecification|string $over,
     )
     {
+        parent::__construct($name);
     }
 
     /**

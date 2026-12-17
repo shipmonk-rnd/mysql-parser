@@ -2,14 +2,16 @@
 
 namespace ShipMonk\MySqlParser\Ast\Expression;
 
+use ShipMonk\MySqlParser\Ast\Query\OrderByItem;
 use ShipMonk\MySqlParser\Ast\Query\WindowSpecification;
 
 /**
- * Aggregate function, e.g. `COUNT(*)`, `SUM(DISTINCT a)` or `MAX(a) OVER w`. GROUP_CONCAT has a node of its own.
+ * Aggregate function, e.g. `COUNT(*)`, `SUM(DISTINCT a)` or `MAX(a) OVER w`. GROUP_CONCAT has the subclass GroupConcatExpression.
+ * A loadable aggregate function is a PlainFunctionCall, because its call looks the same.
  *
  * @api
  */
-final class AggregateFunctionCall extends Expression
+class AggregateFunctionCall extends FunctionCall
 {
 
     /**
@@ -18,16 +20,17 @@ final class AggregateFunctionCall extends Expression
      * @param WindowSpecification|string|null $over      window specification or window name
      */
     public function __construct(
-        public readonly string $name,
+        string $name,
         public readonly bool $distinct,
         public readonly array $arguments,
         public readonly WindowSpecification|string|null $over,
     )
     {
+        parent::__construct($name);
     }
 
     /**
-     * @return list<Expression|WindowSpecification>
+     * @return list<Expression|OrderByItem|WindowSpecification>
      */
     public function getChildren(): array
     {

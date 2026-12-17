@@ -3,18 +3,19 @@
 namespace ShipMonk\MySqlParser\Ast\Expression;
 
 /**
- * `GET_FORMAT(type, locale)`
+ * `GET_FORMAT(type, format)`, e.g. `GET_FORMAT(DATE, 'EUR')`
  *
  * @api
  */
-final class GetFormatExpression extends Expression
+final class GetFormatExpression extends FunctionCall
 {
 
     public function __construct(
         public readonly GetFormatType $type,
-        public readonly Expression $locale,
+        public readonly Expression $format,
     )
     {
+        parent::__construct('GET_FORMAT');
     }
 
     /**
@@ -22,7 +23,7 @@ final class GetFormatExpression extends Expression
      */
     public function getChildren(): array
     {
-        return [$this->locale];
+        return [$this->format];
     }
 
 }

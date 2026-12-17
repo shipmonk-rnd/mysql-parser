@@ -5,7 +5,7 @@ namespace ShipMonk\MySqlParser\Ast\Expression;
 use ShipMonk\MySqlParser\Ast\Node;
 
 /**
- * `{ERROR | NULL | DEFAULT value} ON {EMPTY | ERROR}` of JSON_VALUE and of a JSON_TABLE column
+ * `{ERROR | NULL | DEFAULT value} ON {EMPTY | ERROR}` of JSON_VALUE
  *
  * @api
  */

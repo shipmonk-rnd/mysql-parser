@@ -22,9 +22,9 @@ use ShipMonk\MySqlParser\Ast\Ddl\TableElement;
 use ShipMonk\MySqlParser\Ast\Ddl\TableOption;
 use ShipMonk\MySqlParser\Ast\Ddl\TableOptionValueKind;
 use ShipMonk\MySqlParser\Ast\Expression\Expression;
-use ShipMonk\MySqlParser\Ast\Expression\FunctionCall;
 use ShipMonk\MySqlParser\Ast\Expression\Literal;
 use ShipMonk\MySqlParser\Ast\Expression\LiteralType;
+use ShipMonk\MySqlParser\Ast\Expression\PlainFunctionCall;
 use ShipMonk\MySqlParser\Ast\QualifiedName;
 use ShipMonk\MySqlParser\Ast\Query\QueryExpression;
 use ShipMonk\MySqlParser\Ast\Query\SelectItem;
@@ -398,8 +398,8 @@ final class SqlPrinterTest extends TestCase
         yield 'duplicate handling without a query' => [self::createTable(duplicateHandling: DuplicateHandling::Ignore), 'CREATE TABLE cannot have duplicate handling without a query.'];
 
         yield 'expression' => [
-            self::createAlterTable(new AlterColumn('a', setDefault: new FunctionCall('NOW', []), dropDefault: false, visible: null)),
-            'Cannot print ' . FunctionCall::class . ' that the parser did not create.',
+            self::createAlterTable(new AlterColumn('a', setDefault: new PlainFunctionCall('NOW', 'NOW', [], null), dropDefault: false, visible: null)),
+            'Cannot print ' . PlainFunctionCall::class . ' that the parser did not create.',
         ];
 
         yield 'number without a value' => [

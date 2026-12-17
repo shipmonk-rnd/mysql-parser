@@ -7,7 +7,7 @@ namespace ShipMonk\MySqlParser\Ast\Expression;
  *
  * @api
  */
-final class CharExpression extends Expression
+final class CharExpression extends FunctionCall
 {
 
     /**
@@ -18,6 +18,7 @@ final class CharExpression extends Expression
         public readonly ?string $charset,
     )
     {
+        parent::__construct('CHAR');
     }
 
     /**

@@ -2,25 +2,28 @@
 
 namespace ShipMonk\MySqlParser\Ast\Expression;
 
-use ShipMonk\MySqlParser\Ast\Ddl\DataType;
+use ShipMonk\MySqlParser\Ast\DataType;
 
 /**
  * `CAST(expression AS type [ARRAY])` or `CONVERT(expression, type)`
  *
  * @api
  */
-final class CastExpression extends Expression
+final class CastExpression extends FunctionCall
 {
 
     /**
-     * @param bool $array true for a multi-valued index part: `CAST(... AS type ARRAY)`
+     * @param 'CAST'|'CONVERT' $name
+     * @param bool             $array true for a multi-valued index part: `CAST(... AS type ARRAY)`
      */
     public function __construct(
+        string $name,
         public readonly Expression $expression,
         public readonly DataType $type,
         public readonly bool $array,
     )
     {
+        parent::__construct($name);
     }
 
     /**

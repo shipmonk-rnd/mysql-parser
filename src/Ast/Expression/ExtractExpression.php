@@ -7,7 +7,7 @@ namespace ShipMonk\MySqlParser\Ast\Expression;
  *
  * @api
  */
-final class ExtractExpression extends Expression
+final class ExtractExpression extends FunctionCall
 {
 
     public function __construct(
@@ -15,6 +15,7 @@ final class ExtractExpression extends Expression
         public readonly Expression $expression,
     )
     {
+        parent::__construct('EXTRACT');
     }
 
     /**

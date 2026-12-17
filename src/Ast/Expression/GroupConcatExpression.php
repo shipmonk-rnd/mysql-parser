@@ -10,7 +10,7 @@ use ShipMonk\MySqlParser\Ast\Query\WindowSpecification;
  *
  * @api
  */
-final class GroupConcatExpression extends Expression
+final class GroupConcatExpression extends AggregateFunctionCall
 {
 
     /**
@@ -19,13 +19,14 @@ final class GroupConcatExpression extends Expression
      * @param WindowSpecification|string|null $over      window specification or window name
      */
     public function __construct(
-        public readonly bool $distinct,
-        public readonly array $arguments,
+        bool $distinct,
+        array $arguments,
         public readonly array $orderBy,
         public readonly ?Literal $separator,
-        public readonly WindowSpecification|string|null $over,
+        WindowSpecification|string|null $over,
     )
     {
+        parent::__construct('GROUP_CONCAT', $distinct, $arguments, $over);
     }
 
     /**

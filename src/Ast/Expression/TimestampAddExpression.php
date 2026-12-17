@@ -7,7 +7,7 @@ namespace ShipMonk\MySqlParser\Ast\Expression;
  *
  * @api
  */
-final class TimestampAddExpression extends Expression
+final class TimestampAddExpression extends FunctionCall
 {
 
     public function __construct(
@@ -16,6 +16,7 @@ final class TimestampAddExpression extends Expression
         public readonly Expression $date,
     )
     {
+        parent::__construct('TIMESTAMPADD');
     }
 
     /**

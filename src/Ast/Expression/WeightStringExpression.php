@@ -2,25 +2,26 @@
 
 namespace ShipMonk\MySqlParser\Ast\Expression;
 
-use ShipMonk\MySqlParser\Ast\Ddl\DataType;
+use ShipMonk\MySqlParser\Ast\DataType;
 
 /**
  * `WEIGHT_STRING(expression [AS {CHAR | BINARY}(length)])`
  *
  * @api
  */
-final class WeightStringExpression extends Expression
+final class WeightStringExpression extends FunctionCall
 {
 
     /**
-     * @param list<string> $numbers the three numbers of the undocumented form `WEIGHT_STRING(expression, length, weights, flags)`, as written
+     * @param array{string, string, string}|null $numbers length, weights and flags of the undocumented form `WEIGHT_STRING(expression, length, weights, flags)`, as written
      */
     public function __construct(
         public readonly Expression $expression,
         public readonly ?DataType $type,
-        public readonly array $numbers,
+        public readonly ?array $numbers,
     )
     {
+        parent::__construct('WEIGHT_STRING');
     }
 
     /**

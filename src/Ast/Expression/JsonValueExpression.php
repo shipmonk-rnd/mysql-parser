@@ -2,14 +2,14 @@
 
 namespace ShipMonk\MySqlParser\Ast\Expression;
 
-use ShipMonk\MySqlParser\Ast\Ddl\DataType;
+use ShipMonk\MySqlParser\Ast\DataType;
 
 /**
  * `JSON_VALUE(document, path [RETURNING type] [... ON EMPTY] [... ON ERROR])`
  *
  * @api
  */
-final class JsonValueExpression extends Expression
+final class JsonValueExpression extends FunctionCall
 {
 
     public function __construct(
@@ -20,6 +20,7 @@ final class JsonValueExpression extends Expression
         public readonly ?JsonFallback $onError,
     )
     {
+        parent::__construct('JSON_VALUE');
     }
 
     /**

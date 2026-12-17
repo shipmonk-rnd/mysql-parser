@@ -11,7 +11,7 @@ final class AtTimeZoneExpression extends Expression
 {
 
     /**
-     * @param Literal|null $timeZone null for AT LOCAL
+     * @param Literal|null $timeZone null for AT LOCAL. The grammar of MySQL 8.0 has AT LOCAL, but the server does not support it.
      */
     public function __construct(
         public readonly Expression $expression,

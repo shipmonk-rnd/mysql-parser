@@ -7,7 +7,7 @@ namespace ShipMonk\MySqlParser\Ast\Expression;
  *
  * @api
  */
-final class TimestampDiffExpression extends Expression
+final class TimestampDiffExpression extends FunctionCall
 {
 
     public function __construct(
@@ -16,6 +16,7 @@ final class TimestampDiffExpression extends Expression
         public readonly Expression $to,
     )
     {
+        parent::__construct('TIMESTAMPDIFF');
     }
 
     /**

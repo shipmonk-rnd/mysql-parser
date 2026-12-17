@@ -4,6 +4,7 @@ namespace ShipMonk\MySqlParserTests;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use ShipMonk\MySqlParser\Ast\DataTypeAttribute;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddCheck;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddColumns;
@@ -32,7 +33,6 @@ use ShipMonk\MySqlParser\Ast\Ddl\CheckDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\ColumnDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateIndexStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateTableStatement;
-use ShipMonk\MySqlParser\Ast\Ddl\DataTypeAttribute;
 use ShipMonk\MySqlParser\Ast\Ddl\DropBehavior;
 use ShipMonk\MySqlParser\Ast\Ddl\DropIndexStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\DropTableStatement;
@@ -59,6 +59,7 @@ use ShipMonk\MySqlParser\Ast\Expression\Literal;
 use ShipMonk\MySqlParser\Ast\Expression\LiteralType;
 use ShipMonk\MySqlParser\Ast\Expression\Parenthesized;
 use ShipMonk\MySqlParser\Ast\Expression\Placeholder;
+use ShipMonk\MySqlParser\Ast\Expression\PlainFunctionCall;
 use ShipMonk\MySqlParser\Ast\Expression\UnaryOperation;
 use ShipMonk\MySqlParser\Ast\QualifiedName;
 use ShipMonk\MySqlParser\Ast\Query\DerivedTable;
@@ -1108,11 +1109,11 @@ final class MySqlParserTest extends TestCase
         self::assertInstanceOf(Identifier::class, $quoted);
         self::assertSame(['a b', 'c`d'], $quoted->parts);
 
-        self::assertInstanceOf(FunctionCall::class, $call);
+        self::assertInstanceOf(PlainFunctionCall::class, $call);
         self::assertSame('F', $call->name);
         self::assertNull($call->schema);
         self::assertCount(2, $call->arguments);
-        self::assertInstanceOf(FunctionCall::class, $qualifiedCall);
+        self::assertInstanceOf(PlainFunctionCall::class, $qualifiedCall);
         self::assertSame('G', $qualifiedCall->name);
         self::assertSame('db', $qualifiedCall->schema);
 
