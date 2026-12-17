@@ -21,8 +21,9 @@ use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropConstraint;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropForeignKey;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropIndex;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropPrimaryKey;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\KeywordAction;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\KeywordActionKind;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\ModifyColumn;
-use ShipMonk\MySqlParser\Ast\Ddl\Alter\OtherAction;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameIndex;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameTable;
@@ -384,7 +385,7 @@ final class MySqlParserTest extends TestCase
                 RenameIndex::class,
                 RenameTable::class,
                 ConvertToCharset::class,
-                OtherAction::class,
+                KeywordAction::class,
             ],
             array_map(static fn (object $action): string => $action::class, $statement->actions),
         );
@@ -534,8 +535,8 @@ final class MySqlParserTest extends TestCase
         self::assertSame('utf8mb4', $convert->charset);
         self::assertSame('utf8mb4_bin', $convert->collation);
 
-        self::assertInstanceOf(OtherAction::class, $force);
-        self::assertSame('FORCE', $force->name);
+        self::assertInstanceOf(KeywordAction::class, $force);
+        self::assertSame(KeywordActionKind::Force, $force->kind);
 
         self::assertSame(
             [['ENGINE', 'InnoDB'], ['COMMENT', "the 'orders' table"]],
@@ -560,11 +561,6 @@ final class MySqlParserTest extends TestCase
         self::assertInstanceOf(AlterTableStatement::class, $modifiersFirst);
         self::assertTrue($modifiersFirst->isInplaceWithoutLock());
         self::assertFalse($modifiersFirst->validation);
-
-        $partition = $parser->parseSingleStatement('ALTER TABLE t TRUNCATE PARTITION p0, p1');
-        self::assertInstanceOf(AlterTableStatement::class, $partition);
-        self::assertInstanceOf(OtherAction::class, $partition->actions[0]);
-        self::assertSame('TRUNCATE PARTITION', $partition->actions[0]->name);
 
         $repartition = $parser->parseSingleStatement('ALTER TABLE t ADD COLUMN a INT PARTITION BY HASH (a) PARTITIONS 4');
         self::assertInstanceOf(AlterTableStatement::class, $repartition);

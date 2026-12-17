@@ -9,11 +9,13 @@ use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddColumns;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddForeignKey;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddIndex;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddPartitions;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterAction;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterConstraint;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterIndex;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\ChangeColumn;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\CoalescePartitions;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\ColumnPosition;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\ConvertToCharset;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropCheck;
@@ -21,12 +23,21 @@ use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropConstraint;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropForeignKey;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropIndex;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropPartitions;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropPrimaryKey;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\ExchangePartition;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\KeywordAction;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\KeywordActionKind;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\ModifyColumn;
-use ShipMonk\MySqlParser\Ast\Ddl\Alter\OtherAction;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\OrderBy;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\PartitionAction;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\PartitionOperation;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\PartitionOperationKind;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\PartitionOperationOption;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameIndex;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameTable;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\ReorganizePartitions;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterAlgorithm;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterLock;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
@@ -46,6 +57,15 @@ use ShipMonk\MySqlParser\Ast\Ddl\IndexAlgorithm;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexKind;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexPart;
+use ShipMonk\MySqlParser\Ast\Ddl\Partition\HashPartitioning;
+use ShipMonk\MySqlParser\Ast\Ddl\Partition\KeyPartitioning;
+use ShipMonk\MySqlParser\Ast\Ddl\Partition\ListPartitioning;
+use ShipMonk\MySqlParser\Ast\Ddl\Partition\PartitionDefinition;
+use ShipMonk\MySqlParser\Ast\Ddl\Partition\PartitionValues;
+use ShipMonk\MySqlParser\Ast\Ddl\Partition\PartitionValuesIn;
+use ShipMonk\MySqlParser\Ast\Ddl\Partition\PartitionValuesLessThan;
+use ShipMonk\MySqlParser\Ast\Ddl\Partition\RangePartitioning;
+use ShipMonk\MySqlParser\Ast\Ddl\Partition\SubpartitionDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\PartitioningClause;
 use ShipMonk\MySqlParser\Ast\Ddl\ReferenceAction;
 use ShipMonk\MySqlParser\Ast\Ddl\ReferenceDefinition;
@@ -57,8 +77,10 @@ use ShipMonk\MySqlParser\Ast\Ddl\TableOptionValueKind;
 use ShipMonk\MySqlParser\Ast\Ddl\TableRename;
 use ShipMonk\MySqlParser\Ast\Ddl\TruncateTableStatement;
 use ShipMonk\MySqlParser\Ast\Expression\Expression;
+use ShipMonk\MySqlParser\Ast\Expression\MaxValueKeyword;
 use ShipMonk\MySqlParser\Ast\Expression\Parenthesized;
 use ShipMonk\MySqlParser\Ast\QualifiedName;
+use ShipMonk\MySqlParser\Ast\Query\OrderByItem;
 use ShipMonk\MySqlParser\Ast\Query\SortDirection;
 use ShipMonk\MySqlParser\Lexer\TokenType;
 use ShipMonk\MySqlParser\SqlSyntaxException;
@@ -1087,178 +1109,250 @@ final class TableDdlParser
     private function parsePartitioning(): PartitioningClause
     {
         $tokens = $this->tokens;
-        $expressions = $this->session->expressions;
         $start = $tokens->getPosition();
         $tokens->expectKeywords('PARTITION', 'BY');
 
-        $linear = $tokens->tryKeyword('LINEAR');
-        if ($tokens->tryKeyword('KEY')) {
-            if ($tokens->tryKeyword('ALGORITHM')) {
-                $tokens->expectSymbol('=');
-                $this->parseNumber();
-            }
-            $tokens->expectSymbol('(');
-            if (!$tokens->isSymbol(')')) {
-                $this->parseNameList();
-            }
-            $tokens->expectSymbol(')');
-        } elseif ($tokens->tryKeyword('HASH')) {
-            $tokens->expectSymbol('(');
-            $expressions->parseBitExpression();
-            $tokens->expectSymbol(')');
-        } elseif (!$linear && $tokens->tryAnyKeyword('RANGE', 'LIST') !== null) {
-            if ($tokens->tryKeyword('COLUMNS')) {
-                $tokens->expectSymbol('(');
-                $this->parseNameList();
-                $tokens->expectSymbol(')');
-            } else {
-                $tokens->expectSymbol('(');
-                $expressions->parseBitExpression();
-                $tokens->expectSymbol(')');
-            }
-        } else {
-            throw $tokens->error('expected partitioning type');
-        }
+        $method = $this->tryParseHashOrKeyPartitioning(emptyColumnsAllowed: true) ?? $this->parseRangeOrListPartitioning();
+        $partitionCount = $tokens->tryKeyword('PARTITIONS') ? $this->parseNumber() : null;
 
-        if ($tokens->tryKeyword('PARTITIONS')) {
-            $this->parseNumber();
-        }
-
+        $subpartitionMethod = null;
+        $subpartitionCount = null;
         if ($tokens->tryKeyword('SUBPARTITION')) {
             $tokens->expectKeyword('BY');
-            $tokens->tryKeyword('LINEAR');
-            if ($tokens->tryKeyword('HASH')) {
-                $tokens->expectSymbol('(');
-                $expressions->parseBitExpression();
-                $tokens->expectSymbol(')');
-            } else {
-                $tokens->expectKeyword('KEY');
-                if ($tokens->tryKeyword('ALGORITHM')) {
-                    $tokens->expectSymbol('=');
-                    $this->parseNumber();
-                }
-                $tokens->expectSymbol('(');
-                $this->parseNameList();
-                $tokens->expectSymbol(')');
+            $subpartitionMethod = $this->tryParseHashOrKeyPartitioning(emptyColumnsAllowed: false);
+            if ($subpartitionMethod === null) {
+                throw $tokens->error('expected KEY');
             }
-            if ($tokens->tryKeyword('SUBPARTITIONS')) {
-                $this->parseNumber();
-            }
+            $subpartitionCount = $tokens->tryKeyword('SUBPARTITIONS') ? $this->parseNumber() : null;
         }
 
-        if ($tokens->isSymbol('(')) {
-            $this->parsePartitionDefinitions();
-        }
+        $definitions = $tokens->isSymbol('(') ? $this->parsePartitionDefinitions() : [];
 
-        return $tokens->locate(new PartitioningClause(), $start);
+        return $tokens->locate(new PartitioningClause($method, $partitionCount, $subpartitionMethod, $subpartitionCount, $definitions), $start);
     }
 
     /**
      * @throws SqlSyntaxException
      */
-    private function parseNameList(): void
+    private function tryParseHashOrKeyPartitioning(bool $emptyColumnsAllowed): HashPartitioning|KeyPartitioning|null
     {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+        $linear = $tokens->tryKeyword('LINEAR');
+
+        if ($tokens->tryKeyword('HASH')) {
+            return $tokens->locate(new HashPartitioning($this->parsePartitioningExpression(), $linear), $start);
+        }
+
+        if ($tokens->tryKeyword('KEY')) {
+            $algorithm = null;
+            if ($tokens->tryKeyword('ALGORITHM')) {
+                $tokens->expectSymbol('=');
+                $algorithm = $this->parseNumber();
+            }
+            $tokens->expectSymbol('(');
+            $columns = $emptyColumnsAllowed && $tokens->isSymbol(')') ? [] : $this->parseNameList();
+            $tokens->expectSymbol(')');
+
+            return $tokens->locate(new KeyPartitioning($columns, $algorithm, $linear), $start);
+        }
+
+        if ($linear) {
+            throw $tokens->error($emptyColumnsAllowed ? 'expected partitioning type' : 'expected KEY');
+        }
+
+        return null;
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    private function parseRangeOrListPartitioning(): RangePartitioning|ListPartitioning
+    {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+        $type = $tokens->tryAnyKeyword('RANGE', 'LIST');
+        if ($type === null) {
+            throw $tokens->error('expected partitioning type');
+        }
+
+        if ($tokens->tryKeyword('COLUMNS')) {
+            $tokens->expectSymbol('(');
+            $by = $this->parseNameList();
+            $tokens->expectSymbol(')');
+        } else {
+            $by = $this->parsePartitioningExpression();
+        }
+
+        return $tokens->locate($type === 'RANGE' ? new RangePartitioning($by) : new ListPartitioning($by), $start);
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    private function parsePartitioningExpression(): Expression
+    {
+        $this->tokens->expectSymbol('(');
+        $expression = $this->session->expressions->parseBitExpression();
+        $this->tokens->expectSymbol(')');
+
+        return $expression;
+    }
+
+    /**
+     * @return non-empty-list<string>
+     *
+     * @throws SqlSyntaxException
+     */
+    private function parseNameList(): array
+    {
+        $names = [];
         do {
-            $this->tokens->expectIdentifier();
+            $names[] = $this->tokens->expectIdentifier();
         } while ($this->tokens->trySymbol(','));
+
+        return $names;
     }
 
     /**
      * `(PARTITION name [VALUES ...] [options] [(subpartitions)], ...)`
      *
+     * @return non-empty-list<PartitionDefinition>
+     *
      * @throws SqlSyntaxException
      */
-    private function parsePartitionDefinitions(): void
+    private function parsePartitionDefinitions(): array
     {
         $tokens = $this->tokens;
         $tokens->expectSymbol('(');
+        $definitions = [];
 
         do {
+            $start = $tokens->getPosition();
             $tokens->expectKeyword('PARTITION');
-            $tokens->expectIdentifier('partition name');
+            $name = $tokens->expectIdentifier('partition name');
+            $values = $tokens->isKeyword('VALUES') ? $this->parsePartitionValues() : null;
+            $options = $this->parsePartitionOptions();
 
-            if ($tokens->tryKeyword('VALUES')) {
-                if ($tokens->tryKeyword('LESS')) {
-                    $tokens->expectKeyword('THAN');
-                    if (!$tokens->tryKeyword('MAXVALUE')) {
-                        $this->parsePartitionValueList();
-                    }
-                } else {
-                    $tokens->expectKeyword('IN');
-                    if ($tokens->isSymbol('(') && $tokens->isSymbol('(', 1)) {
-                        // ((a, b), (c, d)) for LIST COLUMNS with several columns
-                        $tokens->next();
-                        do {
-                            $this->parsePartitionValueList();
-                        } while ($tokens->trySymbol(','));
-                        $tokens->expectSymbol(')');
-                    } else {
-                        $this->parsePartitionValueList();
-                    }
-                }
-            }
-
-            $this->parsePartitionOptions();
-
+            $subpartitions = [];
             if ($tokens->trySymbol('(')) {
                 do {
+                    $subpartitionStart = $tokens->getPosition();
                     $tokens->expectKeyword('SUBPARTITION');
-                    $tokens->expectIdentifierOrString('subpartition name');
-                    $this->parsePartitionOptions();
+                    $subpartitionName = $tokens->expectIdentifierOrString('subpartition name');
+                    $subpartitions[] = $tokens->locate(new SubpartitionDefinition($subpartitionName, $this->parsePartitionOptions()), $subpartitionStart);
                 } while ($tokens->trySymbol(','));
                 $tokens->expectSymbol(')');
             }
+
+            $definitions[] = $tokens->locate(new PartitionDefinition($name, $values, $options, $subpartitions), $start);
         } while ($tokens->trySymbol(','));
 
         $tokens->expectSymbol(')');
+
+        return $definitions;
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    private function parsePartitionValues(): PartitionValues
+    {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+        $tokens->expectKeyword('VALUES');
+
+        if ($tokens->tryKeyword('LESS')) {
+            $tokens->expectKeyword('THAN');
+            $maxValue = $this->tryParseMaxValue();
+
+            return $tokens->locate(new PartitionValuesLessThan($maxValue === null ? $this->parsePartitionValueList() : [$maxValue]), $start);
+        }
+
+        $tokens->expectKeyword('IN');
+        $rows = [];
+        if ($tokens->isSymbol('(') && $tokens->isSymbol('(', 1)) {
+            // ((a, b), (c, d)) for LIST COLUMNS with several columns
+            $tokens->next();
+            do {
+                $rows[] = $this->parsePartitionValueList();
+            } while ($tokens->trySymbol(','));
+            $tokens->expectSymbol(')');
+        } else {
+            foreach ($this->parsePartitionValueList() as $value) {
+                $rows[] = [$value];
+            }
+        }
+
+        return $tokens->locate(new PartitionValuesIn($rows), $start);
     }
 
     /**
      * `(value, value, ...)` where a value is MAXVALUE or an expression
      *
+     * @return non-empty-list<Expression>
+     *
      * @throws SqlSyntaxException
      */
-    private function parsePartitionValueList(): void
+    private function parsePartitionValueList(): array
     {
         $tokens = $this->tokens;
         $tokens->expectSymbol('(');
+        $values = [];
         do {
-            if (!$tokens->tryKeyword('MAXVALUE')) {
-                $this->session->expressions->parseBitExpression();
-            }
+            $values[] = $this->tryParseMaxValue() ?? $this->session->expressions->parseBitExpression();
         } while ($tokens->trySymbol(','));
         $tokens->expectSymbol(')');
+
+        return $values;
+    }
+
+    private function tryParseMaxValue(): ?MaxValueKeyword
+    {
+        $start = $this->tokens->getPosition();
+
+        return $this->tokens->tryKeyword('MAXVALUE') ? $this->tokens->locate(new MaxValueKeyword(), $start) : null;
     }
 
     /**
+     * @return list<TableOption>
+     *
      * @throws SqlSyntaxException
      */
-    private function parsePartitionOptions(): void
+    private function parsePartitionOptions(): array
     {
         $tokens = $this->tokens;
+        $options = [];
 
         while (true) {
+            $start = $tokens->getPosition();
+
             if ($tokens->tryKeyword('TABLESPACE')) {
                 $tokens->trySymbol('=');
-                $tokens->expectIdentifier('tablespace name');
+                $option = new TableOption('TABLESPACE', $tokens->expectIdentifier('tablespace name'), TableOptionValueKind::Name);
             } elseif ($tokens->isKeyword('ENGINE') || $tokens->isKeywords('STORAGE', 'ENGINE')) {
                 $tokens->tryKeyword('STORAGE');
                 $tokens->next();
                 $tokens->trySymbol('=');
-                $tokens->expectIdentifierOrString('engine name');
-            } elseif ($tokens->tryAnyKeyword('NODEGROUP', 'MAX_ROWS', 'MIN_ROWS') !== null) {
+                [$engine, $valueKind] = $this->parseNameOrString('engine name');
+                $option = new TableOption(TableOption::ENGINE, $engine, $valueKind);
+            } elseif ($tokens->isAnyKeyword('NODEGROUP', 'MAX_ROWS', 'MIN_ROWS')) {
+                $name = $tokens->next()->upper;
                 $tokens->trySymbol('=');
-                $this->parseNumber();
+                $option = new TableOption($name, $this->parseNumber(), TableOptionValueKind::Number);
             } elseif ($tokens->isAnyKeyword('DATA', 'INDEX') && $tokens->isKeyword('DIRECTORY', 1)) {
-                $tokens->skip(2);
+                $name = $tokens->next()->upper . ' DIRECTORY';
+                $tokens->next();
                 $tokens->trySymbol('=');
-                $tokens->expectString('directory');
+                $option = new TableOption($name, $tokens->expectString('directory'), TableOptionValueKind::String);
             } elseif ($tokens->tryKeyword('COMMENT')) {
                 $tokens->trySymbol('=');
-                $tokens->expectString('comment');
+                $option = new TableOption(TableOption::COMMENT, $tokens->expectString('comment'), TableOptionValueKind::String);
             } else {
-                return;
+                return $options;
             }
+
+            $options[] = $tokens->locate($option, $start);
         }
     }
 
@@ -1318,8 +1412,8 @@ final class TableDdlParser
                     continue;
                 }
 
-                $action = $this->parseAlterAction($isStandalone);
-                if ($isStandalone) {
+                $action = $this->parseAlterAction();
+                if ($action->isStandalone()) {
                     if ($hasListItem) {
                         throw $tokens->error('this action cannot be combined with other actions');
                     }
@@ -1346,14 +1440,12 @@ final class TableDdlParser
     }
 
     /**
-     * @param-out bool $isStandalone true for an action that the grammar accepts only alone (partition management, tablespace)
      * @throws SqlSyntaxException
      */
-    private function parseAlterAction(?bool &$isStandalone): AlterAction
+    private function parseAlterAction(): AlterAction
     {
         $tokens = $this->tokens;
         $start = $tokens->getPosition();
-        $isStandalone = false;
         $token = $tokens->peek();
         $keyword = $token->type === TokenType::Word ? $token->upper : '';
 
@@ -1362,15 +1454,11 @@ final class TableDdlParser
                 $tokens->next();
                 if ($tokens->isKeyword('PARTITION')) {
                     $tokens->next();
-                    $isStandalone = true;
-                    $tokens->tryAnyKeyword('NO_WRITE_TO_BINLOG', 'LOCAL');
-                    if ($tokens->tryKeyword('PARTITIONS')) {
-                        $this->parseNumber();
-                    } elseif ($tokens->isSymbol('(')) {
-                        $this->parsePartitionDefinitions();
-                    }
+                    $noWriteToBinlog = $this->tryNoWriteToBinlog();
+                    $partitionCount = $tokens->tryKeyword('PARTITIONS') ? $this->parseNumber() : null;
+                    $definitions = $partitionCount === null && $tokens->isSymbol('(') ? $this->parsePartitionDefinitions() : [];
 
-                    return $tokens->locate(new OtherAction('ADD PARTITION', isStandalone: true), $start);
+                    return $tokens->locate(new AddPartitions($definitions, $partitionCount, $noWriteToBinlog), $start);
                 }
 
                 $next = $tokens->peek();
@@ -1433,10 +1521,7 @@ final class TableDdlParser
                     return $tokens->locate(new DropConstraint($tokens->expectIdentifier('constraint name')), $start);
                 }
                 if ($tokens->tryKeyword('PARTITION')) {
-                    $isStandalone = true;
-                    $this->parseNameList();
-
-                    return $tokens->locate(new OtherAction('DROP PARTITION', isStandalone: true), $start);
+                    return $tokens->locate(new DropPartitions($this->parseNameList()), $start);
                 }
                 $tokens->tryKeyword('COLUMN');
                 $name = $tokens->expectIdentifier('column name');
@@ -1449,7 +1534,7 @@ final class TableDdlParser
                 $tokens->next();
                 $tokens->expectKeyword('KEYS');
 
-                return $tokens->locate(new OtherAction("{$keyword} KEYS"), $start);
+                return $tokens->locate(new KeywordAction($keyword === 'ENABLE' ? KeywordActionKind::EnableKeys : KeywordActionKind::DisableKeys), $start);
 
             case 'ALTER':
                 $tokens->next();
@@ -1529,43 +1614,41 @@ final class TableDdlParser
             case 'FORCE':
                 $tokens->next();
 
-                return $tokens->locate(new OtherAction('FORCE'), $start);
+                return $tokens->locate(new KeywordAction(KeywordActionKind::Force), $start);
 
             case 'ORDER':
                 $tokens->next();
                 $tokens->expectKeyword('BY');
+                $items = [];
                 do {
-                    $this->session->expressions->parseIdentifier(allowJsonOperator: false);
-                    $tokens->tryAnyKeyword('ASC', 'DESC');
+                    $itemStart = $tokens->getPosition();
+                    $column = $this->session->expressions->parseIdentifier(allowJsonOperator: false);
+                    $items[] = $tokens->locate(new OrderByItem($column, $tokens->tryKeywordOf(SortDirection::class)), $itemStart);
                 } while ($tokens->trySymbol(','));
 
-                return $tokens->locate(new OtherAction('ORDER BY'), $start);
+                return $tokens->locate(new OrderBy($items), $start);
 
             case 'DISCARD':
             case 'IMPORT':
                 $tokens->next();
-                $isStandalone = true;
                 if ($tokens->tryKeyword('PARTITION')) {
-                    $this->parsePartitionNamesOrAll();
+                    $partitions = $this->parsePartitionNamesOrAll();
                     $tokens->expectKeyword('TABLESPACE');
 
-                    return $tokens->locate(new OtherAction("{$keyword} PARTITION TABLESPACE", isStandalone: true), $start);
+                    return $tokens->locate(new PartitionOperation(PartitionOperationKind::from("{$keyword} TABLESPACE"), $partitions, noWriteToBinlog: false, options: []), $start);
                 }
                 $tokens->expectKeyword('TABLESPACE');
 
-                return $tokens->locate(new OtherAction("{$keyword} TABLESPACE", isStandalone: true), $start);
+                return $tokens->locate(new KeywordAction(KeywordActionKind::from("{$keyword} TABLESPACE")), $start);
 
             case 'SECONDARY_LOAD':
             case 'SECONDARY_UNLOAD':
                 $tokens->next();
-                $isStandalone = true;
 
-                return $tokens->locate(new OtherAction($keyword, isStandalone: true), $start);
+                return $tokens->locate(new KeywordAction(KeywordActionKind::from($keyword)), $start);
 
             default:
                 if (isset(self::PARTITION_ACTION_KEYWORDS[$keyword]) && $tokens->isKeyword('PARTITION', 1)) {
-                    $isStandalone = true;
-
                     return $this->parsePartitionAction($keyword);
                 }
 
@@ -1576,79 +1659,106 @@ final class TableDdlParser
     /**
      * @throws SqlSyntaxException
      */
-    private function parsePartitionAction(string $keyword): OtherAction
+    private function parsePartitionAction(string $keyword): PartitionAction
     {
         $tokens = $this->tokens;
         $start = $tokens->getPosition();
         $tokens->skip(2);
 
         switch ($keyword) {
-            case 'REBUILD':
-            case 'OPTIMIZE':
-            case 'ANALYZE':
-                $tokens->tryAnyKeyword('NO_WRITE_TO_BINLOG', 'LOCAL');
-                $this->parsePartitionNamesOrAll();
-                break;
-
-            case 'CHECK':
-                $this->parsePartitionNamesOrAll();
-                while (true) {
-                    if ($tokens->tryKeyword('FOR')) {
-                        $tokens->expectKeyword('UPGRADE');
-                    } elseif ($tokens->tryAnyKeyword('QUICK', 'FAST', 'MEDIUM', 'EXTENDED', 'CHANGED') === null) {
-                        break;
-                    }
-                }
-                break;
-
-            case 'REPAIR':
-                $tokens->tryAnyKeyword('NO_WRITE_TO_BINLOG', 'LOCAL');
-                $this->parsePartitionNamesOrAll();
-                do {
-                    $repairOption = $tokens->tryAnyKeyword('QUICK', 'EXTENDED', 'USE_FRM');
-                } while ($repairOption !== null);
-                break;
-
             case 'COALESCE':
-                $tokens->tryAnyKeyword('NO_WRITE_TO_BINLOG', 'LOCAL');
-                $this->parseNumber();
-                break;
+                $noWriteToBinlog = $this->tryNoWriteToBinlog();
 
-            case 'TRUNCATE':
-                $this->parsePartitionNamesOrAll();
-                break;
+                return $tokens->locate(new CoalescePartitions($this->parseNumber(), $noWriteToBinlog), $start);
 
             case 'REORGANIZE':
-                $tokens->tryAnyKeyword('NO_WRITE_TO_BINLOG', 'LOCAL');
+                $noWriteToBinlog = $this->tryNoWriteToBinlog();
+                $partitions = [];
+                $definitions = [];
                 if ($tokens->isIdentifier()) {
-                    $this->parseNameList();
+                    $partitions = $this->parseNameList();
                     $tokens->expectKeyword('INTO');
-                    $this->parsePartitionDefinitions();
+                    $definitions = $this->parsePartitionDefinitions();
                 }
-                break;
 
-            default:
-                // EXCHANGE
-                $tokens->expectIdentifier('partition name');
+                return $tokens->locate(new ReorganizePartitions($partitions, $definitions, $noWriteToBinlog), $start);
+
+            case 'EXCHANGE':
+                $partition = $tokens->expectIdentifier('partition name');
                 $tokens->expectKeywords('WITH', 'TABLE');
-                $this->session->queries->parseQualifiedName();
-                if ($tokens->tryAnyKeyword('WITH', 'WITHOUT') !== null) {
+                $table = $this->session->queries->parseQualifiedName();
+                $validation = match ($tokens->tryAnyKeyword('WITH', 'WITHOUT')) {
+                    'WITH' => true,
+                    'WITHOUT' => false,
+                    default => null,
+                };
+                if ($validation !== null) {
                     $tokens->expectKeyword('VALIDATION');
                 }
-                break;
-        }
 
-        return $tokens->locate(new OtherAction("{$keyword} PARTITION", isStandalone: true), $start);
+                return $tokens->locate(new ExchangePartition($partition, $table, $validation), $start);
+
+            default:
+                $kind = PartitionOperationKind::from($keyword);
+                $isBinlogOptionAllowed = $kind !== PartitionOperationKind::Check && $kind !== PartitionOperationKind::Truncate;
+                $noWriteToBinlog = $isBinlogOptionAllowed && $this->tryNoWriteToBinlog();
+                $partitions = $this->parsePartitionNamesOrAll();
+
+                return $tokens->locate(new PartitionOperation($kind, $partitions, $noWriteToBinlog, $this->parsePartitionOperationOptions($kind)), $start);
+        }
     }
 
     /**
+     * @return list<PartitionOperationOption>
+     *
      * @throws SqlSyntaxException
      */
-    private function parsePartitionNamesOrAll(): void
+    private function parsePartitionOperationOptions(PartitionOperationKind $kind): array
     {
-        if (!$this->tokens->tryKeyword('ALL')) {
-            $this->parseNameList();
+        $tokens = $this->tokens;
+        $keywords = match ($kind) {
+            PartitionOperationKind::Check => ['QUICK', 'FAST', 'MEDIUM', 'EXTENDED', 'CHANGED'],
+            PartitionOperationKind::Repair => ['QUICK', 'EXTENDED', 'USE_FRM'],
+            PartitionOperationKind::Truncate,
+            PartitionOperationKind::Rebuild,
+            PartitionOperationKind::Optimize,
+            PartitionOperationKind::Analyze,
+            PartitionOperationKind::DiscardTablespace,
+            PartitionOperationKind::ImportTablespace => [],
+        };
+
+        $options = [];
+        while (true) {
+            if ($kind === PartitionOperationKind::Check && $tokens->tryKeyword('FOR')) {
+                $tokens->expectKeyword('UPGRADE');
+                $options[] = PartitionOperationOption::ForUpgrade;
+                continue;
+            }
+
+            $keyword = $tokens->tryAnyKeyword(...$keywords);
+            if ($keyword === null) {
+                return $options;
+            }
+            $options[] = PartitionOperationOption::from($keyword);
         }
+    }
+
+    /**
+     * The server reads LOCAL as NO_WRITE_TO_BINLOG.
+     */
+    private function tryNoWriteToBinlog(): bool
+    {
+        return $this->tokens->tryAnyKeyword('NO_WRITE_TO_BINLOG', 'LOCAL') !== null;
+    }
+
+    /**
+     * @return non-empty-list<string>|null null for ALL
+     *
+     * @throws SqlSyntaxException
+     */
+    private function parsePartitionNamesOrAll(): ?array
+    {
+        return $this->tokens->tryKeyword('ALL') ? null : $this->parseNameList();
     }
 
     /**
