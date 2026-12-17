@@ -7,6 +7,7 @@
     <arg name="cache" value="cache/phpcs.cache"/>
     <arg name="extensions" value="php"/>
 
+    <file>coverage-guard.php</file>
     <file>composer-dependency-analyser.php</file>
     <file>src/</file>
     <file>tests/</file>

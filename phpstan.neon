@@ -22,6 +22,7 @@ parameters:
     max: 80599
 
   paths:
+    - coverage-guard.php
     - composer-dependency-analyser.php
     - src
     - tests
