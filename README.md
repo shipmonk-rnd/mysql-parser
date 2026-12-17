@@ -105,7 +105,7 @@ CREATE TABLE book (
 You can build a new table or index statement from parsed parts and print it:
 
 - Expressions must come from the parser, because the printer writes their source text. Literals can be new.
-- Partition definitions, the query of `CREATE TABLE ... SELECT` and `OtherAction` must also come from the parser.
+- Partition definitions, the query of `CREATE TABLE ... SELECT` and the `ALTER TABLE` actions `KeywordAction`, `OrderBy` and those of partitions must also come from the parser.
 - Comments between the parts are not printed.
 
 The printer throws `LogicException` when it cannot write a node. All other statements, for example `SELECT` and `DELETE`, must come from the parser.
