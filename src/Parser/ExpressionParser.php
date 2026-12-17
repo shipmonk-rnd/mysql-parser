@@ -508,6 +508,7 @@ final class ExpressionParser
                 return $this->parseIdentifier();
 
             case TokenType::String:
+            case TokenType::NationalString:
                 return $this->parseStringLiteral();
 
             case TokenType::Integer:
@@ -719,7 +720,7 @@ final class ExpressionParser
         $value = TokenStream::stringValue($this->tokens->next());
 
         // adjacent strings are one literal
-        while ($this->tokens->isType(TokenType::String) && $this->tokens->peek()->text[0] !== 'N' && $this->tokens->peek()->text[0] !== 'n') {
+        while ($this->tokens->isType(TokenType::String)) {
             $value .= TokenStream::stringValue($this->tokens->next());
         }
 
@@ -1689,7 +1690,7 @@ final class ExpressionParser
             && Keywords::isCharsetIntroducer($token->text)
             && $tokens->isType(TokenType::String, 1);
 
-        if ($token->type !== TokenType::String && !$isIntroducer) {
+        if ($token->type !== TokenType::String && $token->type !== TokenType::NationalString && !$isIntroducer) {
             throw $tokens->error("expected {$what}");
         }
 
@@ -1709,6 +1710,7 @@ final class ExpressionParser
 
         switch ($token->type) {
             case TokenType::String:
+            case TokenType::NationalString:
                 return $this->parseStringLiteral();
 
             case TokenType::Integer:
