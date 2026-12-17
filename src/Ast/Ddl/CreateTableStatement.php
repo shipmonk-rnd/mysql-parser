@@ -37,6 +37,11 @@ final class CreateTableStatement extends Statement
         parent::__construct(StatementKind::CreateTable);
     }
 
+    public function getChildren(): array
+    {
+        return self::collect($this->table, $this->like, $this->elements, $this->options, $this->partitioning, $this->query);
+    }
+
     /**
      * The server does not commit the open transaction for CREATE TEMPORARY TABLE.
      */

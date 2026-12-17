@@ -24,4 +24,12 @@ final class CheckDefinition extends TableElement
     {
     }
 
+    /**
+     * @return list<Expression>
+     */
+    public function getChildren(): array
+    {
+        return [$this->expression];
+    }
+
 }

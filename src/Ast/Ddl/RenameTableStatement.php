@@ -21,4 +21,12 @@ final class RenameTableStatement extends Statement
         parent::__construct(StatementKind::RenameTable);
     }
 
+    /**
+     * @return list<TableRename>
+     */
+    public function getChildren(): array
+    {
+        return $this->renames;
+    }
+
 }

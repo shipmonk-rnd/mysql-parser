@@ -12,4 +12,9 @@ use ShipMonk\MySqlParser\Ast\Node;
 final class PartitioningClause extends Node
 {
 
+    public function getChildren(): array
+    {
+        return [];
+    }
+
 }

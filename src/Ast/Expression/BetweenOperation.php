@@ -17,4 +17,12 @@ final class BetweenOperation extends Expression
     {
     }
 
+    /**
+     * @return list<Expression>
+     */
+    public function getChildren(): array
+    {
+        return [$this->operand, $this->low, $this->high];
+    }
+
 }

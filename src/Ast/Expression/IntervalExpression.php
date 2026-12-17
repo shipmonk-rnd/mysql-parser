@@ -17,4 +17,12 @@ final class IntervalExpression extends Expression
     {
     }
 
+    /**
+     * @return list<Expression>
+     */
+    public function getChildren(): array
+    {
+        return [$this->value];
+    }
+
 }

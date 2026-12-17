@@ -23,4 +23,12 @@ final class JoinedTable extends TableReference
     {
     }
 
+    /**
+     * @return list<TableReference|Expression>
+     */
+    public function getChildren(): array
+    {
+        return self::collect($this->left, $this->right, $this->on);
+    }
+
 }

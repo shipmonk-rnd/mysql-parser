@@ -17,4 +17,9 @@ final class AlterIndex extends AlterAction
     {
     }
 
+    public function getChildren(): array
+    {
+        return [];
+    }
+
 }

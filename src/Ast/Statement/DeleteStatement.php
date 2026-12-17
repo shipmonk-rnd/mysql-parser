@@ -34,4 +34,9 @@ final class DeleteStatement extends Statement
         parent::__construct(StatementKind::Delete);
     }
 
+    public function getChildren(): array
+    {
+        return self::collect($this->with, $this->targets, $this->references, $this->where, $this->orderBy, $this->limit);
+    }
+
 }

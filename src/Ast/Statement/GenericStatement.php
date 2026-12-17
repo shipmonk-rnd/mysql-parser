@@ -20,6 +20,11 @@ final class GenericStatement extends Statement
         parent::__construct($kind);
     }
 
+    public function getChildren(): array
+    {
+        return [];
+    }
+
     public function returnsRowset(): bool
     {
         return $this->returnsRowset || parent::returnsRowset();

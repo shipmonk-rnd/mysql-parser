@@ -16,4 +16,9 @@ final class DropCheck extends AlterAction
     {
     }
 
+    public function getChildren(): array
+    {
+        return [];
+    }
+
 }

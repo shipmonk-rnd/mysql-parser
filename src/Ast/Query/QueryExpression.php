@@ -28,6 +28,11 @@ final class QueryExpression extends Node
     {
     }
 
+    public function getChildren(): array
+    {
+        return self::collect($this->with, $this->body, $this->orderBy, $this->limit, $this->into);
+    }
+
     /**
      * INTO clause of the query. In a set operation, the last query block has it.
      */

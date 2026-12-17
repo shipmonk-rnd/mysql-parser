@@ -14,4 +14,9 @@ final class UserVariable extends Expression
     {
     }
 
+    public function getChildren(): array
+    {
+        return [];
+    }
+
 }

@@ -18,4 +18,12 @@ final class RenameTable extends AlterAction
     {
     }
 
+    /**
+     * @return list<QualifiedName>
+     */
+    public function getChildren(): array
+    {
+        return [$this->newName];
+    }
+
 }

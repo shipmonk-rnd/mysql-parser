@@ -20,4 +20,12 @@ final class TableRename extends Node
     {
     }
 
+    /**
+     * @return list<QualifiedName>
+     */
+    public function getChildren(): array
+    {
+        return [$this->oldName, $this->newName];
+    }
+
 }

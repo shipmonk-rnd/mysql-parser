@@ -32,4 +32,12 @@ final class TableOption extends Node
     {
     }
 
+    /**
+     * @return list<QualifiedName>
+     */
+    public function getChildren(): array
+    {
+        return $this->tables;
+    }
+
 }

@@ -21,4 +21,12 @@ final class ColumnAssignment extends Node
     {
     }
 
+    /**
+     * @return list<Expression>
+     */
+    public function getChildren(): array
+    {
+        return [$this->column, $this->value];
+    }
+
 }

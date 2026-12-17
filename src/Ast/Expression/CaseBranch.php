@@ -19,4 +19,12 @@ final class CaseBranch extends Node
     {
     }
 
+    /**
+     * @return list<Expression>
+     */
+    public function getChildren(): array
+    {
+        return [$this->when, $this->then];
+    }
+
 }

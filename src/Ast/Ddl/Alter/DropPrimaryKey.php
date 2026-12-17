@@ -10,4 +10,9 @@ namespace ShipMonk\MySqlParser\Ast\Ddl\Alter;
 final class DropPrimaryKey extends AlterAction
 {
 
+    public function getChildren(): array
+    {
+        return [];
+    }
+
 }

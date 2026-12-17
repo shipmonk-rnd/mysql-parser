@@ -16,4 +16,9 @@ final class DropForeignKey extends AlterAction
     {
     }
 
+    public function getChildren(): array
+    {
+        return [];
+    }
+
 }

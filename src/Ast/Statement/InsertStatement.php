@@ -6,6 +6,7 @@ use ShipMonk\MySqlParser\Ast\Expression\Expression;
 use ShipMonk\MySqlParser\Ast\Expression\Identifier;
 use ShipMonk\MySqlParser\Ast\QualifiedName;
 use ShipMonk\MySqlParser\Ast\Query\QueryExpression;
+use function array_merge;
 
 /**
  * INSERT or REPLACE
@@ -37,6 +38,11 @@ final class InsertStatement extends Statement
     )
     {
         parent::__construct($isReplace ? StatementKind::Replace : StatementKind::Insert);
+    }
+
+    public function getChildren(): array
+    {
+        return self::collect($this->table, $this->columns, array_merge(...$this->rows), $this->assignments, $this->query, $this->onDuplicateKeyUpdate);
     }
 
 }

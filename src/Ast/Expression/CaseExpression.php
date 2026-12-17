@@ -19,4 +19,12 @@ final class CaseExpression extends Expression
     {
     }
 
+    /**
+     * @return list<Expression|CaseBranch>
+     */
+    public function getChildren(): array
+    {
+        return self::collect($this->subject, $this->branches, $this->else);
+    }
+
 }

@@ -21,4 +21,9 @@ final class AlterConstraint extends AlterAction
     {
     }
 
+    public function getChildren(): array
+    {
+        return [];
+    }
+
 }

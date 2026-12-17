@@ -18,4 +18,12 @@ final class ExplicitTable extends QueryBody
     {
     }
 
+    /**
+     * @return list<QualifiedName>
+     */
+    public function getChildren(): array
+    {
+        return [$this->table];
+    }
+
 }

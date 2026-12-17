@@ -18,4 +18,12 @@ final class LimitClause extends Node
     {
     }
 
+    /**
+     * @return list<Expression>
+     */
+    public function getChildren(): array
+    {
+        return self::collectInSourceOrder($this->count, $this->offset);
+    }
+
 }

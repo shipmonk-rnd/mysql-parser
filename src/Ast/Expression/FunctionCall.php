@@ -26,4 +26,11 @@ final class FunctionCall extends Expression
     {
     }
 
+    public function getChildren(): array
+    {
+        return $this->over instanceof WindowSpecification
+            ? [...$this->arguments, $this->over]
+            : $this->arguments;
+    }
+
 }

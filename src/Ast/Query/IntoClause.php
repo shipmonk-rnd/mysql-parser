@@ -16,4 +16,9 @@ final class IntoClause extends Node
     {
     }
 
+    public function getChildren(): array
+    {
+        return [];
+    }
+
 }

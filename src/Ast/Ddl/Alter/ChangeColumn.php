@@ -20,4 +20,9 @@ final class ChangeColumn extends AlterAction
     {
     }
 
+    public function getChildren(): array
+    {
+        return self::collect($this->column, $this->position);
+    }
+
 }

@@ -19,4 +19,14 @@ final class InOperation extends Expression
     {
     }
 
+    /**
+     * @return list<Expression>
+     */
+    public function getChildren(): array
+    {
+        return $this->items instanceof Subquery
+            ? [$this->operand, $this->items]
+            : [$this->operand, ...$this->items];
+    }
+
 }

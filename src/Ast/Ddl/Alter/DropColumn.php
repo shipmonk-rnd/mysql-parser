@@ -16,4 +16,9 @@ final class DropColumn extends AlterAction
     {
     }
 
+    public function getChildren(): array
+    {
+        return [];
+    }
+
 }

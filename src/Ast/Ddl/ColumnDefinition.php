@@ -48,6 +48,11 @@ final class ColumnDefinition extends TableElement
     {
     }
 
+    public function getChildren(): array
+    {
+        return self::collectInSourceOrder($this->type, $this->generatedAs, $this->default, $this->onUpdate, $this->checks, $this->reference);
+    }
+
     public function hasDefault(): bool
     {
         return $this->default !== null;

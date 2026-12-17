@@ -18,4 +18,12 @@ final class AddIndex extends AlterAction
     {
     }
 
+    /**
+     * @return list<IndexDefinition>
+     */
+    public function getChildren(): array
+    {
+        return [$this->index];
+    }
+
 }

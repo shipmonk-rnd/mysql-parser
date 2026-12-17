@@ -18,4 +18,12 @@ final class AddForeignKey extends AlterAction
     {
     }
 
+    /**
+     * @return list<ForeignKeyDefinition>
+     */
+    public function getChildren(): array
+    {
+        return [$this->foreignKey];
+    }
+
 }

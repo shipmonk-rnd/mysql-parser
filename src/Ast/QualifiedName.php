@@ -17,6 +17,11 @@ final class QualifiedName extends Node
     {
     }
 
+    public function getChildren(): array
+    {
+        return [];
+    }
+
     public function getFullName(): string
     {
         return $this->schema === null ? $this->name : "{$this->schema}.{$this->name}";

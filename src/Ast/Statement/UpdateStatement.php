@@ -33,4 +33,9 @@ final class UpdateStatement extends Statement
         parent::__construct(StatementKind::Update);
     }
 
+    public function getChildren(): array
+    {
+        return self::collect($this->with, $this->tables, $this->assignments, $this->where, $this->orderBy, $this->limit);
+    }
+
 }

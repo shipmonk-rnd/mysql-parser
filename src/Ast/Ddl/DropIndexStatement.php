@@ -22,6 +22,14 @@ final class DropIndexStatement extends Statement
         parent::__construct(StatementKind::DropIndex);
     }
 
+    /**
+     * @return list<QualifiedName>
+     */
+    public function getChildren(): array
+    {
+        return [$this->table];
+    }
+
     public function isInplaceWithoutLock(): bool
     {
         return $this->algorithm === AlterAlgorithm::Inplace && $this->lock === AlterLock::None;

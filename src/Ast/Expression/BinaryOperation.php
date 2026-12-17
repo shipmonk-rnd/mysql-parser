@@ -20,4 +20,12 @@ final class BinaryOperation extends Expression
     {
     }
 
+    /**
+     * @return list<Expression>
+     */
+    public function getChildren(): array
+    {
+        return [$this->left, $this->right];
+    }
+
 }

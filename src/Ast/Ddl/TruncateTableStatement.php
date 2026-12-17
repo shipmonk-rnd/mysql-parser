@@ -19,4 +19,12 @@ final class TruncateTableStatement extends Statement
         parent::__construct(StatementKind::TruncateTable);
     }
 
+    /**
+     * @return list<QualifiedName>
+     */
+    public function getChildren(): array
+    {
+        return [$this->table];
+    }
+
 }

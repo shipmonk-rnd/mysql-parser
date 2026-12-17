@@ -10,4 +10,9 @@ namespace ShipMonk\MySqlParser\Ast\Expression;
 final class DefaultKeyword extends Expression
 {
 
+    public function getChildren(): array
+    {
+        return [];
+    }
+
 }

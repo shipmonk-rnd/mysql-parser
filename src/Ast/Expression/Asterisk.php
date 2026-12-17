@@ -19,4 +19,9 @@ final class Asterisk extends Expression
     {
     }
 
+    public function getChildren(): array
+    {
+        return [];
+    }
+
 }

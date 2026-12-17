@@ -17,4 +17,12 @@ final class QuantifiedSubquery extends Expression
     {
     }
 
+    /**
+     * @return list<Subquery>
+     */
+    public function getChildren(): array
+    {
+        return [$this->subquery];
+    }
+
 }

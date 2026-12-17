@@ -17,4 +17,12 @@ final class LikeOperation extends Expression
     {
     }
 
+    /**
+     * @return list<Expression>
+     */
+    public function getChildren(): array
+    {
+        return self::collect($this->operand, $this->pattern, $this->escape);
+    }
+
 }

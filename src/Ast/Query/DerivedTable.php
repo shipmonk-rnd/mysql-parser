@@ -24,4 +24,12 @@ final class DerivedTable extends TableReference
     {
     }
 
+    /**
+     * @return list<Subquery>
+     */
+    public function getChildren(): array
+    {
+        return [$this->query];
+    }
+
 }

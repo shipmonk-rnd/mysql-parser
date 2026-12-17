@@ -27,4 +27,12 @@ final class WindowSpecification extends Node
     {
     }
 
+    /**
+     * @return list<Expression|OrderByItem>
+     */
+    public function getChildren(): array
+    {
+        return [...$this->partitionBy, ...$this->orderBy];
+    }
+
 }
