@@ -402,14 +402,9 @@ final class SqlPrinterTest extends TestCase
             'Cannot print ' . FunctionCall::class . ' that the parser did not create.',
         ];
 
-        yield 'temporal literal' => [
-            self::createAlterTable(new AlterColumn('a', setDefault: new Literal(LiteralType::Temporal, '2026-01-01'), dropDefault: false, visible: null)),
-            'Cannot print ' . Literal::class . ' that the parser did not create.',
-        ];
-
         yield 'number without a value' => [
             self::createAlterTable(new AlterColumn('a', setDefault: new Literal(LiteralType::Integer, ''), dropDefault: false, visible: null)),
-            'Cannot print ' . Literal::class . ' that the parser did not create.',
+            'Cannot print ' . Literal::class . ' without a value.',
         ];
 
         yield 'ALTER COLUMN without a change' => [self::createAlterTable(new AlterColumn('a', setDefault: null, dropDefault: false, visible: null)), 'ALTER COLUMN has no change.'];
@@ -543,6 +538,24 @@ final class SqlPrinterTest extends TestCase
     ): InsertStatement
     {
         return new InsertStatement(false, [], $table, [], null, $rows, [], $query, []);
+    }
+
+    public function testPrintsHandBuiltLiteralWithKeywordOrCharset(): void
+    {
+        $literals = [
+            "DATE '2026-01-01'" => new Literal(LiteralType::Date, '2026-01-01'),
+            "TIME '10:00:00'" => new Literal(LiteralType::Time, '10:00:00'),
+            "TIMESTAMP '2026-01-01 10:00:00'" => new Literal(LiteralType::Timestamp, '2026-01-01 10:00:00'),
+            "_latin1 'it''s'" => new Literal(LiteralType::String, "it's", 'latin1'),
+            '_latin1 0x41' => new Literal(LiteralType::Hexadecimal, '0x41', 'latin1'),
+        ];
+
+        foreach ($literals as $expected => $literal) {
+            $printed = (new SqlPrinter())->print(self::createAlterTable(new AlterColumn('a', setDefault: $literal, dropDefault: false, visible: null)));
+
+            self::assertSame("ALTER TABLE t\n    ALTER COLUMN a SET DEFAULT {$expected}", $printed);
+            self::assertSame($printed, (new SqlPrinter())->print((new MySqlParser())->parseSingleStatement($printed)));
+        }
     }
 
     public function testPrintsStatementsBuiltFromParsedParts(): void

@@ -715,12 +715,33 @@ final class SqlPrinter
             return $this->printString($expression->value);
         }
 
-        // the value of a temporal literal does not tell DATE, TIME and TIMESTAMP apart
-        if ($expression instanceof Literal && $expression->getSql() === '' && $expression->value !== '' && $expression->type !== LiteralType::Temporal) {
-            return $expression->value;
+        if ($expression instanceof Literal && $expression->getSql() === '') {
+            return $this->printHandBuiltLiteral($expression);
         }
 
         return $this->printFragment($expression);
+    }
+
+    private function printHandBuiltLiteral(Literal $literal): string
+    {
+        $value = match ($literal->type) {
+            LiteralType::String => $this->printString($literal->value),
+            LiteralType::Date => 'DATE ' . $this->printString($literal->value),
+            LiteralType::Time => 'TIME ' . $this->printString($literal->value),
+            LiteralType::Timestamp => 'TIMESTAMP ' . $this->printString($literal->value),
+            LiteralType::Integer,
+            LiteralType::Decimal,
+            LiteralType::Float,
+            LiteralType::Hexadecimal,
+            LiteralType::Bit,
+            LiteralType::Null,
+            LiteralType::Boolean => $literal->value,
+        };
+        if ($value === '') {
+            throw new LogicException('Cannot print ' . $literal::class . ' without a value.');
+        }
+
+        return $literal->charset === null ? $value : "_{$literal->charset} {$value}";
     }
 
     private function hasCharsetIntroducer(Literal $literal): bool
