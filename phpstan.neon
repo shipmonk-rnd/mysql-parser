@@ -52,4 +52,6 @@ parameters:
       path: tests/*Test.php
     # a token list ends with the End token, and the cursor does not move past it
     - identifier: offsetAccess.notFound
-      path: src/Parser/TokenStream.php
+      paths:
+        - src/Parser/TokenStream.php
+        - src/Printer/SqlPrinter.php

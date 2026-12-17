@@ -1,0 +1,401 @@
+<?php declare(strict_types = 1);
+
+namespace ShipMonk\MySqlParserTests\Printer;
+
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddColumn;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\ColumnPosition;
+use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
+use ShipMonk\MySqlParser\Ast\Ddl\CreateTableStatement;
+use ShipMonk\MySqlParser\MySqlParser;
+use ShipMonk\MySqlParser\Printer\SqlPrinter;
+use function array_reverse;
+
+final class SqlPrinterTest extends TestCase
+{
+
+    #[DataProvider('provideStatements')]
+    public function testPrint(
+        string $sql,
+        string $expected,
+    ): void
+    {
+        $parser = new MySqlParser();
+        $printer = new SqlPrinter();
+
+        $printed = $printer->print($parser->parseSingleStatement($sql));
+
+        self::assertSame($expected, $printed);
+        self::assertSame($expected, $printer->print($parser->parseSingleStatement($printed)), 'The printed text must print to itself.');
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function provideStatements(): iterable
+    {
+        yield 'create table' => [
+            "create table if not exists `order item` (`id` bigint unsigned auto_increment not null, name varchar(255) character set utf8mb4 default null collate `utf8mb4_bin`, price decimal(10,2) default '0.00' not null comment 'it''s a price', state enum('a','b'), created datetime(6) default current_timestamp(6) on update current_timestamp(6), total int as (id+1) stored, doc json default (json_object()), primary key(`id`), unique index UNIQ_1 (name, price), key idx_name (name(10) desc) using btree comment 'c', fulltext key ft (name), constraint FK_1 foreign key (id) references `other` (id) on delete cascade, check (price > 0)) default character set utf8mb4 collate `utf8mb4_unicode_ci` engine = InnoDB row_format = dynamic comment = 'c' auto_increment=5",
+            <<<'SQL'
+                CREATE TABLE IF NOT EXISTS `order item` (
+                    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                    name VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT null,
+                    price DECIMAL(10, 2) NOT NULL DEFAULT '0.00' COMMENT 'it''s a price',
+                    state ENUM('a', 'b'),
+                    created DATETIME(6) DEFAULT current_timestamp(6) ON UPDATE current_timestamp(6),
+                    total INT GENERATED ALWAYS AS (id+1) STORED,
+                    doc JSON DEFAULT (json_object()),
+                    PRIMARY KEY (id),
+                    UNIQUE INDEX UNIQ_1 (name, price),
+                    INDEX idx_name (name(10) DESC) USING BTREE COMMENT 'c',
+                    FULLTEXT INDEX ft (name),
+                    CONSTRAINT FK_1 FOREIGN KEY (id) REFERENCES other (id) ON DELETE CASCADE,
+                    CHECK (price > 0)
+                ) CHARACTER SET utf8mb4, COLLATE utf8mb4_unicode_ci, ENGINE InnoDB, ROW_FORMAT DYNAMIC, COMMENT 'c', AUTO_INCREMENT 5
+                SQL,
+        ];
+
+        yield 'create table without options' => [
+            'CREATE TABLE test (id INT)',
+            "CREATE TABLE test (\n    id INT\n)",
+        ];
+
+        yield 'create table like' => [
+            'create temporary table t like db.u',
+            'CREATE TEMPORARY TABLE t LIKE db.u',
+        ];
+
+        yield 'create table from query' => [
+            'CREATE TABLE t (a INT) IGNORE AS SELECT a FROM u WHERE a > 1',
+            "CREATE TABLE t (\n    a INT\n)\nIGNORE\nAS SELECT a\nFROM u\nWHERE a > 1",
+        ];
+
+        yield 'create table with partitions' => [
+            'CREATE TABLE t (id INT) ENGINE=InnoDB PARTITION BY HASH (id)   PARTITIONS 4',
+            "CREATE TABLE t (\n    id INT\n) ENGINE InnoDB PARTITION BY HASH (id) PARTITIONS 4",
+        ];
+
+        yield 'alter table' => [
+            "alter table account add external_uuid binary(16) default null comment '(DC2Type:uuid)' after id, add column (a int, b int), drop column old, drop index idx, add constraint FK_1 foreign key (a_id) references a (id), add unique (code), add primary key (id), modify flag tinyint(1) not null first, change column a b int, rename index a to b, rename column c to d, alter column e set default 5, alter f drop default, drop foreign key FK_2, drop primary key, engine=InnoDB, comment='x', algorithm=inplace, lock=none",
+            <<<'SQL'
+                ALTER TABLE account
+                    ADD COLUMN external_uuid BINARY(16) DEFAULT null COMMENT '(DC2Type:uuid)' AFTER id,
+                    ADD COLUMN (a INT, b INT),
+                    DROP COLUMN old,
+                    DROP INDEX idx,
+                    ADD CONSTRAINT FK_1 FOREIGN KEY (a_id) REFERENCES a (id),
+                    ADD UNIQUE INDEX (code),
+                    ADD PRIMARY KEY (id),
+                    MODIFY COLUMN flag TINYINT(1) NOT NULL FIRST,
+                    CHANGE COLUMN a b INT,
+                    RENAME INDEX a TO b,
+                    RENAME COLUMN c TO d,
+                    ALTER COLUMN e SET DEFAULT 5,
+                    ALTER COLUMN f DROP DEFAULT,
+                    DROP FOREIGN KEY FK_2,
+                    DROP PRIMARY KEY,
+                    ENGINE InnoDB,
+                    COMMENT 'x',
+                    ALGORITHM INPLACE,
+                    LOCK NONE
+                SQL,
+        ];
+
+        yield 'alter table with other actions' => [
+            'ALTER TABLE t FORCE, CONVERT TO CHARSET utf8mb4, RENAME AS u, WITHOUT VALIDATION, ORDER BY a,  b DESC',
+            "ALTER TABLE t\n    FORCE,\n    CONVERT TO CHARACTER SET utf8mb4,\n    RENAME TO u,\n    WITHOUT VALIDATION,\n    ORDER BY a, b DESC",
+        ];
+
+        yield 'alter table partitions' => [
+            'ALTER TABLE t DROP   PARTITION p0, p1',
+            "ALTER TABLE t\n    DROP PARTITION p0, p1",
+        ];
+
+        yield 'alter table without action' => [
+            'ALTER TABLE t REMOVE PARTITIONING',
+            "ALTER TABLE t\nREMOVE PARTITIONING",
+        ];
+
+        yield 'create index' => [
+            'create unique index idx using btree on t (a, b(10) desc, (lower(c))) comment \'x\' algorithm=inplace lock=none',
+            "CREATE UNIQUE INDEX idx ON t (a, b(10) DESC, (lower(c))) USING BTREE COMMENT 'x' ALGORITHM INPLACE LOCK NONE",
+        ];
+
+        yield 'drop index' => [
+            'drop index idx on db.t lock=none algorithm=inplace',
+            'DROP INDEX idx ON db.t ALGORITHM INPLACE LOCK NONE',
+        ];
+
+        yield 'drop table' => [
+            'drop temporary table if exists a, `b c` cascade',
+            'DROP TEMPORARY TABLE IF EXISTS a, `b c` CASCADE',
+        ];
+
+        yield 'rename table' => [
+            'rename table a to b, c to d',
+            'RENAME TABLE a TO b, c TO d',
+        ];
+
+        yield 'truncate table' => [
+            'truncate t',
+            'TRUNCATE TABLE t',
+        ];
+
+        yield 'names are quoted when needed' => [
+            'CREATE TABLE `select` (`from` INT, `a-b` INT, `1a` INT, `plain` INT, `comment` INT, `x``y` INT)',
+            "CREATE TABLE `select` (\n    `from` INT,\n    `a-b` INT,\n    `1a` INT,\n    plain INT,\n    comment INT,\n    `x``y` INT\n)",
+        ];
+
+        yield 'strings are escaped' => [
+            'CREATE TABLE t (a INT COMMENT "it\'s a \\\\ \n line") COMMENT \'x\'\'y\'',
+            "CREATE TABLE t (\n    a INT COMMENT 'it''s a \\\\ \\n line'\n) COMMENT 'x''y'",
+        ];
+
+        yield 'query clauses start on new lines' => [
+            'SELECT a.id, b.name AS n, COUNT(*) c FROM foo a INNER JOIN bar b ON a.id = b.a_id LEFT JOIN baz z USING (x) WHERE a.x = 1 AND (b.y IN (SELECT y FROM q WHERE q.z = 1) OR z.q IS NULL) GROUP BY a.id HAVING c > 1 ORDER BY a.id DESC LIMIT 10 OFFSET 5',
+            <<<'SQL'
+                SELECT a.id, b.name AS n, COUNT(*) c
+                FROM foo a
+                    INNER JOIN bar b ON a.id = b.a_id
+                    LEFT JOIN baz z USING (x)
+                WHERE a.x = 1 AND (b.y IN (SELECT y FROM q WHERE q.z = 1) OR z.q IS NULL)
+                GROUP BY a.id
+                HAVING c > 1
+                ORDER BY a.id DESC
+                LIMIT 10 OFFSET 5
+                SQL,
+        ];
+
+        yield 'query keeps function names and text' => [
+            "SELECT LEFT(a, 2),   RIGHT(b, 1), 'FROM x  WHERE' FROM t WHERE c = :value",
+            "SELECT LEFT(a, 2), RIGHT(b, 1), 'FROM x  WHERE'\nFROM t\nWHERE c = :value",
+        ];
+
+        yield 'join keyword as select option' => [
+            'SELECT STRAIGHT_JOIN a FROM t STRAIGHT_JOIN u ON t.id = u.id',
+            "SELECT STRAIGHT_JOIN a\nFROM t\n    STRAIGHT_JOIN u ON t.id = u.id",
+        ];
+
+        yield 'set operations' => [
+            'WITH c AS (SELECT 1) SELECT * FROM c UNION ALL SELECT 2 ORDER BY 1',
+            "WITH c AS (SELECT 1)\nSELECT *\nFROM c\nUNION ALL SELECT 2\nORDER BY 1",
+        ];
+
+        yield 'insert from query' => [
+            'INSERT INTO t (a, b) SELECT x, y FROM u WHERE z = 1',
+            "INSERT INTO t (a, b)\nSELECT x, y\nFROM u\nWHERE z = 1",
+        ];
+
+        yield 'insert stays on one line' => [
+            "INSERT INTO permission (permission,   label) VALUES ('web.x', 'Label'),\n ('b', :x) ON DUPLICATE KEY UPDATE label = VALUES(label)",
+            "INSERT INTO permission (permission, label) VALUES ('web.x', 'Label'), ('b', :x) ON DUPLICATE KEY UPDATE label = VALUES(label)",
+        ];
+
+        yield 'update stays on one line' => [
+            "UPDATE t\nSET a = 1\nWHERE b IN (SELECT b FROM u)",
+            'UPDATE t SET a = 1 WHERE b IN (SELECT b FROM u)',
+        ];
+
+        yield 'other statement stays on one line' => [
+            'SET   FOREIGN_KEY_CHECKS=0',
+            'SET FOREIGN_KEY_CHECKS=0',
+        ];
+
+        yield 'statement with a comment keeps its text' => [
+            "ALTER TABLE t /* why */ ADD COLUMN a INT,\n    ALGORITHM=INSTANT",
+            'ALTER TABLE t /* why */ ADD COLUMN a INT, ALGORITHM=INSTANT',
+        ];
+
+        yield 'statement with a version comment keeps its text' => [
+            'ALTER TABLE t ADD COLUMN a INT /*!80023 INVISIBLE */',
+            'ALTER TABLE t ADD COLUMN a INT /*!80023 INVISIBLE */',
+        ];
+
+        yield 'optimizer hint is kept' => [
+            'SELECT /*+ MAX_EXECUTION_TIME(1000) */ a FROM t',
+            "SELECT /*+ MAX_EXECUTION_TIME(1000) */ a\nFROM t",
+        ];
+
+        yield 'line comment after a multi-line block comment' => [
+            "DELETE FROM ref /* a,\n b */# note\nWHERE id = 1",
+            "DELETE FROM ref /* a,\n b */# note\nWHERE id = 1",
+        ];
+
+        yield 'double dash comment after a block comment' => [
+            "DELETE FROM ref /* a */-- note\n  WHERE id = 1",
+            "DELETE FROM ref /* a */-- note\nWHERE id = 1",
+        ];
+
+        yield 'line comment after a version comment' => [
+            "UPDATE ref SET a = 1 /*!80000 WHERE id < 4 */# note\nAND b = 2",
+            "UPDATE ref SET a = 1 /*!80000 WHERE id < 4 */# note\nAND b = 2",
+        ];
+
+        yield 'double dash comment with a control character' => [
+            "SELECT id FROM ref --\x01 note\nWHERE id = 1",
+            "SELECT id FROM ref --\x01 note\nWHERE id = 1",
+        ];
+
+        yield 'line comment that contains a block comment end' => [
+            "DELETE FROM ref /*!80000 -- a */\nWHERE id = 1 */",
+            "DELETE FROM ref /*!80000 -- a */\nWHERE id = 1 */",
+        ];
+
+        yield 'hash in a block comment is not a line comment' => [
+            "SELECT id FROM ref /* a\n # b */\nWHERE id = 1",
+            "SELECT id FROM ref /* a\n # b */ WHERE id = 1",
+        ];
+
+        yield 'alter table keeps the order of options and actions' => [
+            'ALTER TABLE x DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci, CONVERT TO CHARACTER SET utf8mb4',
+            "ALTER TABLE x\n    CHARACTER SET utf8mb4,\n    COLLATE utf8mb4_unicode_ci,\n    CONVERT TO CHARACTER SET utf8mb4",
+        ];
+
+        yield 'alter table with options between actions' => [
+            "ALTER TABLE x ENGINE=InnoDB, ADD COLUMN c INT, COMMENT 'x', DROP INDEX i, ORDER BY id",
+            "ALTER TABLE x\n    ENGINE InnoDB,\n    ADD COLUMN c INT,\n    COMMENT 'x',\n    DROP INDEX i,\n    ORDER BY id",
+        ];
+
+        yield 'keyword after a dot stays on its line' => [
+            'SELECT t.from, t.select FROM t INNER JOIN t AS u ON u.left = t.right WHERE t.where = 1 GROUP BY t.from, t.select, t.group HAVING t.group > 0 UNION SELECT t.union, t.limit FROM t ORDER BY 1 LIMIT 1',
+            <<<'SQL'
+                SELECT t.from, t.select
+                FROM t
+                    INNER JOIN t AS u ON u.left = t.right
+                WHERE t.where = 1
+                GROUP BY t.from, t.select, t.group
+                HAVING t.group > 0
+                UNION SELECT t.union, t.limit
+                FROM t
+                ORDER BY 1
+                LIMIT 1
+                SQL,
+        ];
+
+        yield 'key part with a length on a function name' => [
+            'CREATE TABLE x (`count` TEXT, `now` VARCHAR(20), INDEX i (`count`(10), `now`), UNIQUE KEY u (`now`(5) DESC))',
+            "CREATE TABLE x (\n    count TEXT,\n    now VARCHAR(20),\n    INDEX i (`count`(10), now),\n    UNIQUE INDEX u (`now`(5) DESC)\n)",
+        ];
+
+        yield 'index with a length on a function name' => [
+            'CREATE INDEX i ON x (`trim`(3), `max`(2))',
+            'CREATE INDEX i ON x (`trim`(3), `max`(2))',
+        ];
+
+        yield 'added index with a length on a function name' => [
+            'ALTER TABLE x ADD INDEX (`position`(3))',
+            "ALTER TABLE x\n    ADD INDEX (`position`(3))",
+        ];
+
+        yield 'column check before references' => [
+            "CREATE TABLE c1 (a INT NOT NULL COMMENT 'x' CONSTRAINT c CHECK (a > 0) NOT ENFORCED CHECK (a < 9) REFERENCES p (a) ON DELETE CASCADE)",
+            "CREATE TABLE c1 (\n    a INT NOT NULL COMMENT 'x' CONSTRAINT c CHECK (a > 0) NOT ENFORCED CHECK (a < 9) REFERENCES p (a) ON DELETE CASCADE\n)",
+        ];
+
+        yield 'added column check before references' => [
+            'ALTER TABLE c1 ADD COLUMN a INT CHECK (a > 0) REFERENCES p (a)',
+            "ALTER TABLE c1\n    ADD COLUMN a INT CHECK (a > 0) REFERENCES p (a)",
+        ];
+
+        yield 'names that are charset introducers are quoted' => [
+            'CREATE TABLE `_binary` (`_utf8mb4` INT, `_Latin1` INT, _foo INT, INDEX `_utf8` (`_utf8mb4`))',
+            "CREATE TABLE `_binary` (\n    `_utf8mb4` INT,\n    `_Latin1` INT,\n    _foo INT,\n    INDEX `_utf8` (`_utf8mb4`)\n)",
+        ];
+
+        yield 'name that ends with a line break is quoted' => [
+            "CREATE TABLE ce (a INT, CONSTRAINT `c\n` CHECK (a > 0))",
+            "CREATE TABLE ce (\n    a INT,\n    CONSTRAINT `c\n` CHECK (a > 0)\n)",
+        ];
+
+        yield 'column with a primary key and a unique key' => [
+            'CREATE TABLE k1 (a INT UNIQUE PRIMARY KEY, b INT UNIQUE KEY, c INT UNIQUE)',
+            "CREATE TABLE k1 (\n    a INT PRIMARY KEY UNIQUE,\n    b INT UNIQUE KEY,\n    c INT UNIQUE\n)",
+        ];
+
+        yield 'column with key and unique key' => [
+            'CREATE TABLE k2 (a INT UNIQUE KEY KEY)',
+            "CREATE TABLE k2 (\n    a INT KEY UNIQUE KEY\n)",
+        ];
+    }
+
+    public function testIndentIsConfigurable(): void
+    {
+        $statement = (new MySqlParser())->parseSingleStatement('ALTER TABLE test ADD COLUMN name VARCHAR(255), ALGORITHM=INSTANT');
+
+        self::assertSame("ALTER TABLE test\nADD COLUMN name VARCHAR(255),\nALGORITHM INSTANT", (new SqlPrinter(indent: ''))->print($statement));
+        self::assertSame("ALTER TABLE test\n\tADD COLUMN name VARCHAR(255),\n\tALGORITHM INSTANT", (new SqlPrinter(indent: "\t"))->print($statement));
+    }
+
+    public function testPrintsStatementsBuiltFromParsedParts(): void
+    {
+        $parser = new MySqlParser();
+        $printer = new SqlPrinter();
+
+        $alter = $parser->parseSingleStatement('ALTER TABLE t ADD COLUMN b INT NOT NULL DEFAULT 0, ALGORITHM=INSTANT');
+        self::assertInstanceOf(AlterTableStatement::class, $alter);
+        $addColumn = $alter->actions[0];
+        self::assertInstanceOf(AddColumn::class, $addColumn);
+
+        $positioned = new AlterTableStatement(
+            $alter->table,
+            [
+                new AddColumn($addColumn->column, new ColumnPosition(after: 'a')),
+                new AddColumn($addColumn->column, new ColumnPosition(after: null)),
+            ],
+            $alter->options,
+            $alter->algorithm,
+            $alter->lock,
+            $alter->validation,
+            $alter->partitioning,
+            $alter->removePartitioning,
+        );
+
+        self::assertSame(
+            "ALTER TABLE t\n    ADD COLUMN b INT NOT NULL DEFAULT 0 AFTER a,\n    ADD COLUMN b INT NOT NULL DEFAULT 0 FIRST,\n    ALGORITHM INSTANT",
+            $printer->print($positioned),
+        );
+
+        $create = $parser->parseSingleStatement('CREATE TABLE t (a INT, b INT, PRIMARY KEY (a)) ENGINE=InnoDB');
+        self::assertInstanceOf(CreateTableStatement::class, $create);
+
+        $reordered = new CreateTableStatement(
+            $create->table,
+            $create->temporary,
+            $create->ifNotExists,
+            array_reverse($create->elements),
+            $create->options,
+            $create->partitioning,
+            $create->like,
+            $create->duplicateHandling,
+            $create->query,
+        );
+
+        self::assertSame("CREATE TABLE t (\n    PRIMARY KEY (a),\n    b INT,\n    a INT\n) ENGINE InnoDB", $printer->print($reordered));
+    }
+
+    public function testPrintsOptionsOfAlterTableBuiltFromParsedPartsInSourceOrder(): void
+    {
+        $alter = (new MySqlParser())->parseSingleStatement('ALTER TABLE t DEFAULT CHARSET utf8mb4, CONVERT TO CHARACTER SET utf8mb4, ADD COLUMN b INT, ENGINE=InnoDB');
+        self::assertInstanceOf(AlterTableStatement::class, $alter);
+        $addColumn = $alter->actions[1];
+        self::assertInstanceOf(AddColumn::class, $addColumn);
+
+        $positioned = new AlterTableStatement(
+            $alter->table,
+            [$alter->actions[0], new AddColumn($addColumn->column, new ColumnPosition(after: 'a'))],
+            $alter->options,
+            $alter->algorithm,
+            $alter->lock,
+            $alter->validation,
+            $alter->partitioning,
+            $alter->removePartitioning,
+        );
+
+        self::assertSame(
+            "ALTER TABLE t\n    CHARACTER SET utf8mb4,\n    CONVERT TO CHARACTER SET utf8mb4,\n    ADD COLUMN b INT AFTER a,\n    ENGINE InnoDB",
+            (new SqlPrinter())->print($positioned),
+        );
+    }
+
+}

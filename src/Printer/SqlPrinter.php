@@ -1,0 +1,897 @@
+<?php declare(strict_types = 1);
+
+namespace ShipMonk\MySqlParser\Printer;
+
+use LogicException;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddCheck;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddColumn;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddColumns;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddForeignKey;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddIndex;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterAction;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterColumn;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterConstraint;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterIndex;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\ChangeColumn;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\ColumnPosition;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\ConvertToCharset;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropCheck;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropColumn;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropConstraint;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropForeignKey;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropIndex;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropPrimaryKey;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\ModifyColumn;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\OtherAction;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameColumn;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameIndex;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameTable;
+use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
+use ShipMonk\MySqlParser\Ast\Ddl\CheckDefinition;
+use ShipMonk\MySqlParser\Ast\Ddl\ColumnDefinition;
+use ShipMonk\MySqlParser\Ast\Ddl\CreateIndexStatement;
+use ShipMonk\MySqlParser\Ast\Ddl\CreateTableStatement;
+use ShipMonk\MySqlParser\Ast\Ddl\DataType;
+use ShipMonk\MySqlParser\Ast\Ddl\DropIndexStatement;
+use ShipMonk\MySqlParser\Ast\Ddl\DropTableStatement;
+use ShipMonk\MySqlParser\Ast\Ddl\ForeignKeyDefinition;
+use ShipMonk\MySqlParser\Ast\Ddl\IndexDefinition;
+use ShipMonk\MySqlParser\Ast\Ddl\IndexKind;
+use ShipMonk\MySqlParser\Ast\Ddl\IndexPart;
+use ShipMonk\MySqlParser\Ast\Ddl\ReferenceDefinition;
+use ShipMonk\MySqlParser\Ast\Ddl\RenameTableStatement;
+use ShipMonk\MySqlParser\Ast\Ddl\TableElement;
+use ShipMonk\MySqlParser\Ast\Ddl\TableOption;
+use ShipMonk\MySqlParser\Ast\Ddl\TableOptionValueKind;
+use ShipMonk\MySqlParser\Ast\Ddl\TruncateTableStatement;
+use ShipMonk\MySqlParser\Ast\Expression\Expression;
+use ShipMonk\MySqlParser\Ast\Expression\Literal;
+use ShipMonk\MySqlParser\Ast\Expression\LiteralType;
+use ShipMonk\MySqlParser\Ast\Node;
+use ShipMonk\MySqlParser\Ast\QualifiedName;
+use ShipMonk\MySqlParser\Ast\Statement\InsertStatement;
+use ShipMonk\MySqlParser\Ast\Statement\SelectStatement;
+use ShipMonk\MySqlParser\Ast\Statement\Statement;
+use ShipMonk\MySqlParser\Lexer\Keywords;
+use ShipMonk\MySqlParser\Lexer\Lexer;
+use ShipMonk\MySqlParser\Lexer\Token;
+use ShipMonk\MySqlParser\Lexer\TokenType;
+use ShipMonk\MySqlParser\SqlSyntaxException;
+use function array_map;
+use function array_shift;
+use function count;
+use function implode;
+use function preg_match;
+use function str_contains;
+use function str_replace;
+use function strlen;
+use function strpos;
+use function strtoupper;
+use function strtr;
+use function substr;
+use function trim;
+
+/**
+ * Writes statements as formatted SQL text.
+ *
+ * - Table and index definition statements are written from their structure in one canonical form.
+ * - Queries keep their text; each clause starts on a new line.
+ * - Other statements keep their text on one line.
+ *
+ * A statement that contains a comment always keeps its text, thus the comment is not lost.
+ *
+ * @api
+ */
+final class SqlPrinter
+{
+
+    private const STRING_ESCAPES = [
+        '\\' => '\\\\',
+        "\x00" => '\0',
+        "\x08" => '\b',
+        "\n" => '\n',
+        "\r" => '\r',
+        "\t" => '\t',
+        "\x1a" => '\Z',
+    ];
+
+    /**
+     * Keywords that start a clause of a query on a new line
+     */
+    private const CLAUSE_KEYWORDS = [
+        'SELECT' => true,
+        'FROM' => true,
+        'WHERE' => true,
+        'GROUP' => true,
+        'HAVING' => true,
+        'WINDOW' => true,
+        'ORDER' => true,
+        'LIMIT' => true,
+        'UNION' => true,
+        'EXCEPT' => true,
+        'INTERSECT' => true,
+    ];
+
+    /**
+     * Keywords that start a join operator
+     */
+    private const JOIN_KEYWORDS = [
+        'JOIN' => true,
+        'INNER' => true,
+        'CROSS' => true,
+        'LEFT' => true,
+        'RIGHT' => true,
+        'NATURAL' => true,
+        'STRAIGHT_JOIN' => true,
+    ];
+
+    /**
+     * Keywords of a join operator after its first keyword
+     */
+    private const JOIN_CONTINUATION_KEYWORDS = [
+        'JOIN' => true,
+        'INNER' => true,
+        'OUTER' => true,
+        'LEFT' => true,
+        'RIGHT' => true,
+    ];
+
+    /**
+     * @param string $indent indentation of the lines inside a statement
+     */
+    public function __construct(
+        private readonly string $indent = '    ',
+    )
+    {
+    }
+
+    /**
+     * @return string the statement without a trailing semicolon
+     */
+    public function print(Statement $statement): string
+    {
+        if ($this->hasComment($statement->getSql())) {
+            return $this->formatSource($statement->getSql(), breakClauses: false);
+        }
+
+        return match (true) {
+            $statement instanceof CreateTableStatement => $this->printCreateTable($statement),
+            $statement instanceof AlterTableStatement => $this->printAlterTable($statement),
+            $statement instanceof CreateIndexStatement => $this->printCreateIndex($statement),
+            $statement instanceof DropIndexStatement => $this->printDropIndex($statement),
+            $statement instanceof DropTableStatement => $this->printDropTable($statement),
+            $statement instanceof RenameTableStatement => $this->printRenameTable($statement),
+            $statement instanceof TruncateTableStatement => 'TRUNCATE TABLE ' . $this->printQualifiedName($statement->table),
+            $statement instanceof SelectStatement => $this->formatSource($statement->getSql(), breakClauses: true),
+            $statement instanceof InsertStatement && $statement->query !== null => $this->formatSource($statement->getSql(), breakClauses: true),
+            default => $this->formatSource($statement->getSql(), breakClauses: false),
+        };
+    }
+
+    /**
+     * Identifier, quoted with backticks when the server needs it
+     */
+    public function printName(string $name): string
+    {
+        $isPlain = preg_match('~^[\pL_][\pL\pN_$]*$~Du', $name) === 1
+            && !Keywords::isReserved(strtoupper($name))
+            && !Keywords::isCharsetIntroducer($name);
+
+        return $isPlain ? $name : $this->quoteName($name);
+    }
+
+    private function quoteName(string $name): string
+    {
+        return '`' . str_replace('`', '``', $name) . '`';
+    }
+
+    public function printString(string $value): string
+    {
+        return "'" . str_replace("'", "''", strtr($value, self::STRING_ESCAPES)) . "'";
+    }
+
+    public function printQualifiedName(QualifiedName $name): string
+    {
+        return $name->schema === null
+            ? $this->printName($name->name)
+            : $this->printName($name->schema) . '.' . $this->printName($name->name);
+    }
+
+    private function printCreateTable(CreateTableStatement $statement): string
+    {
+        $result = 'CREATE ';
+        if ($statement->temporary) {
+            $result .= 'TEMPORARY ';
+        }
+        $result .= 'TABLE ';
+        if ($statement->ifNotExists) {
+            $result .= 'IF NOT EXISTS ';
+        }
+        $result .= $this->printQualifiedName($statement->table);
+
+        if ($statement->like !== null) {
+            return $result . ' LIKE ' . $this->printQualifiedName($statement->like);
+        }
+
+        if ($statement->elements !== []) {
+            $elements = array_map($this->printTableElement(...), $statement->elements);
+            $result .= " (\n" . $this->indent . implode(",\n" . $this->indent, $elements) . "\n)";
+        }
+
+        if ($statement->options !== []) {
+            $result .= ' ' . implode(', ', array_map($this->printTableOption(...), $statement->options));
+        }
+
+        if ($statement->partitioning !== null) {
+            $result .= ' ' . $this->printFragment($statement->partitioning);
+        }
+
+        if ($statement->query !== null) {
+            if ($statement->duplicateHandling !== null) {
+                $result .= "\n" . $statement->duplicateHandling;
+            }
+            $result .= "\nAS " . $this->formatSource($statement->query->getSql(), breakClauses: true);
+        }
+
+        return $result;
+    }
+
+    private function printTableElement(TableElement $element): string
+    {
+        return match (true) {
+            $element instanceof ColumnDefinition => $this->printColumnDefinition($element),
+            $element instanceof IndexDefinition => $this->printIndexDefinition($element),
+            $element instanceof ForeignKeyDefinition => $this->printForeignKeyDefinition($element),
+            $element instanceof CheckDefinition => $this->printCheckDefinition($element),
+            default => throw new LogicException('Unknown table element ' . $element::class),
+        };
+    }
+
+    public function printColumnDefinition(ColumnDefinition $column): string
+    {
+        $result = $this->printName($column->name) . ' ' . $this->printDataType($column->type);
+
+        if ($column->collation !== null) {
+            $result .= ' COLLATE ' . $this->printName($column->collation);
+        }
+        if ($column->generatedAs !== null) {
+            $result .= ' GENERATED ALWAYS AS (' . $this->printExpression($column->generatedAs) . ')';
+            if ($column->generatedStorage !== null) {
+                $result .= ' ' . $column->generatedStorage;
+            }
+        }
+
+        if ($column->srid !== null) {
+            $result .= ' SRID ' . $column->srid;
+        }
+
+        if ($column->nullable !== null) {
+            $result .= $column->nullable ? ' NULL' : ' NOT NULL';
+        }
+        if ($column->notSecondary) {
+            $result .= ' NOT SECONDARY';
+        }
+        if ($column->default !== null) {
+            $result .= ' DEFAULT ' . $this->printExpression($column->default);
+        }
+        if ($column->serialDefaultValue) {
+            $result .= ' SERIAL DEFAULT VALUE';
+        }
+        if ($column->visible !== null) {
+            $result .= $column->visible ? ' VISIBLE' : ' INVISIBLE';
+        }
+        if ($column->autoIncrement) {
+            $result .= ' AUTO_INCREMENT';
+        }
+        if ($column->onUpdate !== null) {
+            $result .= ' ON UPDATE ' . $this->printExpression($column->onUpdate);
+        }
+        if ($column->columnFormat !== null) {
+            $result .= ' COLUMN_FORMAT ' . $column->columnFormat;
+        }
+        if ($column->primaryKey !== null) {
+            $result .= ' ' . $column->primaryKey;
+        }
+        if ($column->uniqueKey !== null) {
+            $result .= ' ' . $column->uniqueKey;
+        }
+        if ($column->comment !== null) {
+            $result .= ' COMMENT ' . $this->printString($column->comment);
+        }
+        if ($column->engineAttribute !== null) {
+            $result .= ' ENGINE_ATTRIBUTE ' . $this->printString($column->engineAttribute);
+        }
+        if ($column->secondaryEngineAttribute !== null) {
+            $result .= ' SECONDARY_ENGINE_ATTRIBUTE ' . $this->printString($column->secondaryEngineAttribute);
+        }
+        if ($column->storage !== null) {
+            $result .= ' STORAGE ' . $column->storage;
+        }
+        foreach ($column->checks as $check) {
+            $result .= ' ' . $this->printCheckDefinition($check);
+        }
+        // the server accepts REFERENCES only after all other column attributes
+        if ($column->reference !== null) {
+            $result .= ' ' . $this->printReference($column->reference);
+        }
+
+        return $result;
+    }
+
+    private function printDataType(DataType $type): string
+    {
+        $result = $type->name;
+
+        if ($type->parameters !== []) {
+            $result .= '(' . implode(', ', $type->parameters) . ')';
+        } elseif ($type->values !== []) {
+            $result .= '(' . implode(', ', array_map($this->printExpression(...), $type->values)) . ')';
+        }
+
+        foreach ($type->attributes as $attribute) {
+            $result .= ' ' . $attribute;
+        }
+
+        if ($type->charset !== null) {
+            $result .= ' CHARACTER SET ' . $this->printName($type->charset);
+        }
+
+        return $result;
+    }
+
+    private function printIndexDefinition(IndexDefinition $index): string
+    {
+        $result = '';
+        if ($index->hasConstraintKeyword) {
+            $result .= 'CONSTRAINT ';
+            if ($index->constraintName !== null) {
+                $result .= $this->printName($index->constraintName) . ' ';
+            }
+        }
+
+        return $result . $this->printIndexHead($index) . ' ' . $this->printIndexTail($index);
+    }
+
+    /**
+     * Kind and name of an index: `UNIQUE INDEX name`, `PRIMARY KEY`
+     */
+    private function printIndexHead(IndexDefinition $index): string
+    {
+        $result = match ($index->kind) {
+            IndexKind::Index => 'INDEX',
+            IndexKind::Unique => 'UNIQUE INDEX',
+            IndexKind::PrimaryKey => 'PRIMARY KEY',
+            IndexKind::Fulltext => 'FULLTEXT INDEX',
+            IndexKind::Spatial => 'SPATIAL INDEX',
+        };
+
+        if ($index->name !== null) {
+            $result .= ' ' . $this->printName($index->name);
+        }
+
+        return $result;
+    }
+
+    /**
+     * Parts and options of an index: `(column, column) USING BTREE COMMENT '...'`
+     */
+    private function printIndexTail(IndexDefinition $index): string
+    {
+        $result = '(' . implode(', ', array_map($this->printIndexPart(...), $index->parts)) . ')';
+
+        if ($index->algorithm !== null) {
+            $result .= ' USING ' . $index->algorithm;
+        }
+        if ($index->keyBlockSize !== null) {
+            $result .= ' KEY_BLOCK_SIZE ' . $index->keyBlockSize;
+        }
+        if ($index->parser !== null) {
+            $result .= ' WITH PARSER ' . $this->printName($index->parser);
+        }
+        if ($index->comment !== null) {
+            $result .= ' COMMENT ' . $this->printString($index->comment);
+        }
+        if ($index->visible !== null) {
+            $result .= $index->visible ? ' VISIBLE' : ' INVISIBLE';
+        }
+        if ($index->engineAttribute !== null) {
+            $result .= ' ENGINE_ATTRIBUTE ' . $this->printString($index->engineAttribute);
+        }
+        if ($index->secondaryEngineAttribute !== null) {
+            $result .= ' SECONDARY_ENGINE_ATTRIBUTE ' . $this->printString($index->secondaryEngineAttribute);
+        }
+
+        return $result;
+    }
+
+    private function printIndexPart(IndexPart $part): string
+    {
+        if ($part->expression !== null) {
+            $result = '(' . $this->printExpression($part->expression) . ')';
+        } elseif ($part->column !== null) {
+            // the server reads a name like `count` directly before `(` as a function call
+            $result = $part->length !== null && Keywords::isFunctionOnlyBeforeParenthesis(strtoupper($part->column))
+                ? $this->quoteName($part->column)
+                : $this->printName($part->column);
+        } else {
+            throw new LogicException('Index part has neither a column nor an expression.');
+        }
+
+        if ($part->length !== null) {
+            $result .= '(' . $part->length . ')';
+        }
+        if ($part->direction !== null) {
+            $result .= ' ' . $part->direction;
+        }
+
+        return $result;
+    }
+
+    private function printForeignKeyDefinition(ForeignKeyDefinition $foreignKey): string
+    {
+        $result = '';
+        if ($foreignKey->hasConstraintKeyword) {
+            $result .= 'CONSTRAINT ';
+            if ($foreignKey->constraintName !== null) {
+                $result .= $this->printName($foreignKey->constraintName) . ' ';
+            }
+        }
+
+        $result .= 'FOREIGN KEY';
+        if ($foreignKey->indexName !== null) {
+            $result .= ' ' . $this->printName($foreignKey->indexName);
+        }
+
+        return $result . ' (' . $this->printNames($foreignKey->columns) . ') ' . $this->printReference($foreignKey->reference);
+    }
+
+    private function printReference(ReferenceDefinition $reference): string
+    {
+        $result = 'REFERENCES ' . $this->printQualifiedName($reference->table);
+
+        if ($reference->columns !== []) {
+            $result .= ' (' . $this->printNames($reference->columns) . ')';
+        }
+        if ($reference->match !== null) {
+            $result .= ' MATCH ' . $reference->match;
+        }
+        if ($reference->onDelete !== null) {
+            $result .= ' ON DELETE ' . $reference->onDelete;
+        }
+        if ($reference->onUpdate !== null) {
+            $result .= ' ON UPDATE ' . $reference->onUpdate;
+        }
+
+        return $result;
+    }
+
+    private function printCheckDefinition(CheckDefinition $check): string
+    {
+        $result = '';
+        if ($check->hasConstraintKeyword) {
+            $result .= 'CONSTRAINT ';
+            if ($check->constraintName !== null) {
+                $result .= $this->printName($check->constraintName) . ' ';
+            }
+        }
+
+        $result .= 'CHECK (' . $this->printExpression($check->expression) . ')';
+
+        if ($check->enforced !== null) {
+            $result .= $check->enforced ? ' ENFORCED' : ' NOT ENFORCED';
+        }
+
+        return $result;
+    }
+
+    private function printTableOption(TableOption $option): string
+    {
+        return match ($option->valueKind) {
+            TableOptionValueKind::None => $option->name,
+            TableOptionValueKind::String => $option->name . ' ' . $this->printString($option->value),
+            TableOptionValueKind::TableList => $option->name . ' (' . implode(', ', array_map($this->printQualifiedName(...), $option->tables)) . ')',
+            TableOptionValueKind::Name => $option->name . ' ' . $this->printName($option->value),
+            TableOptionValueKind::Number, TableOptionValueKind::Keyword => $option->name . ' ' . $option->value,
+        };
+    }
+
+    private function printAlterTable(AlterTableStatement $statement): string
+    {
+        $lines = [];
+        $orderBy = null;
+        $hasStandaloneAction = false;
+        $pendingOptions = $statement->options;
+        foreach ($statement->actions as $action) {
+            // the order matters: CONVERT TO CHARACTER SET and a table CHARACTER SET or COLLATE option set the same value
+            while ($pendingOptions !== [] && $this->isBeforeInSource($pendingOptions[0], $action)) {
+                $lines[] = $this->printTableOption(array_shift($pendingOptions));
+            }
+            if ($action instanceof OtherAction && $action->name === 'ORDER BY') {
+                $orderBy = $this->printAlterAction($action);
+                continue;
+            }
+            $hasStandaloneAction = $hasStandaloneAction || ($action instanceof OtherAction && $action->isStandalone);
+            $lines[] = $this->printAlterAction($action);
+        }
+
+        foreach ($pendingOptions as $option) {
+            $lines[] = $this->printTableOption($option);
+        }
+
+        $modifiers = [];
+        if ($statement->algorithm !== null) {
+            $modifiers[] = 'ALGORITHM ' . $statement->algorithm;
+        }
+        if ($statement->lock !== null) {
+            $modifiers[] = 'LOCK ' . $statement->lock;
+        }
+        if ($statement->validation !== null) {
+            $modifiers[] = $statement->validation ? 'WITH VALIDATION' : 'WITHOUT VALIDATION';
+        }
+
+        // the server accepts the modifiers only before a partition or tablespace action
+        $lines = $hasStandaloneAction ? [...$modifiers, ...$lines] : [...$lines, ...$modifiers];
+
+        if ($orderBy !== null) {
+            // the server reads every item after ORDER BY as a sort column, thus it must be the last item
+            $lines[] = $orderBy;
+        }
+
+        $result = 'ALTER TABLE ' . $this->printQualifiedName($statement->table);
+        if ($lines !== []) {
+            $result .= "\n" . $this->indent . implode(",\n" . $this->indent, $lines);
+        }
+
+        if ($statement->partitioning !== null) {
+            $result .= "\n" . $this->printFragment($statement->partitioning);
+        } elseif ($statement->removePartitioning) {
+            $result .= "\nREMOVE PARTITIONING";
+        }
+
+        return $result;
+    }
+
+    /**
+     * A node that the parser did not create has no source position. Then the result is false.
+     */
+    private function isBeforeInSource(
+        Node $node,
+        Node $other,
+    ): bool
+    {
+        return $node->getEndOffset() > 0
+            && $other->getEndOffset() > 0
+            && $node->getStartOffset() < $other->getStartOffset();
+    }
+
+    private function printAlterAction(AlterAction $action): string
+    {
+        return match (true) {
+            $action instanceof AddColumn => 'ADD COLUMN ' . $this->printColumnDefinition($action->column) . $this->printPosition($action->position),
+            $action instanceof AddColumns => 'ADD COLUMN (' . implode(', ', array_map($this->printTableElement(...), $action->elements)) . ')',
+            $action instanceof AddIndex => 'ADD ' . $this->printIndexDefinition($action->index),
+            $action instanceof AddForeignKey => 'ADD ' . $this->printForeignKeyDefinition($action->foreignKey),
+            $action instanceof AddCheck => 'ADD ' . $this->printCheckDefinition($action->check),
+            $action instanceof ChangeColumn => 'CHANGE COLUMN ' . $this->printName($action->oldName) . ' ' . $this->printColumnDefinition($action->column) . $this->printPosition($action->position),
+            $action instanceof ModifyColumn => 'MODIFY COLUMN ' . $this->printColumnDefinition($action->column) . $this->printPosition($action->position),
+            $action instanceof DropColumn => 'DROP COLUMN ' . $this->printName($action->name),
+            $action instanceof DropForeignKey => 'DROP FOREIGN KEY ' . $this->printName($action->name),
+            $action instanceof DropPrimaryKey => 'DROP PRIMARY KEY',
+            $action instanceof DropIndex => 'DROP INDEX ' . $this->printName($action->name),
+            $action instanceof DropCheck => 'DROP CHECK ' . $this->printName($action->name),
+            $action instanceof DropConstraint => 'DROP CONSTRAINT ' . $this->printName($action->name),
+            $action instanceof AlterColumn => $this->printAlterColumn($action),
+            $action instanceof AlterIndex => 'ALTER INDEX ' . $this->printName($action->name) . ($action->visible ? ' VISIBLE' : ' INVISIBLE'),
+            $action instanceof AlterConstraint => 'ALTER ' . ($action->isCheckKeyword ? 'CHECK ' : 'CONSTRAINT ') . $this->printName($action->name) . ($action->enforced ? ' ENFORCED' : ' NOT ENFORCED'),
+            $action instanceof RenameTable => 'RENAME TO ' . $this->printQualifiedName($action->newName),
+            $action instanceof RenameIndex => 'RENAME INDEX ' . $this->printName($action->oldName) . ' TO ' . $this->printName($action->newName),
+            $action instanceof RenameColumn => 'RENAME COLUMN ' . $this->printName($action->oldName) . ' TO ' . $this->printName($action->newName),
+            $action instanceof ConvertToCharset => 'CONVERT TO CHARACTER SET '
+                . ($action->charset === null ? 'DEFAULT' : $this->printName($action->charset))
+                . ($action->collation === null ? '' : ' COLLATE ' . $this->printName($action->collation)),
+            default => $this->printFragment($action),
+        };
+    }
+
+    private function printAlterColumn(AlterColumn $action): string
+    {
+        $result = 'ALTER COLUMN ' . $this->printName($action->name);
+
+        if ($action->dropDefault) {
+            return $result . ' DROP DEFAULT';
+        }
+        if ($action->setDefault !== null) {
+            return $result . ' SET DEFAULT ' . $this->printExpression($action->setDefault);
+        }
+
+        return $result . ($action->visible === true ? ' SET VISIBLE' : ' SET INVISIBLE');
+    }
+
+    private function printPosition(?ColumnPosition $position): string
+    {
+        if ($position === null) {
+            return '';
+        }
+
+        return $position->after === null ? ' FIRST' : ' AFTER ' . $this->printName($position->after);
+    }
+
+    private function printCreateIndex(CreateIndexStatement $statement): string
+    {
+        $result = 'CREATE ' . $this->printIndexHead($statement->index)
+            . ' ON ' . $this->printQualifiedName($statement->table)
+            . ' ' . $this->printIndexTail($statement->index);
+
+        if ($statement->algorithm !== null) {
+            $result .= ' ALGORITHM ' . $statement->algorithm;
+        }
+        if ($statement->lock !== null) {
+            $result .= ' LOCK ' . $statement->lock;
+        }
+
+        return $result;
+    }
+
+    private function printDropIndex(DropIndexStatement $statement): string
+    {
+        $result = 'DROP INDEX ' . $this->printName($statement->index) . ' ON ' . $this->printQualifiedName($statement->table);
+
+        if ($statement->algorithm !== null) {
+            $result .= ' ALGORITHM ' . $statement->algorithm;
+        }
+        if ($statement->lock !== null) {
+            $result .= ' LOCK ' . $statement->lock;
+        }
+
+        return $result;
+    }
+
+    private function printDropTable(DropTableStatement $statement): string
+    {
+        $result = 'DROP ';
+        if ($statement->temporary) {
+            $result .= 'TEMPORARY ';
+        }
+        $result .= 'TABLE ';
+        if ($statement->ifExists) {
+            $result .= 'IF EXISTS ';
+        }
+        $result .= implode(', ', array_map($this->printQualifiedName(...), $statement->tables));
+
+        if ($statement->behavior !== null) {
+            $result .= ' ' . $statement->behavior;
+        }
+
+        return $result;
+    }
+
+    private function printRenameTable(RenameTableStatement $statement): string
+    {
+        $renames = [];
+        foreach ($statement->renames as [$from, $to]) {
+            $renames[] = $this->printQualifiedName($from) . ' TO ' . $this->printQualifiedName($to);
+        }
+
+        return 'RENAME TABLE ' . implode(', ', $renames);
+    }
+
+    /**
+     * @param list<string> $names
+     */
+    private function printNames(array $names): string
+    {
+        return implode(', ', array_map($this->printName(...), $names));
+    }
+
+    private function printExpression(Expression $expression): string
+    {
+        if ($expression instanceof Literal && $expression->type === LiteralType::String && !$this->hasCharsetIntroducer($expression)) {
+            return $this->printString($expression->value);
+        }
+
+        return $this->printFragment($expression);
+    }
+
+    private function hasCharsetIntroducer(Literal $literal): bool
+    {
+        $first = $literal->getSql()[0] ?? "'";
+
+        return $first !== "'" && $first !== '"';
+    }
+
+    /**
+     * Source text of a node on one line
+     */
+    private function printFragment(Node $node): string
+    {
+        $sql = $node->getSql();
+        if ($sql === '') {
+            throw new LogicException('Cannot print ' . $node::class . ' that the parser did not create.');
+        }
+
+        return $this->formatSource($sql, breakClauses: false);
+    }
+
+    private function hasComment(string $sql): bool
+    {
+        foreach ($this->getGaps($sql) as $gap) {
+            if (trim($gap) !== '') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Texts between the tokens: whitespace and comments
+     *
+     * @return list<string> one more item than the token count: the text before each token and the text after the last one
+     */
+    private function getGaps(string $sql): array
+    {
+        $gaps = [];
+        $position = 0;
+        foreach ($this->tokenize($sql) as $token) {
+            $gaps[] = substr($sql, $position, $token->offset - $position);
+            $position = $token->offset + strlen($token->text);
+        }
+
+        return $gaps;
+    }
+
+    /**
+     * @return list<Token>
+     */
+    private function tokenize(string $sql): array
+    {
+        try {
+            return (new Lexer())->tokenize($sql);
+        } catch (SqlSyntaxException $e) {
+            throw new LogicException('Text of a parsed statement must be valid: ' . $e->getMessage(), previous: $e);
+        }
+    }
+
+    /**
+     * Writes source text with each run of whitespace replaced by one space, or by a line break before a clause.
+     * Tokens and comments keep their text.
+     */
+    private function formatSource(
+        string $sql,
+        bool $breakClauses,
+    ): string
+    {
+        $tokens = $this->tokenize($sql);
+        $tokenCount = count($tokens) - 1;
+        $result = '';
+        $position = 0;
+        $depth = 0;
+        // STRAIGHT_JOIN is also an option after SELECT, thus a join operator can start only after FROM
+        $isInFromClause = false;
+
+        for ($i = 0; $i < $tokenCount; $i++) {
+            $token = $tokens[$i];
+            $rawGap = substr($sql, $position, $token->offset - $position);
+            $gap = trim($rawGap);
+            $hadSpace = $token->offset > $position;
+            $position = $token->offset + strlen($token->text);
+
+            $separator = $hadSpace && $i > 0 ? ' ' : '';
+            // the server reads a keyword after a dot as a name only when no whitespace is between them
+            $isAfterDot = $i > 0 && $tokens[$i - 1]->type === TokenType::Symbol && $tokens[$i - 1]->text === '.';
+            if ($breakClauses && $depth === 0 && $i > 0 && $token->type === TokenType::Word && !$isAfterDot) {
+                if ($this->isClauseStart($tokens, $i)) {
+                    $separator = "\n";
+                    $isInFromClause = $token->upper === 'FROM';
+                } elseif ($isInFromClause && $this->isJoinStart($tokens, $i)) {
+                    $separator = "\n" . $this->indent;
+                }
+            }
+
+            if ($gap !== '') {
+                $result .= ($i > 0 ? ' ' : '') . $gap;
+                $separator = $separator === '' ? ' ' : $separator;
+                if ($this->endsWithLineComment($rawGap)) {
+                    $separator = "\n";
+                }
+            }
+
+            $result .= $separator . $token->text;
+
+            if ($token->type === TokenType::Symbol) {
+                if ($token->text === '(') {
+                    $depth++;
+                } elseif ($token->text === ')') {
+                    $depth--;
+                }
+            }
+        }
+
+        $trailing = trim(substr($sql, $position));
+
+        return $trailing === '' ? $result : $result . ' ' . $trailing;
+    }
+
+    /**
+     * A `#` or `-- ` comment ends at the end of its line. Thus the next token must start on a new line.
+     *
+     * @param string $gap text between two tokens: whitespace, comments, and the start or the end of version comments
+     */
+    private function endsWithLineComment(string $gap): bool
+    {
+        $length = strlen($gap);
+        $position = 0;
+        $endsWithLineComment = false;
+
+        while ($position < $length) {
+            $char = $gap[$position];
+            $twoChars = substr($gap, $position, 2);
+
+            if (str_contains(" \n\t\r\f\v", $char)) {
+                $position++;
+            } elseif ($char === '#' || $twoChars === '--') {
+                $lineEnd = strpos($gap, "\n", $position);
+                $position = $lineEnd === false ? $length : $lineEnd + 1;
+                $endsWithLineComment = true;
+            } elseif ($twoChars === '/*' && substr($gap, $position + 2, 1) !== '!') {
+                $commentEnd = strpos($gap, '*/', $position + 2);
+                $position = $commentEnd === false ? $length : $commentEnd + 2;
+                $endsWithLineComment = false;
+            } else {
+                $position += $twoChars === '/*' || $twoChars === '*/' ? 2 : 1;
+                $endsWithLineComment = false;
+            }
+        }
+
+        return $endsWithLineComment;
+    }
+
+    /**
+     * @param list<Token> $tokens
+     */
+    private function isClauseStart(
+        array $tokens,
+        int $index,
+    ): bool
+    {
+        $token = $tokens[$index];
+        if (!isset(self::CLAUSE_KEYWORDS[$token->upper])) {
+            return false;
+        }
+
+        $previous = $tokens[$index - 1];
+        $next = $tokens[$index + 1];
+
+        return match ($token->upper) {
+            // UNION ALL SELECT keeps SELECT on the line of UNION
+            'SELECT' => !($previous->type === TokenType::Word && ($previous->upper === 'UNION' || $previous->upper === 'EXCEPT' || $previous->upper === 'INTERSECT' || $previous->upper === 'ALL' || $previous->upper === 'DISTINCT')),
+            'GROUP', 'ORDER' => $next->type === TokenType::Word && $next->upper === 'BY',
+            default => true,
+        };
+    }
+
+    /**
+     * @param list<Token> $tokens
+     */
+    private function isJoinStart(
+        array $tokens,
+        int $index,
+    ): bool
+    {
+        $token = $tokens[$index];
+        if (!isset(self::JOIN_KEYWORDS[$token->upper])) {
+            return false;
+        }
+
+        $previous = $tokens[$index - 1];
+        if ($previous->type === TokenType::Word && (isset(self::JOIN_CONTINUATION_KEYWORDS[$previous->upper]) || $previous->upper === 'NATURAL' || $previous->upper === 'CROSS')) {
+            return false;
+        }
+
+        // LEFT(...) and RIGHT(...) are functions
+        $next = $tokens[$index + 1];
+
+        return !($next->type === TokenType::Symbol && $next->text === '(');
+    }
+
+}
