@@ -19,7 +19,7 @@ parameters:
 
   phpVersion:
     min: 80100
-    max: 80599
+    max: 80699
 
   paths:
     - coverage-guard.php
