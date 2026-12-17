@@ -90,17 +90,17 @@ final class TableDdlParser
     ];
 
     /**
-     * Table options with a numeric value
+     * Table options with a numeric value => is a hexadecimal number allowed
      */
     private const NUMERIC_TABLE_OPTIONS = [
-        'MAX_ROWS' => true,
-        'MIN_ROWS' => true,
-        'AVG_ROW_LENGTH' => true,
-        'AUTO_INCREMENT' => true,
+        'MAX_ROWS' => false,
+        'MIN_ROWS' => false,
+        'AVG_ROW_LENGTH' => false,
+        'AUTO_INCREMENT' => false,
         'CHECKSUM' => true,
         'TABLE_CHECKSUM' => true,
         'DELAY_KEY_WRITE' => true,
-        'KEY_BLOCK_SIZE' => true,
+        'KEY_BLOCK_SIZE' => false,
     ];
 
     /**
@@ -851,6 +851,8 @@ final class TableDdlParser
     }
 
     /**
+     * Integer, decimal, float or hexadecimal number: `10`, `1.5`, `1e3`, `0x0A` or `X'0A'`
+     *
      * @throws SqlSyntaxException
      */
     public function parseNumber(): string
@@ -860,7 +862,7 @@ final class TableDdlParser
             $token->type !== TokenType::Integer
             && $token->type !== TokenType::Decimal
             && $token->type !== TokenType::Float
-            && !($token->type === TokenType::HexLiteral && $token->text[1] !== "'")
+            && $token->type !== TokenType::HexLiteral
         ) {
             throw $this->tokens->error('expected number');
         }
@@ -937,6 +939,9 @@ final class TableDdlParser
 
         if (isset(self::NUMERIC_TABLE_OPTIONS[$name])) {
             $tokens->trySymbol('=');
+            if (!self::NUMERIC_TABLE_OPTIONS[$name] && $tokens->isType(TokenType::HexLiteral)) {
+                throw $tokens->error('expected number');
+            }
 
             return $tokens->locate(new TableOption($name, $this->parseNumber(), TableOptionValueKind::Number), $start);
         }

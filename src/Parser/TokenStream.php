@@ -305,6 +305,9 @@ final class TokenStream
         if ($token->type !== TokenType::Word || Keywords::isReserved($token->upper)) {
             return false;
         }
+        if (Keywords::isCharsetIntroducer($token->text) && !$this->isDirectlyAfterDot($ahead)) {
+            return false;
+        }
         if (!Keywords::isFunctionOnlyBeforeParenthesis($token->upper)) {
             return true;
         }
@@ -312,6 +315,13 @@ final class TokenStream
         $next = $this->peek($ahead + 1);
 
         return !($next->type === TokenType::Symbol && $next->text === '(' && $next->offset === $token->offset + strlen($token->text));
+    }
+
+    private function isDirectlyAfterDot(int $ahead): bool
+    {
+        $previous = $this->tokens[$this->position + $ahead - 1] ?? null;
+
+        return $previous !== null && $previous->type === TokenType::Symbol && $previous->text === '.' && $previous->offset + 1 === $this->peek($ahead)->offset;
     }
 
     /**
