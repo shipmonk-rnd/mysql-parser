@@ -16,9 +16,14 @@ enum TokenType
     case QuotedIdentifier;
 
     /**
-     * 'string' or "string", N'string'
+     * 'string' or "string"
      */
     case String;
+
+    /**
+     * N'string'
+     */
+    case NationalString;
 
     /**
      * X'0F', 0x0F

@@ -251,7 +251,7 @@ final class Lexer
                             $type = match ($prefix) {
                                 'x', 'X' => TokenType::HexLiteral,
                                 'b', 'B' => TokenType::BitLiteral,
-                                default => TokenType::String,
+                                default => TokenType::NationalString,
                             };
                             if ($type === TokenType::HexLiteral && !$this->isValidHexString($text)) {
                                 throw SqlSyntaxException::create('invalid hexadecimal literal', $sql, $start);

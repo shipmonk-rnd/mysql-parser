@@ -70,8 +70,6 @@ try {
 The AST does not hold every detail yet. Use `getSql()` of the nearest node to read these parts:
 
 - keywords inside a function call: `DISTINCT`, the type in `CAST`, the unit in `EXTRACT`, `ORDER BY` and `SEPARATOR` in `GROUP_CONCAT`
-- the character set introducer of a string, and the keyword of a `DATE`, `TIME` or `TIMESTAMP` literal
-- the search mode of `MATCH ... AGAINST`
 - index hints, optimizer hints, window frames and the columns of `JSON_TABLE`
 - the variables and the file of `INTO`
 - the alias in `DELETE FROM t AS a` and the row alias of `INSERT`
@@ -110,7 +108,7 @@ CREATE TABLE book (
 
 You can build a new table or index statement from parsed parts and print it:
 
-- Expressions must come from the parser, because the printer writes their source text. Literals can be new, except `DATE`, `TIME` and `TIMESTAMP` literals.
+- Expressions must come from the parser, because the printer writes their source text. Literals can be new.
 - Partition definitions, the query of `CREATE TABLE ... SELECT` and `OtherAction` must also come from the parser.
 - Comments between the parts are not printed.
 

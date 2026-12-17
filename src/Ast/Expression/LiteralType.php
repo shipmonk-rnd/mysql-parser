@@ -18,8 +18,18 @@ enum LiteralType
     case Boolean;
 
     /**
-     * DATE, TIME or TIMESTAMP followed by a string
+     * `DATE '2020-01-01'`
      */
-    case Temporal;
+    case Date;
+
+    /**
+     * `TIME '10:00:00'`
+     */
+    case Time;
+
+    /**
+     * `TIMESTAMP '2020-01-01 10:00:00'`
+     */
+    case Timestamp;
 
 }
