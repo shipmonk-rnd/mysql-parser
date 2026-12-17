@@ -1,6 +1,6 @@
 <?php declare(strict_types = 1);
 
-namespace ShipMonk\MySqlParserTests;
+namespace ShipMonk\MySqlParserTests\Ast;
 
 use PHPUnit\Framework\TestCase;
 use ShipMonk\MySqlParser\Ast\Expression\Identifier;
