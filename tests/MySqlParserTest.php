@@ -1122,7 +1122,7 @@ final class MySqlParserTest extends TestCase
         self::assertSame('||', $or->symbol);
 
         self::assertInstanceOf(Literal::class, $date);
-        self::assertSame(LiteralType::Temporal, $date->type);
+        self::assertSame(LiteralType::Date, $date->type);
         self::assertSame('2026-01-01', $date->value);
 
         self::assertInstanceOf(Literal::class, $introduced);

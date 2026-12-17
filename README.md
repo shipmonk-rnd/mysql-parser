@@ -70,7 +70,6 @@ try {
 The AST does not hold every detail yet. Use `getSql()` of the nearest node to read these parts:
 
 - keywords inside a function call: `DISTINCT`, the type in `CAST`, the unit in `EXTRACT`, `ORDER BY` and `SEPARATOR` in `GROUP_CONCAT`
-- the character set introducer of a string, and the keyword of a `DATE`, `TIME` or `TIMESTAMP` literal
 - the search mode of `MATCH ... AGAINST`
 - index hints, optimizer hints, window frames and the columns of `JSON_TABLE`
 - the variables and the file of `INTO`

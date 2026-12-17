@@ -42,6 +42,7 @@ use function assert;
 use function count;
 use function str_replace;
 use function strlen;
+use function strtolower;
 use function strtoupper;
 use function substr;
 
@@ -657,32 +658,13 @@ final class ExpressionParser
                 }
                 break;
 
-            case 'DATE':
-            case 'TIME':
-            case 'TIMESTAMP':
-                if ($next->type === TokenType::String) {
-                    $tokens->skip(2);
-
-                    return $tokens->locate(new Literal(LiteralType::Temporal, TokenStream::stringValue($next)), $start);
-                }
-                break;
-
             default:
                 break;
         }
 
-        if (Keywords::isCharsetIntroducer($token->text)) {
-            if ($next->type === TokenType::String) {
-                $tokens->next();
-
-                return $this->parseStringLiteral($start);
-            }
-            if ($next->type === TokenType::HexLiteral || $next->type === TokenType::BitLiteral) {
-                $tokens->skip(2);
-                $type = $next->type === TokenType::HexLiteral ? LiteralType::Hexadecimal : LiteralType::Bit;
-
-                return $tokens->locate(new Literal($type, $next->text), $start);
-            }
+        $literal = $this->tryParsePrefixedLiteral();
+        if ($literal !== null) {
+            return $literal;
         }
 
         if ($hasParenthesis) {
@@ -714,17 +696,66 @@ final class ExpressionParser
         return $this->parseIdentifier();
     }
 
-    private function parseStringLiteral(?int $start = null): Literal
+    /**
+     * Literal with a word before it: `DATE 'text'`, `TIME 'text'`, `TIMESTAMP 'text'`, or a character set introducer
+     */
+    private function tryParsePrefixedLiteral(): ?Literal
+    {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+        $prefix = $tokens->peek();
+        $next = $tokens->peek(1);
+
+        if ($next->type !== TokenType::String && $next->type !== TokenType::HexLiteral && $next->type !== TokenType::BitLiteral) {
+            return null;
+        }
+
+        if ($next->type === TokenType::String) {
+            $temporalType = match ($prefix->upper) {
+                'DATE' => LiteralType::Date,
+                'TIME' => LiteralType::Time,
+                'TIMESTAMP' => LiteralType::Timestamp,
+                default => null,
+            };
+            if ($temporalType !== null) {
+                $tokens->skip(2);
+
+                return $tokens->locate(new Literal($temporalType, TokenStream::stringValue($next)), $start);
+            }
+        }
+
+        if (!Keywords::isCharsetIntroducer($prefix->text)) {
+            return null;
+        }
+
+        $charset = strtolower(substr($prefix->text, 1));
+        $tokens->next();
+        if ($next->type === TokenType::String) {
+            return $this->parseStringLiteral($start, $charset);
+        }
+        $tokens->next();
+
+        return $tokens->locate(new Literal($next->type === TokenType::HexLiteral ? LiteralType::Hexadecimal : LiteralType::Bit, $next->text, $charset), $start);
+    }
+
+    private function parseStringLiteral(
+        ?int $start = null,
+        ?string $charset = null,
+    ): Literal
     {
         $start ??= $this->tokens->getPosition();
-        $value = TokenStream::stringValue($this->tokens->next());
+        $token = $this->tokens->next();
+        $value = TokenStream::stringValue($token);
+        if ($token->type === TokenType::NationalString) {
+            $charset = 'utf8mb3'; // the national character set of the server
+        }
 
         // adjacent strings are one literal
         while ($this->tokens->isType(TokenType::String)) {
             $value .= TokenStream::stringValue($this->tokens->next());
         }
 
-        return $this->tokens->locate(new Literal(LiteralType::String, $value), $start);
+        return $this->tokens->locate(new Literal(LiteralType::String, $value, $charset), $start);
     }
 
     /**
@@ -1739,31 +1770,13 @@ final class ExpressionParser
                 return $tokens->locate(new Literal(LiteralType::Bit, $token->text), $start);
 
             case TokenType::Word:
-                $next = $tokens->peek(1);
                 if ($token->upper === 'TRUE' || $token->upper === 'FALSE') {
                     $tokens->next();
 
                     return $tokens->locate(new Literal(LiteralType::Boolean, $token->upper), $start);
                 }
-                if (($token->upper === 'DATE' || $token->upper === 'TIME' || $token->upper === 'TIMESTAMP') && $next->type === TokenType::String) {
-                    $tokens->skip(2);
 
-                    return $tokens->locate(new Literal(LiteralType::Temporal, TokenStream::stringValue($next)), $start);
-                }
-                if (Keywords::isCharsetIntroducer($token->text)) {
-                    if ($next->type === TokenType::String) {
-                        $tokens->next();
-
-                        return $this->parseStringLiteral($start);
-                    }
-                    if ($next->type === TokenType::HexLiteral || $next->type === TokenType::BitLiteral) {
-                        $tokens->skip(2);
-
-                        return $tokens->locate(new Literal($next->type === TokenType::HexLiteral ? LiteralType::Hexadecimal : LiteralType::Bit, $next->text), $start);
-                    }
-                }
-
-                throw $tokens->error('expected literal');
+                return $this->tryParsePrefixedLiteral() ?? throw $tokens->error('expected literal');
 
             default:
                 throw $tokens->error('expected literal');
