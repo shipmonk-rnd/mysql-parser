@@ -1,0 +1,1104 @@
+<?php declare(strict_types = 1);
+
+namespace ShipMonk\MySqlParser\Parser;
+
+use ShipMonk\MySqlParser\Ast\Expression\Asterisk;
+use ShipMonk\MySqlParser\Ast\Expression\DefaultKeyword;
+use ShipMonk\MySqlParser\Ast\Expression\Expression;
+use ShipMonk\MySqlParser\Ast\Expression\Identifier;
+use ShipMonk\MySqlParser\Ast\Expression\Literal;
+use ShipMonk\MySqlParser\Ast\Expression\LiteralType;
+use ShipMonk\MySqlParser\Ast\Expression\Placeholder;
+use ShipMonk\MySqlParser\Ast\Expression\Subquery;
+use ShipMonk\MySqlParser\Ast\QualifiedName;
+use ShipMonk\MySqlParser\Ast\Query\CommonTableExpression;
+use ShipMonk\MySqlParser\Ast\Query\DerivedTable;
+use ShipMonk\MySqlParser\Ast\Query\ExplicitTable;
+use ShipMonk\MySqlParser\Ast\Query\IntoClause;
+use ShipMonk\MySqlParser\Ast\Query\JoinedTable;
+use ShipMonk\MySqlParser\Ast\Query\JsonTable;
+use ShipMonk\MySqlParser\Ast\Query\LimitClause;
+use ShipMonk\MySqlParser\Ast\Query\OrderByItem;
+use ShipMonk\MySqlParser\Ast\Query\ParenthesizedQuery;
+use ShipMonk\MySqlParser\Ast\Query\ParenthesizedTableReference;
+use ShipMonk\MySqlParser\Ast\Query\QueryBody;
+use ShipMonk\MySqlParser\Ast\Query\QueryExpression;
+use ShipMonk\MySqlParser\Ast\Query\SelectItem;
+use ShipMonk\MySqlParser\Ast\Query\SelectSpecification;
+use ShipMonk\MySqlParser\Ast\Query\SetOperation;
+use ShipMonk\MySqlParser\Ast\Query\TableName;
+use ShipMonk\MySqlParser\Ast\Query\TableReference;
+use ShipMonk\MySqlParser\Ast\Query\TableValueConstructor;
+use ShipMonk\MySqlParser\Ast\Query\WindowSpecification;
+use ShipMonk\MySqlParser\Ast\Query\WithClause;
+use ShipMonk\MySqlParser\Lexer\TokenType;
+use ShipMonk\MySqlParser\SqlSyntaxException;
+use function substr;
+
+/**
+ * Queries: SELECT, set operations, table references and their clauses.
+ *
+ * @internal
+ */
+final class QueryParser
+{
+
+    private const SELECT_OPTIONS = [
+        'ALL' => true,
+        'DISTINCT' => true,
+        'HIGH_PRIORITY' => true,
+        'STRAIGHT_JOIN' => true,
+        'SQL_SMALL_RESULT' => true,
+        'SQL_BIG_RESULT' => true,
+        'SQL_BUFFER_RESULT' => true,
+        'SQL_CALC_FOUND_ROWS' => true,
+        'SQL_NO_CACHE' => true,
+    ];
+
+    private const JOIN_KEYWORDS = [
+        'JOIN' => true,
+        'INNER' => true,
+        'CROSS' => true,
+        'STRAIGHT_JOIN' => true,
+        'LEFT' => true,
+        'RIGHT' => true,
+        'NATURAL' => true,
+    ];
+
+    private readonly TokenStream $tokens;
+
+    /**
+     * Results of parseQueryExpression() by token position: a guess that fails reads the same query again.
+     *
+     * @var array<int, array{QueryExpression, int}|SqlSyntaxException>
+     */
+    private array $queryExpressionResults = [];
+
+    public function __construct(
+        private readonly ParserSession $session,
+    )
+    {
+        $this->tokens = $session->tokens;
+    }
+
+    /**
+     * Does a query start at the token: SELECT, WITH, VALUES ROW or TABLE name
+     */
+    public function isQueryStart(int $ahead = 0): bool
+    {
+        $token = $this->tokens->peek($ahead);
+        if ($token->type !== TokenType::Word) {
+            return false;
+        }
+
+        return match ($token->upper) {
+            'SELECT', 'WITH' => true,
+            'VALUES' => $this->tokens->isKeyword('ROW', $ahead + 1),
+            'TABLE' => $this->tokens->isIdentifier($ahead + 1),
+            default => false,
+        };
+    }
+
+    /**
+     * Query in parentheses: `(query)`
+     *
+     * @throws SqlSyntaxException
+     */
+    public function parseSubquery(): Subquery
+    {
+        $start = $this->tokens->getPosition();
+        $this->tokens->expectSymbol('(');
+        $query = $this->parseQueryExpression();
+        $this->tokens->expectSymbol(')');
+
+        return $this->tokens->locate(new Subquery($query), $start);
+    }
+
+    /**
+     * @param bool $topLevel a trailing INTO clause is accepted only in a top level SELECT statement
+     *
+     * @throws SqlSyntaxException
+     */
+    public function parseQueryExpression(bool $topLevel = false): QueryExpression
+    {
+        if ($topLevel) {
+            return $this->readQueryExpression(topLevel: true);
+        }
+
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+
+        $result = $this->queryExpressionResults[$start] ?? null;
+        if ($result instanceof SqlSyntaxException) {
+            throw $result;
+        }
+        if ($result !== null) {
+            $tokens->rewind($result[1]);
+
+            return $result[0];
+        }
+
+        try {
+            $query = $this->readQueryExpression(topLevel: false);
+        } catch (SqlSyntaxException $e) {
+            $this->queryExpressionResults[$start] = $e;
+
+            throw $e;
+        }
+        $this->queryExpressionResults[$start] = [$query, $tokens->getPosition()];
+
+        return $query;
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    private function readQueryExpression(bool $topLevel): QueryExpression
+    {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+
+        $with = $tokens->isKeyword('WITH') ? $this->parseWithClause() : null;
+        $body = $this->parseQueryBody($topLevel);
+
+        $orderBy = [];
+        if ($tokens->tryKeyword('ORDER')) {
+            $tokens->expectKeyword('BY');
+            $orderBy = $this->parseOrderList();
+        }
+
+        $limit = $tokens->isKeyword('LIMIT') ? $this->parseLimit() : null;
+
+        $into = null;
+        $locking = $this->parseLockingClauses();
+        if ($topLevel && $tokens->isKeyword('INTO')) {
+            $into = $this->parseInto();
+            if ($locking === []) {
+                $locking = $this->parseLockingClauses();
+            }
+        }
+
+        return $tokens->locate(new QueryExpression($with, $body, $orderBy, $limit, $into, $locking), $start);
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    private function parseQueryBody(bool $topLevel): QueryBody
+    {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+        $left = $this->parseQueryTerm($topLevel);
+
+        while ($tokens->isAnyKeyword('UNION', 'EXCEPT')) {
+            $this->assertNoTrailingInto($left);
+            $operator = $tokens->next()->upper;
+            $quantifier = $tokens->tryAnyKeyword('ALL', 'DISTINCT');
+            $right = $this->parseQueryTerm(topLevel: false);
+            $left = $tokens->locate(new SetOperation($left, $operator, $quantifier, $right), $start);
+        }
+
+        return $left;
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    private function parseQueryTerm(bool $topLevel): QueryBody
+    {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+        $left = $this->parseQueryPrimary($topLevel);
+
+        while ($tokens->isKeyword('INTERSECT')) {
+            $this->assertNoTrailingInto($left);
+            $tokens->next();
+            $quantifier = $tokens->tryAnyKeyword('ALL', 'DISTINCT');
+            $right = $this->parseQueryPrimary(topLevel: false);
+            $left = $tokens->locate(new SetOperation($left, 'INTERSECT', $quantifier, $right), $start);
+        }
+
+        return $left;
+    }
+
+    /**
+     * A query in parentheses with INTO at its end is a statement of its own, not an operand.
+     *
+     * @throws SqlSyntaxException
+     */
+    private function assertNoTrailingInto(QueryBody $operand): void
+    {
+        if ($operand instanceof ParenthesizedQuery && $operand->query->into !== null) {
+            throw $this->tokens->error('unexpected set operation after INTO');
+        }
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    private function parseQueryPrimary(bool $topLevel): QueryBody
+    {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+
+        if ($tokens->trySymbol('(')) {
+            $query = $this->parseQueryExpression($topLevel);
+            $tokens->expectSymbol(')');
+
+            return $tokens->locate(new ParenthesizedQuery($query), $start);
+        }
+
+        if ($tokens->isKeyword('SELECT')) {
+            return $this->parseSelectSpecification();
+        }
+
+        if ($tokens->tryKeyword('VALUES')) {
+            $rows = [];
+            do {
+                $tokens->expectKeyword('ROW');
+                $rows[] = $this->parseValuesRow();
+            } while ($tokens->trySymbol(','));
+
+            return $tokens->locate(new TableValueConstructor($rows), $start);
+        }
+
+        if ($tokens->tryKeyword('TABLE')) {
+            return $tokens->locate(new ExplicitTable($this->parseQualifiedName()), $start);
+        }
+
+        throw $tokens->error('expected SELECT');
+    }
+
+    /**
+     * `(value, value, ...)` where a value is an expression or DEFAULT
+     *
+     * @return list<Expression>
+     *
+     * @throws SqlSyntaxException
+     */
+    public function parseValuesRow(): array
+    {
+        $tokens = $this->tokens;
+        $tokens->expectSymbol('(');
+        $values = [];
+
+        if (!$tokens->isSymbol(')')) {
+            do {
+                $values[] = $this->parseExpressionOrDefault();
+            } while ($tokens->trySymbol(','));
+        }
+        $tokens->expectSymbol(')');
+
+        return $values;
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    public function parseExpressionOrDefault(): Expression
+    {
+        $tokens = $this->tokens;
+        if ($tokens->isKeyword('DEFAULT') && !$tokens->isSymbol('(', 1)) {
+            $start = $tokens->getPosition();
+            $tokens->next();
+
+            return $tokens->locate(new DefaultKeyword(), $start);
+        }
+
+        return $this->session->expressions->parseExpression();
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    private function parseSelectSpecification(): SelectSpecification
+    {
+        $tokens = $this->tokens;
+        $expressions = $this->session->expressions;
+        $start = $tokens->getPosition();
+        $tokens->expectKeyword('SELECT');
+        $tokens->tryType(TokenType::OptimizerHint);
+
+        $options = [];
+        while ($tokens->isType(TokenType::Word) && isset(self::SELECT_OPTIONS[$tokens->peek()->upper])) {
+            $options[] = $tokens->next()->upper;
+        }
+
+        $items = [];
+        if ($tokens->isSymbol('*')) {
+            $itemStart = $tokens->getPosition();
+            $tokens->next();
+            $asterisk = $tokens->locate(new Asterisk([]), $itemStart);
+            $items[] = $tokens->locate(new SelectItem($asterisk), $itemStart);
+        } else {
+            $items[] = $this->parseSelectItem();
+        }
+        while ($tokens->trySymbol(',')) {
+            $items[] = $this->parseSelectItem();
+        }
+
+        // the server reports a misplaced INTO with an error of its own, not as a syntax error
+        $into = $tokens->isKeyword('INTO') ? $this->parseInto() : null;
+
+        $from = [];
+        if ($tokens->tryKeyword('FROM')) {
+            if (!$tokens->tryKeyword('DUAL')) {
+                $from = $this->parseTableReferenceList();
+            }
+        }
+
+        $where = $tokens->tryKeyword('WHERE') ? $expressions->parseExpression() : null;
+
+        $groupBy = [];
+        $withRollup = false;
+        if ($tokens->tryKeyword('GROUP')) {
+            $tokens->expectKeyword('BY');
+            $groupBy = $expressions->parseExpressionList();
+            $withRollup = $tokens->tryKeywords('WITH', 'ROLLUP');
+        }
+
+        $having = $tokens->tryKeyword('HAVING') ? $expressions->parseExpression() : null;
+
+        $windows = [];
+        if ($tokens->tryKeyword('WINDOW')) {
+            do {
+                $name = $tokens->expectIdentifier('window name');
+                $tokens->expectKeyword('AS');
+                $windows[] = $this->parseWindowSpecification($name);
+            } while ($tokens->trySymbol(','));
+        }
+
+        return $tokens->locate(new SelectSpecification($options, $items, $into, $from, $where, $groupBy, $withRollup, $having, $windows), $start);
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    private function parseSelectItem(): SelectItem
+    {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+
+        // table.* or schema.table.*
+        if ($tokens->isIdentifier() && $tokens->isSymbol('.', 1)) {
+            if ($tokens->isSymbol('*', 2)) {
+                $qualifier = [$tokens->expectIdentifier()];
+                $tokens->skip(2);
+
+                return $tokens->locate(new SelectItem($tokens->locate(new Asterisk($qualifier), $start)), $start);
+            }
+            if ($tokens->isSymbol('.', 3) && $tokens->isSymbol('*', 4)) {
+                $qualifier = [$tokens->expectIdentifier()];
+                $tokens->next();
+                $qualifier[] = $tokens->expectIdentifierAfterDot();
+                $tokens->skip(2);
+
+                return $tokens->locate(new SelectItem($tokens->locate(new Asterisk($qualifier), $start)), $start);
+            }
+        }
+
+        $expression = $this->session->expressions->parseExpression();
+        $alias = $this->tryParseAlias(allowString: true);
+
+        return $tokens->locate(new SelectItem($expression, $alias), $start);
+    }
+
+    /**
+     * `[AS] alias`
+     *
+     * @param bool $allowString a select alias can be a string, a table alias cannot
+     *
+     * @throws SqlSyntaxException
+     */
+    public function tryParseAlias(bool $allowString): ?string
+    {
+        $tokens = $this->tokens;
+
+        if ($tokens->tryKeyword('AS')) {
+            return $allowString ? $tokens->expectIdentifierOrString('alias') : $tokens->expectIdentifier('alias');
+        }
+
+        return $allowString ? $tokens->tryIdentifierOrString() : $tokens->tryIdentifier();
+    }
+
+    /**
+     * @return non-empty-list<OrderByItem>
+     *
+     * @throws SqlSyntaxException
+     */
+    public function parseOrderList(): array
+    {
+        $tokens = $this->tokens;
+        $items = [];
+
+        do {
+            $start = $tokens->getPosition();
+            $expression = $this->session->expressions->parseExpression();
+            $direction = $tokens->tryAnyKeyword('ASC', 'DESC');
+            $items[] = $tokens->locate(new OrderByItem($expression, $direction), $start);
+        } while ($tokens->trySymbol(','));
+
+        return $items;
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    public function parseLimit(): LimitClause
+    {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+        $tokens->expectKeyword('LIMIT');
+        $first = $this->parseLimitOption();
+
+        if ($tokens->trySymbol(',')) {
+            $count = $this->parseLimitOption();
+
+            return $tokens->locate(new LimitClause($count, $first), $start);
+        }
+
+        $offset = $tokens->tryKeyword('OFFSET') ? $this->parseLimitOption() : null;
+
+        return $tokens->locate(new LimitClause($first, $offset), $start);
+    }
+
+    /**
+     * limit_option: integer, placeholder or identifier (a variable of a stored program)
+     *
+     * @throws SqlSyntaxException
+     */
+    public function parseLimitOption(): Expression
+    {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+        $token = $tokens->peek();
+
+        if ($token->type === TokenType::Integer) {
+            $tokens->next();
+
+            return $tokens->locate(new Literal(LiteralType::Integer, $token->text), $start);
+        }
+
+        if ($token->type === TokenType::Placeholder) {
+            $tokens->next();
+
+            return $tokens->locate(new Placeholder($token->text === '?' ? null : substr($token->text, 1)), $start);
+        }
+
+        return $tokens->locate(new Identifier([$tokens->expectIdentifier('limit')]), $start);
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    private function parseInto(): IntoClause
+    {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+        $tokens->expectKeyword('INTO');
+
+        if ($tokens->tryKeyword('OUTFILE')) {
+            $tokens->expectString('file name');
+            if ($this->session->dataTypes->tryCharacterSetKeyword()) {
+                $this->session->dataTypes->parseCharsetName();
+            }
+            $this->parseFieldAndLineOptions();
+
+            return $tokens->locate(new IntoClause('OUTFILE'), $start);
+        }
+
+        if ($tokens->tryKeyword('DUMPFILE')) {
+            $tokens->expectString('file name');
+
+            return $tokens->locate(new IntoClause('DUMPFILE'), $start);
+        }
+
+        do {
+            if ($tokens->tryType(TokenType::UserVariable) === null) {
+                $tokens->expectIdentifierOrString('variable');
+            }
+        } while ($tokens->trySymbol(','));
+
+        return $tokens->locate(new IntoClause('VARIABLES'), $start);
+    }
+
+    /**
+     * `[{FIELDS | COLUMNS} ...] [LINES ...]` of SELECT INTO OUTFILE and LOAD DATA
+     *
+     * @throws SqlSyntaxException
+     */
+    public function parseFieldAndLineOptions(): void
+    {
+        $tokens = $this->tokens;
+
+        if ($tokens->tryKeyword('COLUMNS')) {
+            $count = 0;
+            while (true) {
+                if ($tokens->tryKeyword('TERMINATED') || $tokens->tryKeyword('ESCAPED')) {
+                    $tokens->expectKeyword('BY');
+                } elseif ($tokens->tryKeyword('OPTIONALLY')) {
+                    $tokens->expectKeywords('ENCLOSED', 'BY');
+                } elseif ($tokens->tryKeyword('ENCLOSED')) {
+                    $tokens->expectKeyword('BY');
+                } else {
+                    break;
+                }
+                $this->parseTextString();
+                $count++;
+            }
+            if ($count === 0) {
+                throw $tokens->error('expected TERMINATED, ENCLOSED or ESCAPED');
+            }
+        }
+
+        if ($tokens->tryKeyword('LINES')) {
+            $count = 0;
+            while ($tokens->tryAnyKeyword('TERMINATED', 'STARTING') !== null) {
+                $tokens->expectKeyword('BY');
+                $this->parseTextString();
+                $count++;
+            }
+            if ($count === 0) {
+                throw $tokens->error('expected TERMINATED or STARTING');
+            }
+        }
+    }
+
+    /**
+     * text_string: string, hexadecimal or bit literal
+     *
+     * @throws SqlSyntaxException
+     */
+    public function parseTextString(): string
+    {
+        $token = $this->tokens->peek();
+        if ($token->type === TokenType::String) {
+            $this->tokens->next();
+
+            return TokenStream::stringValue($token);
+        }
+        if ($token->type === TokenType::HexLiteral || $token->type === TokenType::BitLiteral) {
+            $this->tokens->next();
+
+            return $token->text;
+        }
+
+        throw $this->tokens->error('expected string');
+    }
+
+    /**
+     * @return list<string>
+     *
+     * @throws SqlSyntaxException
+     */
+    private function parseLockingClauses(): array
+    {
+        $tokens = $this->tokens;
+        $clauses = [];
+
+        while (true) {
+            if ($tokens->isKeyword('FOR') && ($tokens->isKeyword('UPDATE', 1) || $tokens->isKeyword('SHARE', 1))) {
+                $tokens->next();
+                $clause = 'FOR ' . $tokens->next()->upper;
+                if ($tokens->tryKeyword('OF')) {
+                    do {
+                        $this->parseQualifiedName();
+                    } while ($tokens->trySymbol(','));
+                }
+                if ($tokens->tryKeyword('SKIP')) {
+                    $tokens->expectKeyword('LOCKED');
+                    $clause .= ' SKIP LOCKED';
+                } elseif ($tokens->tryKeyword('NOWAIT')) {
+                    $clause .= ' NOWAIT';
+                }
+                $clauses[] = $clause;
+                continue;
+            }
+
+            if ($tokens->isKeywords('LOCK', 'IN')) {
+                $tokens->skip(2);
+                $tokens->expectKeywords('SHARE', 'MODE');
+                $clauses[] = 'LOCK IN SHARE MODE';
+                continue;
+            }
+
+            return $clauses;
+        }
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    public function parseWithClause(): WithClause
+    {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+        $tokens->expectKeyword('WITH');
+        $recursive = $tokens->tryKeyword('RECURSIVE');
+
+        $expressions = [];
+        do {
+            $expressionStart = $tokens->getPosition();
+            $name = $tokens->expectIdentifier('name');
+            $columns = $tokens->isSymbol('(') ? $this->parseIdentifierList() : [];
+            $tokens->expectKeyword('AS');
+            $query = $this->parseSubquery();
+            $expressions[] = $tokens->locate(new CommonTableExpression($name, $columns, $query), $expressionStart);
+        } while ($tokens->trySymbol(','));
+
+        return $tokens->locate(new WithClause($recursive, $expressions), $start);
+    }
+
+    /**
+     * `(identifier, identifier, ...)`
+     *
+     * @return non-empty-list<string>
+     *
+     * @throws SqlSyntaxException
+     */
+    public function parseIdentifierList(): array
+    {
+        $tokens = $this->tokens;
+        $tokens->expectSymbol('(');
+        $names = [];
+        do {
+            $names[] = $tokens->expectIdentifier();
+        } while ($tokens->trySymbol(','));
+        $tokens->expectSymbol(')');
+
+        return $names;
+    }
+
+    /**
+     * `(window specification)`
+     *
+     * @throws SqlSyntaxException
+     */
+    public function parseWindowSpecification(?string $name): WindowSpecification
+    {
+        $tokens = $this->tokens;
+        $expressions = $this->session->expressions;
+        $start = $tokens->getPosition();
+        $tokens->expectSymbol('(');
+
+        $baseWindow = null;
+        if ($tokens->isIdentifier() && !$tokens->isAnyKeyword('ROWS', 'RANGE', 'GROUPS')) {
+            $baseWindow = $tokens->expectIdentifier();
+        }
+
+        $partitionBy = [];
+        if ($tokens->tryKeyword('PARTITION')) {
+            $tokens->expectKeyword('BY');
+            $partitionBy = $expressions->parseExpressionList();
+        }
+
+        $orderBy = [];
+        if ($tokens->tryKeyword('ORDER')) {
+            $tokens->expectKeyword('BY');
+            $orderBy = $this->parseOrderList();
+        }
+
+        $hasFrame = false;
+        if ($tokens->tryAnyKeyword('ROWS', 'RANGE', 'GROUPS') !== null) {
+            $hasFrame = true;
+            if ($tokens->tryKeyword('BETWEEN')) {
+                $this->parseWindowFrameBound(followingAllowed: true);
+                $tokens->expectKeyword('AND');
+                $this->parseWindowFrameBound(followingAllowed: true);
+            } else {
+                $this->parseWindowFrameBound(followingAllowed: false);
+            }
+
+            if ($tokens->tryKeyword('EXCLUDE')) {
+                if ($tokens->tryKeyword('CURRENT')) {
+                    $tokens->expectKeyword('ROW');
+                } elseif ($tokens->tryKeyword('NO')) {
+                    $tokens->expectKeyword('OTHERS');
+                } else {
+                    $tokens->expectAnyKeyword('GROUP', 'TIES');
+                }
+            }
+        }
+
+        $tokens->expectSymbol(')');
+
+        return $tokens->locate(new WindowSpecification($name, $baseWindow, $partitionBy, $orderBy, $hasFrame), $start);
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    private function parseWindowFrameBound(bool $followingAllowed): void
+    {
+        $tokens = $this->tokens;
+
+        if ($tokens->tryKeyword('CURRENT')) {
+            $tokens->expectKeyword('ROW');
+
+            return;
+        }
+
+        if ($tokens->isKeyword('INTERVAL')) {
+            $this->session->expressions->parseIntervalValue();
+        } elseif (
+            !$tokens->tryKeyword('UNBOUNDED')
+            && $tokens->tryType(TokenType::Integer) === null
+            && $tokens->tryType(TokenType::Decimal) === null
+            && $tokens->tryType(TokenType::Float) === null
+            && $tokens->tryType(TokenType::Placeholder) === null
+        ) {
+            throw $tokens->error('expected frame bound');
+        }
+
+        if ($followingAllowed) {
+            $tokens->expectAnyKeyword('PRECEDING', 'FOLLOWING');
+        } else {
+            $tokens->expectKeyword('PRECEDING');
+        }
+    }
+
+    /**
+     * table_ident: `name` or `schema.name`
+     *
+     * @throws SqlSyntaxException
+     */
+    public function parseQualifiedName(string $what = 'table name'): QualifiedName
+    {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+        $name = $tokens->expectIdentifier($what);
+
+        if ($tokens->trySymbol('.')) {
+            return $tokens->locate(new QualifiedName($name, $tokens->expectIdentifierAfterDot()), $start);
+        }
+
+        return $tokens->locate(new QualifiedName(schema: null, name: $name), $start);
+    }
+
+    /**
+     * @return non-empty-list<TableReference>
+     *
+     * @throws SqlSyntaxException
+     */
+    public function parseTableReferenceList(): array
+    {
+        $references = [];
+        do {
+            $references[] = $this->parseTableReference();
+        } while ($this->tokens->trySymbol(','));
+
+        return $references;
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    public function parseTableReference(): TableReference
+    {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+
+        if ($tokens->isSymbol('{') && $tokens->isKeyword('OJ', 1)) {
+            $tokens->skip(2);
+            $left = $this->parseTableReference();
+            $tokens->expectSymbol('}');
+        } else {
+            $left = $this->parseTableFactor();
+        }
+
+        while ($this->isJoinStart()) {
+            $left = $this->parseJoin($left, $start);
+        }
+
+        return $left;
+    }
+
+    private function isJoinStart(): bool
+    {
+        $token = $this->tokens->peek();
+
+        return $token->type === TokenType::Word && isset(self::JOIN_KEYWORDS[$token->upper]);
+    }
+
+    /**
+     * Reads one join operator, its right operand and its condition.
+     * A join that follows the right operand before the condition belongs to the right operand:
+     * `a JOIN b JOIN c ON x ON y` is `a JOIN (b JOIN c ON x) ON y`.
+     * A join without a condition then joins the leftmost table of that right operand:
+     * `a JOIN b JOIN c ON x` is `(a JOIN b) JOIN c ON x`.
+     *
+     * @throws SqlSyntaxException
+     */
+    private function parseJoin(
+        TableReference $left,
+        int $start,
+    ): JoinedTable
+    {
+        $tokens = $this->tokens;
+        $isOuter = false;
+        $isNatural = false;
+
+        if ($tokens->tryKeyword('NATURAL')) {
+            $isNatural = true;
+            $type = 'NATURAL';
+            $side = $tokens->tryAnyKeyword('LEFT', 'RIGHT');
+            if ($side !== null) {
+                $tokens->tryKeyword('OUTER');
+                $type .= " {$side}";
+            } else {
+                $tokens->tryKeyword('INNER');
+            }
+            $tokens->expectKeyword('JOIN');
+            $type .= ' JOIN';
+        } elseif ($tokens->tryKeyword('STRAIGHT_JOIN')) {
+            $type = 'STRAIGHT_JOIN';
+        } elseif ($tokens->tryKeyword('JOIN')) {
+            $type = 'JOIN';
+        } elseif ($tokens->tryKeyword('INNER')) {
+            $tokens->expectKeyword('JOIN');
+            $type = 'INNER JOIN';
+        } elseif ($tokens->tryKeyword('CROSS')) {
+            $tokens->expectKeyword('JOIN');
+            $type = 'CROSS JOIN';
+        } else {
+            $side = $tokens->expectAnyKeyword('LEFT', 'RIGHT');
+            $tokens->tryKeyword('OUTER');
+            $tokens->expectKeyword('JOIN');
+            $type = "{$side} JOIN";
+            $isOuter = true;
+        }
+
+        $rightStart = $tokens->getPosition();
+        $right = $this->parseTableFactor();
+
+        if ($isNatural) {
+            return $tokens->locate(new JoinedTable($left, $type, $right, on: null, using: []), $start);
+        }
+
+        while ($this->isJoinStart()) {
+            $right = $this->parseJoin($right, $rightStart);
+        }
+
+        $on = null;
+        $using = [];
+        if ($tokens->tryKeyword('ON')) {
+            $on = $this->session->expressions->parseExpression();
+        } elseif ($tokens->tryKeyword('USING')) {
+            $using = $this->parseIdentifierList();
+        } elseif ($isOuter) {
+            throw $tokens->error('expected ON or USING');
+        } else {
+            return $this->joinLeftmostTable($left, $type, $right, $start);
+        }
+
+        return $tokens->locate(new JoinedTable($left, $type, $right, $on, $using), $start);
+    }
+
+    /**
+     * Joins the left operand to the leftmost table of the right operand, as PT_joined_table::add_cross_join() in the server.
+     */
+    private function joinLeftmostTable(
+        TableReference $left,
+        string $type,
+        TableReference $right,
+        int $start,
+    ): JoinedTable
+    {
+        $joined = $right instanceof JoinedTable
+            ? new JoinedTable($this->joinLeftmostTable($left, $type, $right->left, $start), $right->type, $right->right, $right->on, $right->using)
+            : new JoinedTable($left, $type, $right, on: null, using: []);
+
+        $this->tokens->locate($joined, $start);
+        $joined->setSource($this->tokens->source, $joined->getStartOffset(), $right->getEndOffset());
+
+        return $joined;
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    private function parseTableFactor(): TableReference
+    {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+
+        if ($tokens->isSymbol('(')) {
+            $subquery = $this->tryParseDerivedTableQuery();
+            if ($subquery !== null) {
+                return $this->finishDerivedTable($subquery, $start, lateral: false);
+            }
+
+            $tokens->expectSymbol('(');
+            $references = $this->parseTableReferenceList();
+            $tokens->expectSymbol(')');
+
+            return $tokens->locate(new ParenthesizedTableReference($references), $start);
+        }
+
+        if ($tokens->tryKeyword('LATERAL')) {
+            return $this->finishDerivedTable($this->parseSubquery(), $start, lateral: true);
+        }
+
+        if ($tokens->isKeyword('JSON_TABLE') && $tokens->isSymbol('(', 1)) {
+            return $this->parseJsonTable();
+        }
+
+        $name = $this->parseQualifiedName();
+
+        $partitions = [];
+        if ($tokens->tryKeyword('PARTITION')) {
+            $partitions = $this->parseIdentifierList();
+        }
+
+        $alias = $this->tryParseAlias(allowString: false);
+        $hasIndexHints = $this->parseIndexHints();
+
+        return $tokens->locate(new TableName($name, $alias, $partitions, $hasIndexHints), $start);
+    }
+
+    /**
+     * Reads `(query)` at an opening parenthesis of a table factor.
+     * `((SELECT 1) AS a JOIN b)` starts like a query and is a joined table in parentheses.
+     *
+     * @throws SqlSyntaxException
+     */
+    private function tryParseDerivedTableQuery(): ?Subquery
+    {
+        $tokens = $this->tokens;
+
+        if ($this->isQueryStart(1)) {
+            return $this->parseSubquery();
+        }
+
+        $depth = 1;
+        while ($tokens->isSymbol('(', $depth)) {
+            $depth++;
+        }
+        if ($depth === 1 || !$this->isQueryStart($depth)) {
+            return null;
+        }
+
+        $position = $tokens->getPosition();
+        try {
+            return $this->parseSubquery();
+        } catch (SqlSyntaxException $e) {
+            $tokens->rewind($position);
+
+            return null;
+        }
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    private function finishDerivedTable(
+        Subquery $subquery,
+        int $start,
+        bool $lateral,
+    ): DerivedTable
+    {
+        $alias = $this->tryParseAlias(allowString: false);
+        $columns = $this->tokens->isSymbol('(') ? $this->parseIdentifierList() : [];
+
+        return $this->tokens->locate(new DerivedTable($subquery, $alias, $columns, $lateral), $start);
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    private function parseIndexHints(): bool
+    {
+        $tokens = $this->tokens;
+        $hasHints = false;
+
+        while ($tokens->isAnyKeyword('USE', 'FORCE', 'IGNORE') && ($tokens->isKeyword('INDEX', 1) || $tokens->isKeyword('KEY', 1))) {
+            $hasHints = true;
+            $type = $tokens->next()->upper;
+            $tokens->next();
+
+            if ($tokens->tryKeyword('FOR')) {
+                if (!$tokens->tryKeyword('JOIN')) {
+                    $tokens->expectAnyKeyword('ORDER', 'GROUP');
+                    $tokens->expectKeyword('BY');
+                }
+            }
+
+            $tokens->expectSymbol('(');
+            if (!($type === 'USE' && $tokens->isSymbol(')'))) {
+                do {
+                    if (!$tokens->tryKeyword('PRIMARY')) {
+                        $tokens->expectIdentifier('index name');
+                    }
+                } while ($tokens->trySymbol(','));
+            }
+            $tokens->expectSymbol(')');
+        }
+
+        return $hasHints;
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    private function parseJsonTable(): JsonTable
+    {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+        $tokens->skip(2);
+
+        $expression = $this->session->expressions->parseExpression();
+        $tokens->expectSymbol(',');
+        $this->parseJsonPath();
+        $this->parseJsonTableColumns();
+        $tokens->expectSymbol(')');
+
+        $alias = $this->tryParseAlias(allowString: false);
+
+        return $tokens->locate(new JsonTable($expression, $alias), $start);
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    private function parseJsonPath(): void
+    {
+        $this->session->expressions->parseTextLiteral('JSON path');
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    private function parseJsonTableColumns(): void
+    {
+        $tokens = $this->tokens;
+        $tokens->expectKeyword('COLUMNS');
+        $tokens->expectSymbol('(');
+
+        do {
+            if ($tokens->tryKeyword('NESTED')) {
+                $tokens->expectKeyword('PATH');
+                $this->parseJsonPath();
+                $this->parseJsonTableColumns();
+                continue;
+            }
+
+            $tokens->expectIdentifier('column name');
+            if ($tokens->tryKeyword('FOR')) {
+                $tokens->expectKeyword('ORDINALITY');
+                continue;
+            }
+
+            $this->session->dataTypes->parseDataType();
+            if ($tokens->tryKeyword('COLLATE')) {
+                $this->session->dataTypes->parseCollationName();
+            }
+            $tokens->tryKeyword('EXISTS');
+            $tokens->expectKeyword('PATH');
+            $this->parseJsonPath();
+            $this->session->expressions->parseJsonOnEmptyOrError(errorFirstAllowed: true);
+        } while ($tokens->trySymbol(','));
+
+        $tokens->expectSymbol(')');
+    }
+
+}

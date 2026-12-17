@@ -1,0 +1,1792 @@
+<?php declare(strict_types = 1);
+
+namespace ShipMonk\MySqlParser\Parser;
+
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddCheck;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddColumn;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddColumns;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddForeignKey;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddIndex;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterAction;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterColumn;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterConstraint;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterIndex;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\ChangeColumn;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\ColumnPosition;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\ConvertToCharset;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropCheck;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropColumn;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropConstraint;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropForeignKey;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropIndex;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropPrimaryKey;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\ModifyColumn;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\OtherAction;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameColumn;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameIndex;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameTable;
+use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
+use ShipMonk\MySqlParser\Ast\Ddl\CheckDefinition;
+use ShipMonk\MySqlParser\Ast\Ddl\ColumnDefinition;
+use ShipMonk\MySqlParser\Ast\Ddl\CreateIndexStatement;
+use ShipMonk\MySqlParser\Ast\Ddl\CreateTableStatement;
+use ShipMonk\MySqlParser\Ast\Ddl\DropIndexStatement;
+use ShipMonk\MySqlParser\Ast\Ddl\DropTableStatement;
+use ShipMonk\MySqlParser\Ast\Ddl\ForeignKeyDefinition;
+use ShipMonk\MySqlParser\Ast\Ddl\IndexDefinition;
+use ShipMonk\MySqlParser\Ast\Ddl\IndexKind;
+use ShipMonk\MySqlParser\Ast\Ddl\IndexPart;
+use ShipMonk\MySqlParser\Ast\Ddl\PartitioningClause;
+use ShipMonk\MySqlParser\Ast\Ddl\ReferenceDefinition;
+use ShipMonk\MySqlParser\Ast\Ddl\RenameTableStatement;
+use ShipMonk\MySqlParser\Ast\Ddl\TableElement;
+use ShipMonk\MySqlParser\Ast\Ddl\TableOption;
+use ShipMonk\MySqlParser\Ast\Ddl\TableOptionValueKind;
+use ShipMonk\MySqlParser\Ast\Ddl\TruncateTableStatement;
+use ShipMonk\MySqlParser\Ast\Expression\Expression;
+use ShipMonk\MySqlParser\Ast\Expression\Parenthesized;
+use ShipMonk\MySqlParser\Ast\QualifiedName;
+use ShipMonk\MySqlParser\Lexer\TokenType;
+use ShipMonk\MySqlParser\SqlSyntaxException;
+use function array_map;
+use function array_pop;
+use function assert;
+use function implode;
+use function strtoupper;
+
+/**
+ * Table and index definition statements: CREATE, ALTER, DROP, RENAME and TRUNCATE TABLE, CREATE and DROP INDEX.
+ *
+ * @internal
+ */
+final class TableDdlParser
+{
+
+    private const CONSTRAINT_START_KEYWORDS = [
+        'KEY' => true,
+        'INDEX' => true,
+        'FULLTEXT' => true,
+        'SPATIAL' => true,
+        'CONSTRAINT' => true,
+        'PRIMARY' => true,
+        'UNIQUE' => true,
+        'FOREIGN' => true,
+        'CHECK' => true,
+    ];
+
+    /**
+     * Table options with a numeric value
+     */
+    private const NUMERIC_TABLE_OPTIONS = [
+        'MAX_ROWS' => true,
+        'MIN_ROWS' => true,
+        'AVG_ROW_LENGTH' => true,
+        'AUTO_INCREMENT' => true,
+        'CHECKSUM' => true,
+        'TABLE_CHECKSUM' => true,
+        'DELAY_KEY_WRITE' => true,
+        'KEY_BLOCK_SIZE' => true,
+    ];
+
+    /**
+     * Table options with a string value
+     */
+    private const STRING_TABLE_OPTIONS = [
+        'PASSWORD' => true,
+        'COMMENT' => true,
+        'COMPRESSION' => true,
+        'ENCRYPTION' => true,
+        'CONNECTION' => true,
+        'ENGINE_ATTRIBUTE' => true,
+        'SECONDARY_ENGINE_ATTRIBUTE' => true,
+    ];
+
+    /**
+     * Table options with a number or DEFAULT as the value
+     */
+    private const TERNARY_TABLE_OPTIONS = [
+        'PACK_KEYS' => true,
+        'STATS_AUTO_RECALC' => true,
+        'STATS_PERSISTENT' => true,
+        'STATS_SAMPLE_PAGES' => true,
+    ];
+
+    private const TABLE_OPTION_START_KEYWORDS = [
+        'ENGINE' => true,
+        'SECONDARY_ENGINE' => true,
+        'ROW_FORMAT' => true,
+        'UNION' => true,
+        'DEFAULT' => true,
+        'CHARSET' => true,
+        'CHAR' => true,
+        'COLLATE' => true,
+        'INSERT_METHOD' => true,
+        'DATA' => true,
+        'INDEX' => true,
+        'TABLESPACE' => true,
+        'STORAGE' => true,
+        'START' => true,
+        'AUTOEXTEND_SIZE' => true,
+    ];
+
+    private const PARTITION_ACTION_KEYWORDS = [
+        'REBUILD' => true,
+        'OPTIMIZE' => true,
+        'ANALYZE' => true,
+        'CHECK' => true,
+        'REPAIR' => true,
+        'COALESCE' => true,
+        'TRUNCATE' => true,
+        'REORGANIZE' => true,
+        'EXCHANGE' => true,
+    ];
+
+    private readonly TokenStream $tokens;
+
+    public function __construct(
+        private readonly ParserSession $session,
+    )
+    {
+        $this->tokens = $session->tokens;
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    public function parseCreateTable(): CreateTableStatement
+    {
+        $tokens = $this->tokens;
+        $queries = $this->session->queries;
+        $start = $tokens->getPosition();
+        $tokens->expectKeyword('CREATE');
+        $temporary = $tokens->tryKeyword('TEMPORARY');
+        $tokens->expectKeyword('TABLE');
+        $ifNotExists = $this->tryIfNotExists();
+        $table = $queries->parseQualifiedName();
+
+        $elements = [];
+        $options = [];
+        $partitioning = null;
+        $duplicateHandling = null;
+        $query = null;
+
+        if ($tokens->tryKeyword('LIKE')) {
+            $like = $queries->parseQualifiedName();
+
+            return $tokens->locate(new CreateTableStatement($table, $temporary, $ifNotExists, elements: [], options: [], partitioning: null, like: $like, duplicateHandling: null, query: null), $start);
+        }
+
+        if ($tokens->isSymbol('(') && $tokens->isKeyword('LIKE', 1)) {
+            $tokens->skip(2);
+            $like = $queries->parseQualifiedName();
+            $tokens->expectSymbol(')');
+
+            return $tokens->locate(new CreateTableStatement($table, $temporary, $ifNotExists, elements: [], options: [], partitioning: null, like: $like, duplicateHandling: null, query: null), $start);
+        }
+
+        if ($tokens->isSymbol('(') && !$this->isParenthesizedQueryStart()) {
+            $tokens->next();
+            $elements = $this->parseTableElementList();
+            $tokens->expectSymbol(')');
+        }
+
+        if ($this->isTableOptionStart()) {
+            $options = $this->parseTableOptions(commaSeparated: true);
+        }
+
+        if ($tokens->isKeywords('PARTITION', 'BY')) {
+            $partitioning = $this->parsePartitioning();
+        }
+
+        if ($tokens->isAnyKeyword('IGNORE', 'REPLACE')) {
+            $duplicateHandling = $tokens->next()->upper;
+            $tokens->tryKeyword('AS');
+            $query = $queries->parseQueryExpression();
+        } elseif ($tokens->tryKeyword('AS') || $queries->isQueryStart() || $tokens->isSymbol('(')) {
+            $query = $queries->parseQueryExpression();
+        }
+
+        return $tokens->locate(
+            new CreateTableStatement($table, $temporary, $ifNotExists, $elements, $options, $partitioning, like: null, duplicateHandling: $duplicateHandling, query: $query),
+            $start,
+        );
+    }
+
+    private function isParenthesizedQueryStart(): bool
+    {
+        $depth = 1;
+        while ($this->tokens->isSymbol('(', $depth)) {
+            $depth++;
+        }
+
+        return $this->session->queries->isQueryStart($depth);
+    }
+
+    /**
+     * `IF NOT EXISTS`
+     *
+     * @throws SqlSyntaxException
+     */
+    public function tryIfNotExists(): bool
+    {
+        if (!$this->tokens->tryKeyword('IF')) {
+            return false;
+        }
+
+        $this->tokens->expectKeywords('NOT', 'EXISTS');
+
+        return true;
+    }
+
+    /**
+     * `IF EXISTS`
+     *
+     * @throws SqlSyntaxException
+     */
+    public function tryIfExists(): bool
+    {
+        if (!$this->tokens->tryKeyword('IF')) {
+            return false;
+        }
+
+        $this->tokens->expectKeyword('EXISTS');
+
+        return true;
+    }
+
+    /**
+     * @return non-empty-list<TableElement>
+     *
+     * @throws SqlSyntaxException
+     */
+    private function parseTableElementList(): array
+    {
+        $elements = [];
+        do {
+            $elements[] = $this->parseTableElement();
+        } while ($this->tokens->trySymbol(','));
+
+        return $elements;
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    private function parseTableElement(): TableElement
+    {
+        $token = $this->tokens->peek();
+        if ($token->type === TokenType::Word && isset(self::CONSTRAINT_START_KEYWORDS[$token->upper])) {
+            return $this->parseTableConstraint();
+        }
+
+        return $this->parseColumnDefinition();
+    }
+
+    /**
+     * table_constraint_def: index, key constraint, foreign key or check constraint
+     *
+     * @throws SqlSyntaxException
+     */
+    private function parseTableConstraint(): IndexDefinition|ForeignKeyDefinition|CheckDefinition
+    {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+
+        $hasConstraintKeyword = false;
+        $constraintName = null;
+        if ($tokens->tryKeyword('CONSTRAINT')) {
+            $hasConstraintKeyword = true;
+            $constraintName = $tokens->tryIdentifier();
+        }
+
+        if ($tokens->tryKeyword('FOREIGN')) {
+            $tokens->expectKeyword('KEY');
+            $indexName = $tokens->tryIdentifier();
+            $columns = [];
+            $tokens->expectSymbol('(');
+            do {
+                $columns[] = $tokens->expectIdentifier('column name');
+                if ($tokens->trySymbol('(')) {
+                    $tokens->expectUnsignedInteger('length');
+                    $tokens->expectSymbol(')');
+                }
+                $tokens->tryAnyKeyword('ASC', 'DESC');
+            } while ($tokens->trySymbol(','));
+            $tokens->expectSymbol(')');
+            $reference = $this->parseReference();
+
+            return $tokens->locate(new ForeignKeyDefinition($hasConstraintKeyword, $constraintName, $indexName, $columns, $reference), $start);
+        }
+
+        if ($tokens->isKeyword('CHECK')) {
+            return $this->parseCheck($start, $hasConstraintKeyword, $constraintName, enforcementAllowed: true);
+        }
+
+        if ($tokens->tryKeyword('PRIMARY')) {
+            $tokens->expectKeyword('KEY');
+
+            return $this->parseIndexBody($start, IndexKind::PrimaryKey, $hasConstraintKeyword, $constraintName);
+        }
+
+        if ($tokens->tryKeyword('UNIQUE')) {
+            $tokens->tryAnyKeyword('KEY', 'INDEX');
+
+            return $this->parseIndexBody($start, IndexKind::Unique, $hasConstraintKeyword, $constraintName);
+        }
+
+        if ($hasConstraintKeyword) {
+            throw $tokens->error('expected PRIMARY KEY, UNIQUE, FOREIGN KEY or CHECK');
+        }
+
+        $specialKind = $tokens->tryAnyKeyword('FULLTEXT', 'SPATIAL');
+        if ($specialKind !== null) {
+            $kind = $specialKind === 'FULLTEXT' ? IndexKind::Fulltext : IndexKind::Spatial;
+            $tokens->tryAnyKeyword('KEY', 'INDEX');
+
+            return $this->parseIndexBody($start, $kind, hasConstraintKeyword: false, constraintName: null);
+        }
+
+        $tokens->expectAnyKeyword('KEY', 'INDEX');
+
+        return $this->parseIndexBody($start, IndexKind::Index, hasConstraintKeyword: false, constraintName: null);
+    }
+
+    /**
+     * The part of an index definition after its kind keywords: `[name] [type] (parts) [options]`
+     *
+     * @throws SqlSyntaxException
+     */
+    private function parseIndexBody(
+        int $start,
+        IndexKind $kind,
+        bool $hasConstraintKeyword,
+        ?string $constraintName,
+    ): IndexDefinition
+    {
+        $tokens = $this->tokens;
+        $hasType = $kind !== IndexKind::Fulltext && $kind !== IndexKind::Spatial;
+        $algorithm = null;
+
+        $name = null;
+        if (!$tokens->isSymbol('(') && !$tokens->isKeyword('USING')) {
+            $name = $tokens->expectIdentifier('index name');
+        }
+
+        if ($hasType) {
+            if ($tokens->tryKeyword('USING') || ($name !== null && $tokens->tryKeyword('TYPE'))) {
+                $algorithm = $tokens->expectAnyKeyword('BTREE', 'RTREE', 'HASH');
+            }
+        }
+
+        $tokens->expectSymbol('(');
+        $parts = $this->parseIndexParts();
+        $tokens->expectSymbol(')');
+
+        return $this->parseIndexOptions($start, $kind, $hasConstraintKeyword, $constraintName, $name, $parts, $algorithm);
+    }
+
+    /**
+     * @return non-empty-list<IndexPart>
+     *
+     * @throws SqlSyntaxException
+     */
+    private function parseIndexParts(): array
+    {
+        $tokens = $this->tokens;
+        $parts = [];
+
+        do {
+            $start = $tokens->getPosition();
+            $column = null;
+            $expression = null;
+            $length = null;
+
+            if ($tokens->trySymbol('(')) {
+                $expression = $this->session->expressions->parseExpression();
+                $tokens->expectSymbol(')');
+            } else {
+                $column = $tokens->expectIdentifier('column name');
+                if ($tokens->trySymbol('(')) {
+                    $length = $tokens->expectUnsignedInteger('length');
+                    $tokens->expectSymbol(')');
+                }
+            }
+
+            $direction = $tokens->tryAnyKeyword('ASC', 'DESC');
+            $parts[] = $tokens->locate(new IndexPart($column, $expression, $length, $direction), $start);
+        } while ($tokens->trySymbol(','));
+
+        return $parts;
+    }
+
+    /**
+     * @param non-empty-list<IndexPart> $parts
+     *
+     * @throws SqlSyntaxException
+     */
+    private function parseIndexOptions(
+        int $start,
+        IndexKind $kind,
+        bool $hasConstraintKeyword,
+        ?string $constraintName,
+        ?string $name,
+        array $parts,
+        ?string $algorithm,
+    ): IndexDefinition
+    {
+        $tokens = $this->tokens;
+        $keyBlockSize = null;
+        $comment = null;
+        $visible = null;
+        $parser = null;
+        $engineAttribute = null;
+        $secondaryEngineAttribute = null;
+
+        while (true) {
+            if ($tokens->tryKeyword('KEY_BLOCK_SIZE')) {
+                $tokens->trySymbol('=');
+                $keyBlockSize = $this->parseNumber();
+            } elseif ($tokens->tryKeyword('COMMENT')) {
+                $comment = $tokens->expectString('comment');
+            } elseif ($tokens->tryKeyword('VISIBLE')) {
+                $visible = true;
+            } elseif ($tokens->tryKeyword('INVISIBLE')) {
+                $visible = false;
+            } elseif ($tokens->tryKeyword('ENGINE_ATTRIBUTE')) {
+                $tokens->trySymbol('=');
+                $engineAttribute = $tokens->expectString();
+            } elseif ($tokens->tryKeyword('SECONDARY_ENGINE_ATTRIBUTE')) {
+                $tokens->trySymbol('=');
+                $secondaryEngineAttribute = $tokens->expectString();
+            } elseif ($kind === IndexKind::Fulltext && $tokens->tryKeyword('WITH')) {
+                $tokens->expectKeyword('PARSER');
+                $parser = $tokens->expectIdentifier('parser name');
+            } elseif ($kind !== IndexKind::Fulltext && $kind !== IndexKind::Spatial && $tokens->tryAnyKeyword('USING', 'TYPE') !== null) {
+                $algorithm = $tokens->expectAnyKeyword('BTREE', 'RTREE', 'HASH');
+            } else {
+                break;
+            }
+        }
+
+        return $tokens->locate(
+            new IndexDefinition(
+                $kind,
+                $hasConstraintKeyword,
+                $constraintName,
+                $name,
+                $parts,
+                $algorithm,
+                $keyBlockSize,
+                $comment,
+                $visible,
+                $parser,
+                $engineAttribute,
+                $secondaryEngineAttribute,
+            ),
+            $start,
+        );
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    private function parseCheck(
+        int $start,
+        bool $hasConstraintKeyword,
+        ?string $constraintName,
+        bool $enforcementAllowed,
+    ): CheckDefinition
+    {
+        $tokens = $this->tokens;
+        $tokens->expectKeyword('CHECK');
+        $tokens->expectSymbol('(');
+        $expression = $this->session->expressions->parseExpression();
+        $tokens->expectSymbol(')');
+
+        $enforced = $enforcementAllowed ? $this->tryEnforcement() : null;
+
+        return $tokens->locate(new CheckDefinition($hasConstraintKeyword, $constraintName, $expression, $enforced), $start);
+    }
+
+    /**
+     * `[NOT] ENFORCED`
+     */
+    private function tryEnforcement(): ?bool
+    {
+        if ($this->tokens->tryKeyword('ENFORCED')) {
+            return true;
+        }
+        if ($this->tokens->tryKeywords('NOT', 'ENFORCED')) {
+            return false;
+        }
+
+        return null;
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    private function parseReference(): ReferenceDefinition
+    {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+        $tokens->expectKeyword('REFERENCES');
+        $table = $this->session->queries->parseQualifiedName();
+        $columns = $tokens->isSymbol('(') ? $this->session->queries->parseIdentifierList() : [];
+
+        $match = null;
+        if ($tokens->tryKeyword('MATCH')) {
+            $match = $tokens->expectAnyKeyword('FULL', 'PARTIAL', 'SIMPLE');
+        }
+
+        $onDelete = null;
+        $onUpdate = null;
+        while ($tokens->isKeyword('ON') && ($tokens->isKeyword('DELETE', 1) || $tokens->isKeyword('UPDATE', 1))) {
+            $isDelete = $tokens->isKeyword('DELETE', 1);
+            if (($isDelete && $onDelete !== null) || (!$isDelete && $onUpdate !== null)) {
+                break;
+            }
+            $tokens->skip(2);
+
+            if ($tokens->tryKeyword('SET')) {
+                $action = 'SET ' . $tokens->expectAnyKeyword('NULL', 'DEFAULT');
+            } elseif ($tokens->tryKeyword('NO')) {
+                $tokens->expectKeyword('ACTION');
+                $action = 'NO ACTION';
+            } else {
+                $action = $tokens->expectAnyKeyword('RESTRICT', 'CASCADE');
+            }
+
+            if ($isDelete) {
+                $onDelete = $action;
+            } else {
+                $onUpdate = $action;
+            }
+        }
+
+        return $tokens->locate(new ReferenceDefinition($table, $columns, $match, $onDelete, $onUpdate), $start);
+    }
+
+    /**
+     * column_def: `name type [attributes]`
+     *
+     * @throws SqlSyntaxException
+     */
+    public function parseColumnDefinition(): ColumnDefinition
+    {
+        $tokens = $this->tokens;
+        $expressions = $this->session->expressions;
+        $dataTypes = $this->session->dataTypes;
+        $start = $tokens->getPosition();
+
+        $name = $tokens->expectIdentifier('column name');
+        $type = $dataTypes->parseDataType();
+
+        $nullable = null;
+        $default = null;
+        $onUpdate = null;
+        $autoIncrement = false;
+        $serialDefaultValue = false;
+        $primaryKey = null;
+        $uniqueKey = null;
+        $comment = null;
+        $collation = null;
+        $columnFormat = null;
+        $storage = null;
+        $srid = null;
+        $visible = null;
+        $notSecondary = false;
+        $engineAttribute = null;
+        $secondaryEngineAttribute = null;
+        $generatedAs = null;
+        $generatedAlways = false;
+        $generatedStorage = null;
+        $checks = [];
+
+        // type [COLLATE name] [GENERATED ALWAYS] AS (expression) [VIRTUAL | STORED]
+        $generatedAhead = $tokens->isKeyword('COLLATE') ? 2 : 0;
+        if ($tokens->isKeyword('AS', $generatedAhead) || $tokens->isKeyword('GENERATED', $generatedAhead)) {
+            if ($tokens->tryKeyword('COLLATE')) {
+                $collation = $dataTypes->parseCollationName();
+            }
+            if ($tokens->tryKeyword('GENERATED')) {
+                $tokens->expectKeyword('ALWAYS');
+                $generatedAlways = true;
+            }
+            $tokens->expectKeyword('AS');
+            $tokens->expectSymbol('(');
+            $generatedAs = $expressions->parseExpression();
+            $tokens->expectSymbol(')');
+            $generatedStorage = $tokens->tryAnyKeyword('VIRTUAL', 'STORED');
+        }
+
+        $lastWasCheck = false;
+        while (true) {
+            $token = $tokens->peek();
+            if ($token->type !== TokenType::Word) {
+                break;
+            }
+            $wasCheck = $lastWasCheck;
+            $lastWasCheck = false;
+
+            // The opcache optimizer frees a temporary switch subject twice when the last case leaves the loop.
+            $keyword = $token->upper;
+
+            switch ($keyword) {
+                case 'NULL':
+                    $tokens->next();
+                    $nullable = true;
+                    continue 2;
+
+                case 'NOT':
+                    if ($tokens->isKeyword('NULL', 1)) {
+                        $tokens->skip(2);
+                        $nullable = false;
+                        continue 2;
+                    }
+                    if ($tokens->isKeyword('SECONDARY', 1)) {
+                        $tokens->skip(2);
+                        $notSecondary = true;
+                        continue 2;
+                    }
+                    if ($wasCheck && $tokens->isKeyword('ENFORCED', 1)) {
+                        $tokens->skip(2);
+                        $checks[] = $this->withEnforcement(array_pop($checks), enforced: false);
+                        continue 2;
+                    }
+                    break 2;
+
+                case 'ENFORCED':
+                    if (!$wasCheck) {
+                        break 2;
+                    }
+                    $tokens->next();
+                    $checks[] = $this->withEnforcement(array_pop($checks), enforced: true);
+                    continue 2;
+
+                case 'DEFAULT':
+                    $tokens->next();
+                    $default = $this->parseDefaultValue();
+                    continue 2;
+
+                case 'ON':
+                    if (!$tokens->isKeyword('UPDATE', 1)) {
+                        break 2;
+                    }
+                    $tokens->skip(2);
+                    $onUpdate = $expressions->parseNow();
+                    continue 2;
+
+                case 'AUTO_INCREMENT':
+                    $tokens->next();
+                    $autoIncrement = true;
+                    continue 2;
+
+                case 'SERIAL':
+                    $tokens->next();
+                    $tokens->expectKeywords('DEFAULT', 'VALUE');
+                    $serialDefaultValue = true;
+                    continue 2;
+
+                case 'PRIMARY':
+                    $tokens->next();
+                    $tokens->expectKeyword('KEY');
+                    $primaryKey = 'PRIMARY KEY';
+                    continue 2;
+
+                case 'KEY':
+                    $tokens->next();
+                    $primaryKey = 'KEY';
+                    continue 2;
+
+                case 'UNIQUE':
+                    $tokens->next();
+                    $uniqueKey = $tokens->tryKeyword('KEY') ? 'UNIQUE KEY' : 'UNIQUE';
+                    continue 2;
+
+                case 'COMMENT':
+                    $tokens->next();
+                    $comment = $tokens->expectString('comment');
+                    continue 2;
+
+                case 'COLLATE':
+                    $tokens->next();
+                    $collation = $dataTypes->parseCollationName();
+                    continue 2;
+
+                case 'COLUMN_FORMAT':
+                    $tokens->next();
+                    $columnFormat = $tokens->expectAnyKeyword('DEFAULT', 'FIXED', 'DYNAMIC');
+                    continue 2;
+
+                case 'STORAGE':
+                    $tokens->next();
+                    $storage = $tokens->expectAnyKeyword('DEFAULT', 'DISK', 'MEMORY');
+                    continue 2;
+
+                case 'SRID':
+                    $tokens->next();
+                    $srid = $this->parseNumber();
+                    continue 2;
+
+                case 'CONSTRAINT':
+                case 'CHECK':
+                    $checkStart = $tokens->getPosition();
+                    $hasConstraintKeyword = $tokens->tryKeyword('CONSTRAINT');
+                    $constraintName = $hasConstraintKeyword ? $tokens->tryIdentifier() : null;
+                    $checks[] = $this->parseCheck($checkStart, $hasConstraintKeyword, $constraintName, enforcementAllowed: false);
+                    $lastWasCheck = true;
+                    continue 2;
+
+                case 'ENGINE_ATTRIBUTE':
+                    $tokens->next();
+                    $tokens->trySymbol('=');
+                    $engineAttribute = $tokens->expectString();
+                    continue 2;
+
+                case 'SECONDARY_ENGINE_ATTRIBUTE':
+                    $tokens->next();
+                    $tokens->trySymbol('=');
+                    $secondaryEngineAttribute = $tokens->expectString();
+                    continue 2;
+
+                case 'VISIBLE':
+                    $tokens->next();
+                    $visible = true;
+                    continue 2;
+
+                case 'INVISIBLE':
+                    $tokens->next();
+                    $visible = false;
+                    continue 2;
+
+                default:
+                    break 2;
+            }
+        }
+
+        $reference = $tokens->isKeyword('REFERENCES') ? $this->parseReference() : null;
+
+        return $tokens->locate(
+            new ColumnDefinition(
+                $name,
+                $type,
+                $nullable,
+                $default,
+                $onUpdate,
+                $autoIncrement,
+                $serialDefaultValue,
+                $primaryKey,
+                $uniqueKey,
+                $comment,
+                $collation,
+                $columnFormat,
+                $storage,
+                $srid,
+                $visible,
+                $notSecondary,
+                $engineAttribute,
+                $secondaryEngineAttribute,
+                $generatedAs,
+                $generatedAlways,
+                $generatedStorage,
+                $checks,
+                $reference,
+            ),
+            $start,
+        );
+    }
+
+    private function withEnforcement(
+        ?CheckDefinition $check,
+        bool $enforced,
+    ): CheckDefinition
+    {
+        assert($check !== null);
+        $result = new CheckDefinition($check->hasConstraintKeyword, $check->constraintName, $check->expression, $enforced);
+        $this->tokens->locateFromOffset($result, $check->getStartOffset());
+
+        return $result;
+    }
+
+    /**
+     * Value after DEFAULT in a column definition: literal, NULL, NOW() form or `(expression)`
+     *
+     * @throws SqlSyntaxException
+     */
+    private function parseDefaultValue(): Expression
+    {
+        $tokens = $this->tokens;
+        $expressions = $this->session->expressions;
+        $start = $tokens->getPosition();
+
+        if ($tokens->trySymbol('(')) {
+            $expression = $expressions->parseExpression();
+            $tokens->expectSymbol(')');
+
+            return $tokens->locate(new Parenthesized($expression), $start);
+        }
+
+        if ($expressions->isNow()) {
+            return $expressions->parseNow();
+        }
+
+        return $expressions->parseSignedLiteralOrNull();
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    private function parseNumber(): string
+    {
+        $token = $this->tokens->peek();
+        if (
+            $token->type !== TokenType::Integer
+            && $token->type !== TokenType::Decimal
+            && $token->type !== TokenType::Float
+            && !($token->type === TokenType::HexLiteral && $token->text[1] !== "'")
+        ) {
+            throw $this->tokens->error('expected number');
+        }
+        $this->tokens->next();
+
+        return $token->text;
+    }
+
+    private function isTableOptionStart(): bool
+    {
+        $token = $this->tokens->peek();
+        if ($token->type !== TokenType::Word) {
+            return false;
+        }
+        $upper = $token->upper;
+
+        if (isset(self::NUMERIC_TABLE_OPTIONS[$upper]) || isset(self::STRING_TABLE_OPTIONS[$upper]) || isset(self::TERNARY_TABLE_OPTIONS[$upper])) {
+            return true;
+        }
+        if (!isset(self::TABLE_OPTION_START_KEYWORDS[$upper])) {
+            return false;
+        }
+
+        return match ($upper) {
+            'DEFAULT' => $this->tokens->isKeyword('CHARSET', 1)
+                || $this->tokens->isKeyword('COLLATE', 1)
+                || ($this->tokens->isKeyword('CHAR', 1) && $this->tokens->isKeyword('SET', 2)),
+            'CHAR' => $this->tokens->isKeyword('SET', 1),
+            'DATA', 'INDEX' => $this->tokens->isKeyword('DIRECTORY', 1),
+            'STORAGE' => $this->tokens->isKeyword('DISK', 1) || $this->tokens->isKeyword('MEMORY', 1),
+            'START' => $this->tokens->isKeyword('TRANSACTION', 1),
+            default => true,
+        };
+    }
+
+    /**
+     * @param bool $commaSeparated CREATE TABLE accepts a comma between options, ALTER TABLE uses the comma to separate actions
+     * @return non-empty-list<TableOption>
+     *
+     * @throws SqlSyntaxException
+     */
+    private function parseTableOptions(bool $commaSeparated): array
+    {
+        $tokens = $this->tokens;
+        $options = [$this->parseTableOption()];
+
+        while (true) {
+            if ($commaSeparated && $tokens->isSymbol(',')) {
+                $tokens->next();
+                $options[] = $this->parseTableOption();
+                continue;
+            }
+            if (!$this->isTableOptionStart()) {
+                return $options;
+            }
+            $options[] = $this->parseTableOption();
+        }
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    private function parseTableOption(): TableOption
+    {
+        $tokens = $this->tokens;
+        $dataTypes = $this->session->dataTypes;
+        $start = $tokens->getPosition();
+
+        if (!$this->isTableOptionStart()) {
+            throw $tokens->error('expected table option');
+        }
+
+        $name = $tokens->next()->upper;
+
+        if (isset(self::NUMERIC_TABLE_OPTIONS[$name])) {
+            $tokens->trySymbol('=');
+
+            return $tokens->locate(new TableOption($name, $this->parseNumber(), TableOptionValueKind::Number), $start);
+        }
+
+        if (isset(self::STRING_TABLE_OPTIONS[$name])) {
+            $tokens->trySymbol('=');
+
+            return $tokens->locate(new TableOption($name, $tokens->expectString(), TableOptionValueKind::String), $start);
+        }
+
+        if (isset(self::TERNARY_TABLE_OPTIONS[$name])) {
+            $tokens->trySymbol('=');
+            if ($tokens->tryKeyword('DEFAULT')) {
+                return $tokens->locate(new TableOption($name, 'DEFAULT', TableOptionValueKind::Keyword), $start);
+            }
+
+            return $tokens->locate(new TableOption($name, $this->parseNumber(), TableOptionValueKind::Number), $start);
+        }
+
+        switch ($name) {
+            case 'ENGINE':
+                $tokens->trySymbol('=');
+                $value = $this->parseNameOrString('engine name');
+
+                return $tokens->locate(new TableOption($name, $value[0], $value[1]), $start);
+
+            case 'SECONDARY_ENGINE':
+                $tokens->trySymbol('=');
+                if ($tokens->tryKeyword('NULL')) {
+                    return $tokens->locate(new TableOption($name, 'NULL', TableOptionValueKind::Keyword), $start);
+                }
+                $value = $this->parseNameOrString('engine name');
+
+                return $tokens->locate(new TableOption($name, $value[0], $value[1]), $start);
+
+            case 'ROW_FORMAT':
+                $tokens->trySymbol('=');
+                $format = $tokens->expectAnyKeyword('DEFAULT', 'FIXED', 'DYNAMIC', 'COMPRESSED', 'REDUNDANT', 'COMPACT');
+
+                return $tokens->locate(new TableOption($name, $format, TableOptionValueKind::Keyword), $start);
+
+            case 'INSERT_METHOD':
+                $tokens->trySymbol('=');
+                $method = $tokens->expectAnyKeyword('NO', 'FIRST', 'LAST');
+
+                return $tokens->locate(new TableOption($name, $method, TableOptionValueKind::Keyword), $start);
+
+            case 'UNION':
+                $tokens->trySymbol('=');
+                $tokens->expectSymbol('(');
+                $tables = [];
+                if (!$tokens->isSymbol(')')) {
+                    do {
+                        $tables[] = $this->session->queries->parseQualifiedName();
+                    } while ($tokens->trySymbol(','));
+                }
+                $tokens->expectSymbol(')');
+                $tableNames = array_map(static fn (QualifiedName $table): string => $table->getFullName(), $tables);
+
+                return $tokens->locate(new TableOption($name, implode(', ', $tableNames), TableOptionValueKind::TableList, $tables), $start);
+
+            case 'DEFAULT':
+            case 'CHARSET':
+            case 'CHAR':
+            case 'COLLATE':
+                $tokens->rewind($start);
+                $tokens->tryKeyword('DEFAULT');
+                if ($tokens->tryKeyword('COLLATE')) {
+                    $tokens->trySymbol('=');
+
+                    return $tokens->locate(new TableOption(TableOption::COLLATE, $dataTypes->parseCollationName(), TableOptionValueKind::Name), $start);
+                }
+                if (!$dataTypes->tryCharacterSetKeyword()) {
+                    throw $tokens->error('expected CHARACTER SET or COLLATE');
+                }
+                $tokens->trySymbol('=');
+
+                return $tokens->locate(new TableOption(TableOption::CHARACTER_SET, $dataTypes->parseCharsetName(), TableOptionValueKind::Name), $start);
+
+            case 'DATA':
+            case 'INDEX':
+                $tokens->expectKeyword('DIRECTORY');
+                $tokens->trySymbol('=');
+
+                return $tokens->locate(new TableOption("{$name} DIRECTORY", $tokens->expectString(), TableOptionValueKind::String), $start);
+
+            case 'TABLESPACE':
+                $tokens->trySymbol('=');
+
+                return $tokens->locate(new TableOption($name, $tokens->expectIdentifier('tablespace name'), TableOptionValueKind::Name), $start);
+
+            case 'STORAGE':
+                $media = $tokens->expectAnyKeyword('DISK', 'MEMORY');
+
+                return $tokens->locate(new TableOption($name, $media, TableOptionValueKind::Keyword), $start);
+
+            case 'START':
+                $tokens->expectKeyword('TRANSACTION');
+
+                return $tokens->locate(new TableOption('START TRANSACTION', '', TableOptionValueKind::None), $start);
+
+            case 'AUTOEXTEND_SIZE':
+                $tokens->trySymbol('=');
+                $size = $tokens->peek();
+                if ($size->type === TokenType::Word && !$tokens->isIdentifier()) {
+                    throw $tokens->error('expected size');
+                }
+                if ($size->type === TokenType::Word) {
+                    $tokens->next();
+
+                    return $tokens->locate(new TableOption($name, $size->text, TableOptionValueKind::Number), $start);
+                }
+
+                return $tokens->locate(new TableOption($name, $this->parseNumber(), TableOptionValueKind::Number), $start);
+
+            default:
+                throw $tokens->error('expected table option');
+        }
+    }
+
+    /**
+     * ident_or_text
+     *
+     * @return array{string, TableOptionValueKind}
+     *
+     * @throws SqlSyntaxException
+     */
+    private function parseNameOrString(string $what): array
+    {
+        $token = $this->tokens->peek();
+        if ($token->type === TokenType::String) {
+            $this->tokens->next();
+
+            return [TokenStream::stringValue($token), TableOptionValueKind::String];
+        }
+
+        return [$this->tokens->expectIdentifier($what), TableOptionValueKind::Name];
+    }
+
+    /**
+     * partition_clause: `PARTITION BY ... [PARTITIONS n] [SUBPARTITION BY ...] [(partition definitions)]`
+     *
+     * @throws SqlSyntaxException
+     */
+    private function parsePartitioning(): PartitioningClause
+    {
+        $tokens = $this->tokens;
+        $expressions = $this->session->expressions;
+        $start = $tokens->getPosition();
+        $tokens->expectKeywords('PARTITION', 'BY');
+
+        $linear = $tokens->tryKeyword('LINEAR');
+        if ($tokens->tryKeyword('KEY')) {
+            if ($tokens->tryKeyword('ALGORITHM')) {
+                $tokens->expectSymbol('=');
+                $this->parseNumber();
+            }
+            $tokens->expectSymbol('(');
+            if (!$tokens->isSymbol(')')) {
+                $this->parseNameList();
+            }
+            $tokens->expectSymbol(')');
+        } elseif ($tokens->tryKeyword('HASH')) {
+            $tokens->expectSymbol('(');
+            $expressions->parseBitExpression();
+            $tokens->expectSymbol(')');
+        } elseif (!$linear && $tokens->tryAnyKeyword('RANGE', 'LIST') !== null) {
+            if ($tokens->tryKeyword('COLUMNS')) {
+                $tokens->expectSymbol('(');
+                $this->parseNameList();
+                $tokens->expectSymbol(')');
+            } else {
+                $tokens->expectSymbol('(');
+                $expressions->parseBitExpression();
+                $tokens->expectSymbol(')');
+            }
+        } else {
+            throw $tokens->error('expected partitioning type');
+        }
+
+        if ($tokens->tryKeyword('PARTITIONS')) {
+            $this->parseNumber();
+        }
+
+        if ($tokens->tryKeyword('SUBPARTITION')) {
+            $tokens->expectKeyword('BY');
+            $tokens->tryKeyword('LINEAR');
+            if ($tokens->tryKeyword('HASH')) {
+                $tokens->expectSymbol('(');
+                $expressions->parseBitExpression();
+                $tokens->expectSymbol(')');
+            } else {
+                $tokens->expectKeyword('KEY');
+                if ($tokens->tryKeyword('ALGORITHM')) {
+                    $tokens->expectSymbol('=');
+                    $this->parseNumber();
+                }
+                $tokens->expectSymbol('(');
+                $this->parseNameList();
+                $tokens->expectSymbol(')');
+            }
+            if ($tokens->tryKeyword('SUBPARTITIONS')) {
+                $this->parseNumber();
+            }
+        }
+
+        if ($tokens->isSymbol('(')) {
+            $this->parsePartitionDefinitions();
+        }
+
+        return $tokens->locate(new PartitioningClause(), $start);
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    private function parseNameList(): void
+    {
+        do {
+            $this->tokens->expectIdentifier();
+        } while ($this->tokens->trySymbol(','));
+    }
+
+    /**
+     * `(PARTITION name [VALUES ...] [options] [(subpartitions)], ...)`
+     *
+     * @throws SqlSyntaxException
+     */
+    private function parsePartitionDefinitions(): void
+    {
+        $tokens = $this->tokens;
+        $tokens->expectSymbol('(');
+
+        do {
+            $tokens->expectKeyword('PARTITION');
+            $tokens->expectIdentifier('partition name');
+
+            if ($tokens->tryKeyword('VALUES')) {
+                if ($tokens->tryKeyword('LESS')) {
+                    $tokens->expectKeyword('THAN');
+                    if (!$tokens->tryKeyword('MAXVALUE')) {
+                        $this->parsePartitionValueList();
+                    }
+                } else {
+                    $tokens->expectKeyword('IN');
+                    if ($tokens->isSymbol('(') && $tokens->isSymbol('(', 1)) {
+                        // ((a, b), (c, d)) for LIST COLUMNS with several columns, or ((a + b), c) with an expression in parentheses
+                        $position = $tokens->getPosition();
+                        try {
+                            $tokens->next();
+                            do {
+                                $this->parsePartitionValueList();
+                            } while ($tokens->trySymbol(','));
+                            $tokens->expectSymbol(')');
+                        } catch (SqlSyntaxException $e) {
+                            $tokens->rewind($position);
+                            $this->parsePartitionValueList();
+                        }
+                    } else {
+                        $this->parsePartitionValueList();
+                    }
+                }
+            }
+
+            $this->parsePartitionOptions();
+
+            if ($tokens->trySymbol('(')) {
+                do {
+                    $tokens->expectKeyword('SUBPARTITION');
+                    $tokens->expectIdentifierOrString('subpartition name');
+                    $this->parsePartitionOptions();
+                } while ($tokens->trySymbol(','));
+                $tokens->expectSymbol(')');
+            }
+        } while ($tokens->trySymbol(','));
+
+        $tokens->expectSymbol(')');
+    }
+
+    /**
+     * `(value, value, ...)` where a value is MAXVALUE or an expression
+     *
+     * @throws SqlSyntaxException
+     */
+    private function parsePartitionValueList(): void
+    {
+        $tokens = $this->tokens;
+        $tokens->expectSymbol('(');
+        do {
+            if (!$tokens->tryKeyword('MAXVALUE')) {
+                $this->session->expressions->parseBitExpression();
+            }
+        } while ($tokens->trySymbol(','));
+        $tokens->expectSymbol(')');
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    private function parsePartitionOptions(): void
+    {
+        $tokens = $this->tokens;
+
+        while (true) {
+            if ($tokens->tryKeyword('TABLESPACE')) {
+                $tokens->trySymbol('=');
+                $tokens->expectIdentifier('tablespace name');
+            } elseif ($tokens->isKeyword('ENGINE') || $tokens->isKeywords('STORAGE', 'ENGINE')) {
+                $tokens->tryKeyword('STORAGE');
+                $tokens->next();
+                $tokens->trySymbol('=');
+                $tokens->expectIdentifierOrString('engine name');
+            } elseif ($tokens->tryAnyKeyword('NODEGROUP', 'MAX_ROWS', 'MIN_ROWS') !== null) {
+                $tokens->trySymbol('=');
+                $this->parseNumber();
+            } elseif ($tokens->isAnyKeyword('DATA', 'INDEX') && $tokens->isKeyword('DIRECTORY', 1)) {
+                $tokens->skip(2);
+                $tokens->trySymbol('=');
+                $tokens->expectString('directory');
+            } elseif ($tokens->tryKeyword('COMMENT')) {
+                $tokens->trySymbol('=');
+                $tokens->expectString('comment');
+            } else {
+                return;
+            }
+        }
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    public function parseAlterTable(): AlterTableStatement
+    {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+        $tokens->expectKeywords('ALTER', 'TABLE');
+        $table = $this->session->queries->parseQualifiedName();
+
+        $actions = [];
+        $options = [];
+        $algorithm = null;
+        $lock = null;
+        $validation = null;
+        $partitioning = null;
+        $removePartitioning = false;
+        $hasStandaloneAction = false;
+        $hasListItem = false;
+
+        $isListEnd = static fn (): bool => $tokens->isEnd() || $tokens->isSymbol(';') || $tokens->isKeywords('PARTITION', 'BY') || $tokens->isKeywords('REMOVE', 'PARTITIONING');
+
+        if (!$isListEnd()) {
+            do {
+                if ($hasStandaloneAction) {
+                    throw $tokens->error('unexpected action after a standalone action');
+                }
+
+                if ($tokens->isKeyword('ALGORITHM')) {
+                    $tokens->next();
+                    $tokens->trySymbol('=');
+                    $algorithm = $tokens->tryKeyword('DEFAULT') ? 'DEFAULT' : strtoupper($tokens->expectIdentifier('algorithm'));
+                    continue;
+                }
+
+                if ($tokens->isKeyword('LOCK')) {
+                    $tokens->next();
+                    $tokens->trySymbol('=');
+                    $lock = $tokens->tryKeyword('DEFAULT') ? 'DEFAULT' : strtoupper($tokens->expectIdentifier('lock type'));
+                    continue;
+                }
+
+                if ($tokens->isAnyKeyword('WITH', 'WITHOUT') && $tokens->isKeyword('VALIDATION', 1)) {
+                    $validation = $tokens->next()->upper === 'WITH';
+                    $tokens->next();
+                    continue;
+                }
+
+                if ($this->isTableOptionStart()) {
+                    foreach ($this->parseTableOptions(commaSeparated: false) as $option) {
+                        $options[] = $option;
+                    }
+                    $hasListItem = true;
+                    continue;
+                }
+
+                $action = $this->parseAlterAction($isStandalone);
+                if ($isStandalone) {
+                    if ($hasListItem) {
+                        throw $tokens->error('this action cannot be combined with other actions');
+                    }
+                    $hasStandaloneAction = true;
+                } else {
+                    $hasListItem = true;
+                }
+                $actions[] = $action;
+            } while ($tokens->trySymbol(','));
+        }
+
+        if (!$hasStandaloneAction) {
+            if ($tokens->isKeywords('PARTITION', 'BY')) {
+                $partitioning = $this->parsePartitioning();
+            } elseif ($tokens->tryKeywords('REMOVE', 'PARTITIONING')) {
+                $removePartitioning = true;
+            }
+        }
+
+        return $tokens->locate(
+            new AlterTableStatement($table, $actions, $options, $algorithm, $lock, $validation, $partitioning, $removePartitioning),
+            $start,
+        );
+    }
+
+    /**
+     * @param-out bool $isStandalone true for an action that the grammar accepts only alone (partition management, tablespace)
+     * @throws SqlSyntaxException
+     */
+    private function parseAlterAction(?bool &$isStandalone): AlterAction
+    {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+        $isStandalone = false;
+        $token = $tokens->peek();
+        $keyword = $token->type === TokenType::Word ? $token->upper : '';
+
+        switch ($keyword) {
+            case 'ADD':
+                $tokens->next();
+                if ($tokens->isKeyword('PARTITION')) {
+                    $tokens->next();
+                    $isStandalone = true;
+                    $tokens->tryAnyKeyword('NO_WRITE_TO_BINLOG', 'LOCAL');
+                    if ($tokens->tryKeyword('PARTITIONS')) {
+                        $this->parseNumber();
+                    } elseif ($tokens->isSymbol('(')) {
+                        $this->parsePartitionDefinitions();
+                    }
+
+                    return $tokens->locate(new OtherAction('ADD PARTITION', isStandalone: true), $start);
+                }
+
+                $next = $tokens->peek();
+                if ($next->type === TokenType::Word && isset(self::CONSTRAINT_START_KEYWORDS[$next->upper])) {
+                    $constraint = $this->parseTableConstraint();
+
+                    return $tokens->locate(match (true) {
+                        $constraint instanceof IndexDefinition => new AddIndex($constraint),
+                        $constraint instanceof ForeignKeyDefinition => new AddForeignKey($constraint),
+                        default => new AddCheck($constraint),
+                    }, $start);
+                }
+
+                $tokens->tryKeyword('COLUMN');
+                if ($tokens->trySymbol('(')) {
+                    $elements = $this->parseTableElementList();
+                    $tokens->expectSymbol(')');
+
+                    return $tokens->locate(new AddColumns($elements), $start);
+                }
+
+                $column = $this->parseColumnDefinition();
+
+                return $tokens->locate(new AddColumn($column, $this->tryColumnPosition()), $start);
+
+            case 'CHANGE':
+                $tokens->next();
+                $tokens->tryKeyword('COLUMN');
+                $oldName = $tokens->expectIdentifier('column name');
+                $column = $this->parseColumnDefinition();
+
+                return $tokens->locate(new ChangeColumn($oldName, $column, $this->tryColumnPosition()), $start);
+
+            case 'MODIFY':
+                $tokens->next();
+                $tokens->tryKeyword('COLUMN');
+                $column = $this->parseColumnDefinition();
+
+                return $tokens->locate(new ModifyColumn($column, $this->tryColumnPosition()), $start);
+
+            case 'DROP':
+                $tokens->next();
+                if ($tokens->tryKeyword('FOREIGN')) {
+                    $tokens->expectKeyword('KEY');
+
+                    return $tokens->locate(new DropForeignKey($tokens->expectIdentifier('foreign key name')), $start);
+                }
+                if ($tokens->tryKeyword('PRIMARY')) {
+                    $tokens->expectKeyword('KEY');
+
+                    return $tokens->locate(new DropPrimaryKey(), $start);
+                }
+                if ($tokens->tryAnyKeyword('KEY', 'INDEX') !== null) {
+                    return $tokens->locate(new DropIndex($tokens->expectIdentifier('index name')), $start);
+                }
+                if ($tokens->tryKeyword('CHECK')) {
+                    return $tokens->locate(new DropCheck($tokens->expectIdentifier('constraint name')), $start);
+                }
+                if ($tokens->tryKeyword('CONSTRAINT')) {
+                    return $tokens->locate(new DropConstraint($tokens->expectIdentifier('constraint name')), $start);
+                }
+                if ($tokens->tryKeyword('PARTITION')) {
+                    $isStandalone = true;
+                    $this->parseNameList();
+
+                    return $tokens->locate(new OtherAction('DROP PARTITION', isStandalone: true), $start);
+                }
+                $tokens->tryKeyword('COLUMN');
+                $name = $tokens->expectIdentifier('column name');
+                $tokens->tryAnyKeyword('RESTRICT', 'CASCADE');
+
+                return $tokens->locate(new DropColumn($name), $start);
+
+            case 'DISABLE':
+            case 'ENABLE':
+                $tokens->next();
+                $tokens->expectKeyword('KEYS');
+
+                return $tokens->locate(new OtherAction("{$keyword} KEYS"), $start);
+
+            case 'ALTER':
+                $tokens->next();
+                if ($tokens->tryKeyword('INDEX')) {
+                    $name = $tokens->expectIdentifier('index name');
+                    $visible = $tokens->expectAnyKeyword('VISIBLE', 'INVISIBLE') === 'VISIBLE';
+
+                    return $tokens->locate(new AlterIndex($name, $visible), $start);
+                }
+                if ($tokens->isAnyKeyword('CHECK', 'CONSTRAINT')) {
+                    $isCheckKeyword = $tokens->next()->upper === 'CHECK';
+                    $name = $tokens->expectIdentifier('constraint name');
+                    $enforced = $this->tryEnforcement();
+                    if ($enforced === null) {
+                        throw $tokens->error('expected ENFORCED or NOT ENFORCED');
+                    }
+
+                    return $tokens->locate(new AlterConstraint($name, $enforced, $isCheckKeyword), $start);
+                }
+                $tokens->tryKeyword('COLUMN');
+                $name = $tokens->expectIdentifier('column name');
+                if ($tokens->tryKeyword('DROP')) {
+                    $tokens->expectKeyword('DEFAULT');
+
+                    return $tokens->locate(new AlterColumn($name, setDefault: null, dropDefault: true, visible: null), $start);
+                }
+                $tokens->expectKeyword('SET');
+                if ($tokens->tryKeyword('VISIBLE')) {
+                    return $tokens->locate(new AlterColumn($name, setDefault: null, dropDefault: false, visible: true), $start);
+                }
+                if ($tokens->tryKeyword('INVISIBLE')) {
+                    return $tokens->locate(new AlterColumn($name, setDefault: null, dropDefault: false, visible: false), $start);
+                }
+                $tokens->expectKeyword('DEFAULT');
+                $defaultStart = $tokens->getPosition();
+                if ($tokens->trySymbol('(')) {
+                    $expression = $this->session->expressions->parseExpression();
+                    $tokens->expectSymbol(')');
+                    $default = $tokens->locate(new Parenthesized($expression), $defaultStart);
+                } else {
+                    $default = $this->session->expressions->parseSignedLiteralOrNull();
+                }
+
+                return $tokens->locate(new AlterColumn($name, $default, dropDefault: false, visible: null), $start);
+
+            case 'RENAME':
+                $tokens->next();
+                if ($tokens->tryKeyword('COLUMN')) {
+                    $oldName = $tokens->expectIdentifier('column name');
+                    $tokens->expectKeyword('TO');
+
+                    return $tokens->locate(new RenameColumn($oldName, $tokens->expectIdentifier('column name')), $start);
+                }
+                if ($tokens->tryAnyKeyword('KEY', 'INDEX') !== null) {
+                    $oldName = $tokens->expectIdentifier('index name');
+                    $tokens->expectKeyword('TO');
+
+                    return $tokens->locate(new RenameIndex($oldName, $tokens->expectIdentifier('index name')), $start);
+                }
+                if ($tokens->tryAnyKeyword('TO', 'AS') === null) {
+                    $tokens->trySymbol('=');
+                }
+
+                return $tokens->locate(new RenameTable($this->session->queries->parseQualifiedName()), $start);
+
+            case 'CONVERT':
+                $tokens->next();
+                $tokens->expectKeyword('TO');
+                if (!$this->session->dataTypes->tryCharacterSetKeyword()) {
+                    throw $tokens->error('expected CHARACTER SET');
+                }
+                $charset = $tokens->tryKeyword('DEFAULT') ? null : $this->session->dataTypes->parseCharsetName();
+                $collation = $tokens->tryKeyword('COLLATE') ? $this->session->dataTypes->parseCollationName() : null;
+
+                return $tokens->locate(new ConvertToCharset($charset, $collation), $start);
+
+            case 'FORCE':
+                $tokens->next();
+
+                return $tokens->locate(new OtherAction('FORCE'), $start);
+
+            case 'ORDER':
+                $tokens->next();
+                $tokens->expectKeyword('BY');
+                do {
+                    $this->session->expressions->parseIdentifier(allowJsonOperator: false);
+                    $tokens->tryAnyKeyword('ASC', 'DESC');
+                } while ($tokens->trySymbol(','));
+
+                return $tokens->locate(new OtherAction('ORDER BY'), $start);
+
+            case 'DISCARD':
+            case 'IMPORT':
+                $tokens->next();
+                $isStandalone = true;
+                if ($tokens->tryKeyword('PARTITION')) {
+                    $this->parsePartitionNamesOrAll();
+                    $tokens->expectKeyword('TABLESPACE');
+
+                    return $tokens->locate(new OtherAction("{$keyword} PARTITION TABLESPACE", isStandalone: true), $start);
+                }
+                $tokens->expectKeyword('TABLESPACE');
+
+                return $tokens->locate(new OtherAction("{$keyword} TABLESPACE", isStandalone: true), $start);
+
+            case 'SECONDARY_LOAD':
+            case 'SECONDARY_UNLOAD':
+                $tokens->next();
+                $isStandalone = true;
+
+                return $tokens->locate(new OtherAction($keyword, isStandalone: true), $start);
+
+            default:
+                if (isset(self::PARTITION_ACTION_KEYWORDS[$keyword]) && $tokens->isKeyword('PARTITION', 1)) {
+                    $isStandalone = true;
+
+                    return $this->parsePartitionAction($keyword);
+                }
+
+                throw $tokens->error('expected ALTER TABLE action');
+        }
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    private function parsePartitionAction(string $keyword): OtherAction
+    {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+        $tokens->skip(2);
+
+        switch ($keyword) {
+            case 'REBUILD':
+            case 'OPTIMIZE':
+            case 'ANALYZE':
+                $tokens->tryAnyKeyword('NO_WRITE_TO_BINLOG', 'LOCAL');
+                $this->parsePartitionNamesOrAll();
+                break;
+
+            case 'CHECK':
+                $this->parsePartitionNamesOrAll();
+                while (true) {
+                    if ($tokens->tryKeyword('FOR')) {
+                        $tokens->expectKeyword('UPGRADE');
+                    } elseif ($tokens->tryAnyKeyword('QUICK', 'FAST', 'MEDIUM', 'EXTENDED', 'CHANGED') === null) {
+                        break;
+                    }
+                }
+                break;
+
+            case 'REPAIR':
+                $tokens->tryAnyKeyword('NO_WRITE_TO_BINLOG', 'LOCAL');
+                $this->parsePartitionNamesOrAll();
+                do {
+                    $repairOption = $tokens->tryAnyKeyword('QUICK', 'EXTENDED', 'USE_FRM');
+                } while ($repairOption !== null);
+                break;
+
+            case 'COALESCE':
+                $tokens->tryAnyKeyword('NO_WRITE_TO_BINLOG', 'LOCAL');
+                $this->parseNumber();
+                break;
+
+            case 'TRUNCATE':
+                $this->parsePartitionNamesOrAll();
+                break;
+
+            case 'REORGANIZE':
+                $tokens->tryAnyKeyword('NO_WRITE_TO_BINLOG', 'LOCAL');
+                if ($tokens->isIdentifier()) {
+                    $this->parseNameList();
+                    $tokens->expectKeyword('INTO');
+                    $this->parsePartitionDefinitions();
+                }
+                break;
+
+            default:
+                // EXCHANGE
+                $tokens->expectIdentifier('partition name');
+                $tokens->expectKeywords('WITH', 'TABLE');
+                $this->session->queries->parseQualifiedName();
+                if ($tokens->tryAnyKeyword('WITH', 'WITHOUT') !== null) {
+                    $tokens->expectKeyword('VALIDATION');
+                }
+                break;
+        }
+
+        return $tokens->locate(new OtherAction("{$keyword} PARTITION", isStandalone: true), $start);
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    private function parsePartitionNamesOrAll(): void
+    {
+        if (!$this->tokens->tryKeyword('ALL')) {
+            $this->parseNameList();
+        }
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    private function tryColumnPosition(): ?ColumnPosition
+    {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+
+        if ($tokens->tryKeyword('FIRST')) {
+            return $tokens->locate(new ColumnPosition(after: null), $start);
+        }
+        if ($tokens->tryKeyword('AFTER')) {
+            return $tokens->locate(new ColumnPosition($tokens->expectIdentifier('column name')), $start);
+        }
+
+        return null;
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    public function parseCreateIndex(): CreateIndexStatement
+    {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+        $tokens->expectKeyword('CREATE');
+
+        $kind = match ($tokens->tryAnyKeyword('UNIQUE', 'FULLTEXT', 'SPATIAL')) {
+            'UNIQUE' => IndexKind::Unique,
+            'FULLTEXT' => IndexKind::Fulltext,
+            'SPATIAL' => IndexKind::Spatial,
+            default => IndexKind::Index,
+        };
+        $tokens->expectKeyword('INDEX');
+        $indexStart = $tokens->getPosition();
+        $name = $tokens->expectIdentifier('index name');
+
+        $algorithm = null;
+        if ($kind !== IndexKind::Fulltext && $kind !== IndexKind::Spatial && $tokens->tryAnyKeyword('USING', 'TYPE') !== null) {
+            $algorithm = $tokens->expectAnyKeyword('BTREE', 'RTREE', 'HASH');
+        }
+
+        $tokens->expectKeyword('ON');
+        $table = $this->session->queries->parseQualifiedName();
+        $tokens->expectSymbol('(');
+        $parts = $this->parseIndexParts();
+        $tokens->expectSymbol(')');
+
+        $index = $this->parseIndexOptions($indexStart, $kind, hasConstraintKeyword: false, constraintName: null, name: $name, parts: $parts, algorithm: $algorithm);
+        [$alterAlgorithm, $lock] = $this->parseIndexLockAndAlgorithm();
+
+        return $tokens->locate(new CreateIndexStatement($index, $table, $alterAlgorithm, $lock), $start);
+    }
+
+    /**
+     * opt_index_lock_and_algorithm: ALGORITHM and LOCK in any order, each at most once
+     *
+     * @return array{string|null, string|null} algorithm and lock
+     *
+     * @throws SqlSyntaxException
+     */
+    private function parseIndexLockAndAlgorithm(): array
+    {
+        $tokens = $this->tokens;
+        $algorithm = null;
+        $lock = null;
+
+        while (true) {
+            if ($algorithm === null && $tokens->tryKeyword('ALGORITHM')) {
+                $tokens->trySymbol('=');
+                $algorithm = $tokens->tryKeyword('DEFAULT') ? 'DEFAULT' : strtoupper($tokens->expectIdentifier('algorithm'));
+            } elseif ($lock === null && $tokens->tryKeyword('LOCK')) {
+                $tokens->trySymbol('=');
+                $lock = $tokens->tryKeyword('DEFAULT') ? 'DEFAULT' : strtoupper($tokens->expectIdentifier('lock type'));
+            } else {
+                return [$algorithm, $lock];
+            }
+        }
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    public function parseDropIndex(): DropIndexStatement
+    {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+        $tokens->expectKeywords('DROP', 'INDEX');
+        $index = $tokens->expectIdentifier('index name');
+        $tokens->expectKeyword('ON');
+        $table = $this->session->queries->parseQualifiedName();
+        [$algorithm, $lock] = $this->parseIndexLockAndAlgorithm();
+
+        return $tokens->locate(new DropIndexStatement($index, $table, $algorithm, $lock), $start);
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    public function parseDropTable(): DropTableStatement
+    {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+        $tokens->expectKeyword('DROP');
+        $temporary = $tokens->tryKeyword('TEMPORARY');
+        $tokens->expectAnyKeyword('TABLE', 'TABLES');
+        $ifExists = $this->tryIfExists();
+
+        $tables = [];
+        do {
+            $tables[] = $this->session->queries->parseQualifiedName();
+        } while ($tokens->trySymbol(','));
+
+        $behavior = $tokens->tryAnyKeyword('RESTRICT', 'CASCADE');
+
+        return $tokens->locate(new DropTableStatement($tables, $temporary, $ifExists, $behavior), $start);
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    public function parseRenameTable(): RenameTableStatement
+    {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+        $tokens->expectKeyword('RENAME');
+        $tokens->expectAnyKeyword('TABLE', 'TABLES');
+
+        $renames = [];
+        do {
+            $from = $this->session->queries->parseQualifiedName();
+            $tokens->expectKeyword('TO');
+            $renames[] = [$from, $this->session->queries->parseQualifiedName()];
+        } while ($tokens->trySymbol(','));
+
+        return $tokens->locate(new RenameTableStatement($renames), $start);
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    public function parseTruncateTable(): TruncateTableStatement
+    {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+        $tokens->expectKeyword('TRUNCATE');
+        $tokens->tryKeyword('TABLE');
+
+        return $tokens->locate(new TruncateTableStatement($this->session->queries->parseQualifiedName()), $start);
+    }
+
+}

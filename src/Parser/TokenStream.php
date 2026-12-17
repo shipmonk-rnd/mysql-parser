@@ -1,0 +1,472 @@
+<?php declare(strict_types = 1);
+
+namespace ShipMonk\MySqlParser\Parser;
+
+use ShipMonk\MySqlParser\Ast\Node;
+use ShipMonk\MySqlParser\Lexer\Keywords;
+use ShipMonk\MySqlParser\Lexer\Token;
+use ShipMonk\MySqlParser\Lexer\TokenType;
+use ShipMonk\MySqlParser\SqlSyntaxException;
+use function count;
+use function implode;
+use function in_array;
+use function str_replace;
+use function strcspn;
+use function strlen;
+use function substr;
+
+/**
+ * Cursor over the tokens of one SQL source text.
+ *
+ * @internal
+ */
+final class TokenStream
+{
+
+    /**
+     * Escape sequences in a string literal: \% and \_ keep the backslash, any other escaped character stands for itself
+     */
+    private const STRING_ESCAPES = [
+        '0' => "\0",
+        'b' => "\x08",
+        'n' => "\n",
+        'r' => "\r",
+        't' => "\t",
+        'Z' => "\x1A",
+        '%' => '\\%',
+        '_' => '\\_',
+    ];
+
+    private int $position = 0;
+
+    private readonly int $lastIndex;
+
+    /**
+     * @param list<Token> $tokens the last token is of type End
+     */
+    public function __construct(
+        public readonly string $source,
+        private readonly array $tokens,
+    )
+    {
+        $this->lastIndex = count($tokens) - 1;
+    }
+
+    public function getPosition(): int
+    {
+        return $this->position;
+    }
+
+    /**
+     * Moves the cursor back to a position that getPosition() returned.
+     *
+     * @phpstan-impure
+     */
+    public function rewind(int $position): void
+    {
+        $this->position = $position;
+    }
+
+    /**
+     * Consumes tokens whose content the caller has already checked with a lookahead.
+     *
+     * @phpstan-impure
+     */
+    public function skip(int $count): void
+    {
+        $this->position += $count;
+        if ($this->position > $this->lastIndex) {
+            $this->position = $this->lastIndex;
+        }
+    }
+
+    public function peek(int $ahead = 0): Token
+    {
+        $index = $this->position + $ahead;
+
+        return $this->tokens[$index > $this->lastIndex ? $this->lastIndex : $index];
+    }
+
+    /**
+     * @phpstan-impure
+     */
+    public function next(): Token
+    {
+        $token = $this->tokens[$this->position];
+        if ($this->position < $this->lastIndex) {
+            $this->position++;
+        }
+
+        return $token;
+    }
+
+    public function isEnd(): bool
+    {
+        return $this->position >= $this->lastIndex;
+    }
+
+    public function isKeyword(
+        string $keyword,
+        int $ahead = 0,
+    ): bool
+    {
+        $token = $this->peek($ahead);
+
+        return $token->type === TokenType::Word && $token->upper === $keyword;
+    }
+
+    public function isAnyKeyword(string ...$keywords): bool
+    {
+        $token = $this->tokens[$this->position];
+
+        return $token->type === TokenType::Word && in_array($token->upper, $keywords, true);
+    }
+
+    public function isKeywords(string ...$keywords): bool
+    {
+        $ahead = 0;
+        foreach ($keywords as $keyword) {
+            if (!$this->isKeyword($keyword, $ahead)) {
+                return false;
+            }
+            $ahead++;
+        }
+
+        return true;
+    }
+
+    /**
+     * @phpstan-impure
+     */
+    public function tryKeyword(string $keyword): bool
+    {
+        $token = $this->tokens[$this->position];
+        if ($token->type === TokenType::Word && $token->upper === $keyword) {
+            $this->position++;
+
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * @phpstan-impure
+     */
+    public function tryKeywords(string ...$keywords): bool
+    {
+        if (!$this->isKeywords(...$keywords)) {
+            return false;
+        }
+
+        $this->position += count($keywords);
+
+        return true;
+    }
+
+    /**
+     * @phpstan-impure
+     */
+    public function tryAnyKeyword(string ...$keywords): ?string
+    {
+        $token = $this->tokens[$this->position];
+        if ($token->type === TokenType::Word && in_array($token->upper, $keywords, true)) {
+            $this->position++;
+
+            return $token->upper;
+        }
+
+        return null;
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     * @phpstan-impure
+     */
+    public function expectKeyword(string $keyword): void
+    {
+        if (!$this->tryKeyword($keyword)) {
+            throw $this->error("expected {$keyword}");
+        }
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     * @phpstan-impure
+     */
+    public function expectKeywords(string ...$keywords): void
+    {
+        foreach ($keywords as $keyword) {
+            $this->expectKeyword($keyword);
+        }
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     * @phpstan-impure
+     */
+    public function expectAnyKeyword(string ...$keywords): string
+    {
+        $keyword = $this->tryAnyKeyword(...$keywords);
+        if ($keyword === null) {
+            throw $this->error('expected ' . implode(' or ', $keywords));
+        }
+
+        return $keyword;
+    }
+
+    public function isSymbol(
+        string $symbol,
+        int $ahead = 0,
+    ): bool
+    {
+        $token = $this->peek($ahead);
+
+        return $token->type === TokenType::Symbol && $token->text === $symbol;
+    }
+
+    /**
+     * @phpstan-impure
+     */
+    public function trySymbol(string $symbol): bool
+    {
+        $token = $this->tokens[$this->position];
+        if ($token->type === TokenType::Symbol && $token->text === $symbol) {
+            $this->position++;
+
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     * @phpstan-impure
+     */
+    public function expectSymbol(string $symbol): void
+    {
+        if (!$this->trySymbol($symbol)) {
+            throw $this->error("expected '{$symbol}'");
+        }
+    }
+
+    /**
+     * Is the token usable as an identifier: a quoted identifier or a word that is not reserved.
+     */
+    public function isIdentifier(int $ahead = 0): bool
+    {
+        $token = $this->peek($ahead);
+
+        if ($token->type === TokenType::QuotedIdentifier) {
+            return true;
+        }
+        if ($token->type !== TokenType::Word || Keywords::isReserved($token->upper)) {
+            return false;
+        }
+        if (!Keywords::isFunctionOnlyBeforeParenthesis($token->upper)) {
+            return true;
+        }
+
+        $next = $this->peek($ahead + 1);
+
+        return !($next->type === TokenType::Symbol && $next->text === '(' && $next->offset === $token->offset + strlen($token->text));
+    }
+
+    /**
+     * @phpstan-impure
+     */
+    public function tryIdentifier(): ?string
+    {
+        if (!$this->isIdentifier()) {
+            return null;
+        }
+
+        return self::identifierName($this->next());
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     * @phpstan-impure
+     */
+    public function expectIdentifier(string $what = 'identifier'): string
+    {
+        $name = $this->tryIdentifier();
+        if ($name === null) {
+            throw $this->error("expected {$what}");
+        }
+
+        return $name;
+    }
+
+    /**
+     * Reads a name after a dot. The lexer does not read a word directly after a dot as a keyword, thus a reserved word is a name there.
+     *
+     * @throws SqlSyntaxException
+     * @phpstan-impure
+     */
+    public function expectIdentifierAfterDot(): string
+    {
+        return $this->expectIdentifier();
+    }
+
+    /**
+     * Reads an identifier or a string literal (ident_or_text of the server grammar).
+     *
+     * @phpstan-impure
+     */
+    public function tryIdentifierOrString(): ?string
+    {
+        if ($this->tokens[$this->position]->type === TokenType::String) {
+            return self::stringValue($this->next());
+        }
+
+        return $this->tryIdentifier();
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     * @phpstan-impure
+     */
+    public function expectIdentifierOrString(string $what = 'identifier or string'): string
+    {
+        $name = $this->tryIdentifierOrString();
+        if ($name === null) {
+            throw $this->error("expected {$what}");
+        }
+
+        return $name;
+    }
+
+    public function isType(
+        TokenType $type,
+        int $ahead = 0,
+    ): bool
+    {
+        return $this->peek($ahead)->type === $type;
+    }
+
+    /**
+     * @phpstan-impure
+     */
+    public function tryType(TokenType $type): ?Token
+    {
+        if ($this->tokens[$this->position]->type !== $type) {
+            return null;
+        }
+
+        return $this->next();
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     * @phpstan-impure
+     */
+    public function expectType(
+        TokenType $type,
+        string $what,
+    ): Token
+    {
+        $token = $this->tryType($type);
+        if ($token === null) {
+            throw $this->error("expected {$what}");
+        }
+
+        return $token;
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     * @phpstan-impure
+     */
+    public function expectString(string $what = 'string'): string
+    {
+        return self::stringValue($this->expectType(TokenType::String, $what));
+    }
+
+    /**
+     * @return numeric-string
+     *
+     * @throws SqlSyntaxException
+     *
+     * @phpstan-impure
+     */
+    public function expectUnsignedInteger(string $what = 'integer'): string
+    {
+        /** @var numeric-string $text */
+        $text = $this->expectType(TokenType::Integer, $what)->text;
+
+        return $text;
+    }
+
+    public function error(string $problem): SqlSyntaxException
+    {
+        return SqlSyntaxException::create($problem, $this->source, $this->tokens[$this->position]->offset);
+    }
+
+    /**
+     * Sets the source range of a node: from the token at $startPosition to the last consumed token.
+     *
+     * @param T $node
+     * @return T
+     *
+     * @template T of Node
+     */
+    public function locate(
+        Node $node,
+        int $startPosition,
+    ): Node
+    {
+        $start = $this->tokens[$startPosition]->offset;
+        $last = $this->tokens[$this->position > $startPosition ? $this->position - 1 : $startPosition];
+        $node->setSource($this->source, $start, $last->offset + strlen($last->text));
+
+        return $node;
+    }
+
+    /**
+     * Sets the source range of a node: from a byte offset to the last consumed token.
+     */
+    public function locateFromOffset(
+        Node $node,
+        int $startOffset,
+    ): void
+    {
+        $last = $this->tokens[$this->position > 0 ? $this->position - 1 : 0];
+        $node->setSource($this->source, $startOffset, $last->offset + strlen($last->text));
+    }
+
+    public static function identifierName(Token $token): string
+    {
+        if ($token->type === TokenType::QuotedIdentifier) {
+            return str_replace('``', '`', substr($token->text, 1, -1));
+        }
+
+        return $token->text;
+    }
+
+    public static function stringValue(Token $token): string
+    {
+        $text = $token->text;
+        $quoteOffset = $text[0] === "'" || $text[0] === '"' ? 0 : 1; // N'string'
+        $quote = $text[$quoteOffset];
+        $content = substr($text, $quoteOffset + 1, -1);
+        $length = strlen($content);
+        $specialChars = '\\' . $quote;
+
+        $value = '';
+        $position = 0;
+        while (($plainLength = strcspn($content, $specialChars, $position)) < $length - $position) {
+            $value .= substr($content, $position, $plainLength);
+            $position += $plainLength;
+
+            // the lexer puts a character after each backslash and a second quote after each quote
+            $next = $content[$position + 1];
+            $value .= $content[$position] === '\\' ? self::STRING_ESCAPES[$next] ?? $next : $quote;
+            $position += 2;
+        }
+
+        return $value . substr($content, $position);
+    }
+
+}

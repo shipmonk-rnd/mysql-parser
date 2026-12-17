@@ -1,0 +1,151 @@
+<?php declare(strict_types = 1);
+
+namespace ShipMonk\MySqlParser\Parser;
+
+use ShipMonk\MySqlParser\Ast\Statement\Statement;
+use ShipMonk\MySqlParser\Lexer\TokenType;
+use ShipMonk\MySqlParser\SqlSyntaxException;
+use function rtrim;
+use function strlen;
+use function strspn;
+use function substr;
+
+/**
+ * Splits the token stream to statements and gives each one to its parser.
+ *
+ * @internal
+ */
+final class StatementParser
+{
+
+    private const WHITESPACE = " \t\n\r\f\v";
+
+    private readonly TokenStream $tokens;
+
+    public function __construct(
+        private readonly ParserSession $session,
+    )
+    {
+        $this->tokens = $session->tokens;
+    }
+
+    /**
+     * @return list<Statement>
+     *
+     * @throws SqlSyntaxException
+     */
+    public function parseStatements(): array
+    {
+        $tokens = $this->tokens;
+        $source = $tokens->source;
+        $statements = [];
+        $startOffset = 0;
+
+        while (!$tokens->isEnd()) {
+            if ($tokens->isSymbol(';')) {
+                $startOffset = $tokens->next()->offset + 1;
+                continue;
+            }
+
+            $statement = $this->parseStatement();
+
+            $terminator = $tokens->peek();
+            if ($terminator->type !== TokenType::End && !($terminator->type === TokenType::Symbol && $terminator->text === ';')) {
+                throw $tokens->error('unexpected input after the statement');
+            }
+
+            // The text of a top level statement goes from delimiter to delimiter. Thus it keeps
+            // its comments and a version comment at its start or end stays complete.
+            $startOffset += strspn($source, self::WHITESPACE, $startOffset);
+            $endOffset = $startOffset + strlen(rtrim(substr($source, $startOffset, $terminator->offset - $startOffset)));
+            $statement->setSource($source, $startOffset, $endOffset);
+            $statements[] = $statement;
+        }
+
+        return $statements;
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    public function parseStatement(): Statement
+    {
+        $tokens = $this->tokens;
+        $session = $this->session;
+        $token = $tokens->peek();
+
+        if ($token->type === TokenType::Symbol && $token->text === '(') {
+            return $session->dml->parseSelect();
+        }
+
+        if ($token->type !== TokenType::Word) {
+            throw $tokens->error('expected statement');
+        }
+
+        return match ($token->upper) {
+            'SELECT', 'TABLE', 'VALUES' => $session->dml->parseSelect(),
+            'WITH' => $session->dml->parseWith(),
+            'INSERT', 'REPLACE' => $session->dml->parseInsert(),
+            'UPDATE' => $session->dml->parseUpdate(),
+            'DELETE' => $session->dml->parseDelete(),
+            'CALL' => $session->dml->parseCall(),
+            'DO' => $session->dml->parseDo(),
+            'CREATE' => $this->parseCreate(),
+            'ALTER' => $this->parseAlter(),
+            'DROP' => $this->parseDrop(),
+            'RENAME' => $tokens->isKeyword('USER', 1) ? $session->utility->parseUnchecked() : $session->tableDdl->parseRenameTable(),
+            'TRUNCATE' => $session->tableDdl->parseTruncateTable(),
+            default => $session->utility->parseStatement(),
+        };
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    private function parseCreate(): Statement
+    {
+        $tokens = $this->tokens;
+
+        if ($tokens->isKeyword('TABLE', 1) || $tokens->isKeywords('CREATE', 'TEMPORARY', 'TABLE')) {
+            return $this->session->tableDdl->parseCreateTable();
+        }
+
+        $isIndex = $tokens->isKeyword('INDEX', 1)
+            || ($tokens->isKeyword('INDEX', 2) && ($tokens->isKeyword('UNIQUE', 1) || $tokens->isKeyword('FULLTEXT', 1) || $tokens->isKeyword('SPATIAL', 1)));
+        if ($isIndex) {
+            return $this->session->tableDdl->parseCreateIndex();
+        }
+
+        return $this->session->schemaDdl->parseCreate();
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    private function parseAlter(): Statement
+    {
+        if ($this->tokens->isKeyword('TABLE', 1)) {
+            return $this->session->tableDdl->parseAlterTable();
+        }
+
+        return $this->session->schemaDdl->parseAlter();
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    private function parseDrop(): Statement
+    {
+        $tokens = $this->tokens;
+
+        if ($tokens->isKeyword('TABLE', 1) || $tokens->isKeyword('TABLES', 1) || $tokens->isKeywords('DROP', 'TEMPORARY')) {
+            return $this->session->tableDdl->parseDropTable();
+        }
+        if ($tokens->isKeyword('INDEX', 1)) {
+            return $this->session->tableDdl->parseDropIndex();
+        }
+
+        return $this->session->schemaDdl->parseDrop();
+    }
+
+}

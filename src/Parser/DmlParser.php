@@ -1,0 +1,396 @@
+<?php declare(strict_types = 1);
+
+namespace ShipMonk\MySqlParser\Parser;
+
+use ShipMonk\MySqlParser\Ast\Expression\Identifier;
+use ShipMonk\MySqlParser\Ast\QualifiedName;
+use ShipMonk\MySqlParser\Ast\Query\LimitClause;
+use ShipMonk\MySqlParser\Ast\Query\WithClause;
+use ShipMonk\MySqlParser\Ast\Statement\ColumnAssignment;
+use ShipMonk\MySqlParser\Ast\Statement\DeleteStatement;
+use ShipMonk\MySqlParser\Ast\Statement\GenericStatement;
+use ShipMonk\MySqlParser\Ast\Statement\InsertStatement;
+use ShipMonk\MySqlParser\Ast\Statement\SelectStatement;
+use ShipMonk\MySqlParser\Ast\Statement\Statement;
+use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
+use ShipMonk\MySqlParser\Ast\Statement\UpdateStatement;
+use ShipMonk\MySqlParser\Lexer\TokenType;
+use ShipMonk\MySqlParser\SqlSyntaxException;
+use function count;
+
+/**
+ * Data manipulation statements: SELECT, INSERT, REPLACE, UPDATE, DELETE, CALL and DO.
+ *
+ * @internal
+ */
+final class DmlParser
+{
+
+    private readonly TokenStream $tokens;
+
+    private bool $lastTargetHadWildcard = false;
+
+    public function __construct(
+        private readonly ParserSession $session,
+    )
+    {
+        $this->tokens = $session->tokens;
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    public function parseSelect(): SelectStatement
+    {
+        $start = $this->tokens->getPosition();
+        $query = $this->session->queries->parseQueryExpression(topLevel: true);
+
+        return $this->tokens->locate(new SelectStatement($query), $start);
+    }
+
+    /**
+     * Statement that starts with a WITH clause: SELECT, UPDATE or DELETE
+     *
+     * @throws SqlSyntaxException
+     */
+    public function parseWith(): Statement
+    {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+        $with = $this->session->queries->parseWithClause();
+
+        if ($tokens->isKeyword('UPDATE')) {
+            return $this->parseUpdate($with, $start);
+        }
+        if ($tokens->isKeyword('DELETE')) {
+            return $this->parseDelete($with, $start);
+        }
+
+        $tokens->rewind($start);
+
+        return $this->parseSelect();
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    public function parseInsert(): InsertStatement
+    {
+        $tokens = $this->tokens;
+        $queries = $this->session->queries;
+        $start = $tokens->getPosition();
+        $isReplace = $tokens->expectAnyKeyword('INSERT', 'REPLACE') === 'REPLACE';
+        $tokens->tryType(TokenType::OptimizerHint);
+
+        $options = [];
+        $priority = $isReplace
+            ? $tokens->tryAnyKeyword('LOW_PRIORITY', 'DELAYED')
+            : $tokens->tryAnyKeyword('LOW_PRIORITY', 'DELAYED', 'HIGH_PRIORITY');
+        if ($priority !== null) {
+            $options[] = $priority;
+        }
+        if (!$isReplace && $tokens->tryKeyword('IGNORE')) {
+            $options[] = 'IGNORE';
+        }
+        $tokens->tryKeyword('INTO');
+
+        $table = $queries->parseQualifiedName();
+        $partitions = $tokens->tryKeyword('PARTITION') ? $queries->parseIdentifierList() : [];
+
+        $columns = null;
+        $rows = [];
+        $assignments = [];
+        $query = null;
+        $aliasAllowed = false;
+
+        if ($tokens->tryKeyword('SET')) {
+            $assignments = $this->parseAssignments();
+            $aliasAllowed = true;
+        } else {
+            if ($tokens->isSymbol('(') && !$this->isParenthesizedQueryStart()) {
+                $tokens->next();
+                $columns = [];
+                if (!$tokens->isSymbol(')')) {
+                    do {
+                        $columns[] = $this->parseColumnReference();
+                    } while ($tokens->trySymbol(','));
+                }
+                $tokens->expectSymbol(')');
+            }
+
+            if ($tokens->isAnyKeyword('VALUES', 'VALUE') && !$tokens->isKeyword('ROW', 1)) {
+                $tokens->next();
+                do {
+                    $rows[] = $queries->parseValuesRow();
+                } while ($tokens->trySymbol(','));
+                $aliasAllowed = true;
+            } else {
+                $query = $queries->parseQueryExpression();
+            }
+        }
+
+        if ($aliasAllowed && !$isReplace && $tokens->tryKeyword('AS')) {
+            $tokens->expectIdentifier('alias');
+            if ($tokens->isSymbol('(')) {
+                $queries->parseIdentifierList();
+            }
+        }
+
+        $onDuplicateKeyUpdate = [];
+        if (!$isReplace && $tokens->tryKeyword('ON')) {
+            $tokens->expectKeywords('DUPLICATE', 'KEY', 'UPDATE');
+            $onDuplicateKeyUpdate = $this->parseAssignments();
+        }
+
+        return $tokens->locate(
+            new InsertStatement($isReplace, $options, $table, $partitions, $columns, $rows, $assignments, $query, $onDuplicateKeyUpdate),
+            $start,
+        );
+    }
+
+    /**
+     * Is `(` the start of a query in parentheses and not of a column list
+     */
+    private function isParenthesizedQueryStart(): bool
+    {
+        $depth = 1;
+        while ($this->tokens->isSymbol('(', $depth)) {
+            $depth++;
+        }
+
+        return $this->session->queries->isQueryStart($depth);
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    public function parseUpdate(
+        ?WithClause $with = null,
+        ?int $start = null,
+    ): UpdateStatement
+    {
+        $tokens = $this->tokens;
+        $start ??= $tokens->getPosition();
+        $tokens->expectKeyword('UPDATE');
+        $tokens->tryType(TokenType::OptimizerHint);
+
+        $options = [];
+        if ($tokens->tryKeyword('LOW_PRIORITY')) {
+            $options[] = 'LOW_PRIORITY';
+        }
+        if ($tokens->tryKeyword('IGNORE')) {
+            $options[] = 'IGNORE';
+        }
+
+        $tables = $this->session->queries->parseTableReferenceList();
+        $tokens->expectKeyword('SET');
+        $assignments = $this->parseAssignments();
+        $where = $tokens->tryKeyword('WHERE') ? $this->session->expressions->parseExpression() : null;
+
+        $orderBy = [];
+        if ($tokens->tryKeyword('ORDER')) {
+            $tokens->expectKeyword('BY');
+            $orderBy = $this->session->queries->parseOrderList();
+        }
+
+        $limit = $tokens->isKeyword('LIMIT') ? $this->parseSimpleLimit() : null;
+
+        return $tokens->locate(new UpdateStatement($with, $options, $tables, $assignments, $where, $orderBy, $limit), $start);
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    public function parseDelete(
+        ?WithClause $with = null,
+        ?int $start = null,
+    ): DeleteStatement
+    {
+        $tokens = $this->tokens;
+        $queries = $this->session->queries;
+        $start ??= $tokens->getPosition();
+        $tokens->expectKeyword('DELETE');
+        $tokens->tryType(TokenType::OptimizerHint);
+
+        $options = [];
+        while (true) {
+            $option = $tokens->tryAnyKeyword('QUICK', 'LOW_PRIORITY', 'IGNORE');
+            if ($option === null) {
+                break;
+            }
+            $options[] = $option;
+        }
+
+        $references = [];
+        $orderBy = [];
+        $limit = null;
+
+        if (!$tokens->tryKeyword('FROM')) {
+            // DELETE t1, t2 FROM table_references
+            $targets = $this->parseDeleteTargets();
+            $tokens->expectKeyword('FROM');
+            $references = $queries->parseTableReferenceList();
+            $where = $tokens->tryKeyword('WHERE') ? $this->session->expressions->parseExpression() : null;
+
+            return $tokens->locate(new DeleteStatement($with, $options, $targets, $references, $where, $orderBy, $limit), $start);
+        }
+
+        $targets = $this->parseDeleteTargets();
+
+        if ($tokens->tryKeyword('USING')) {
+            // DELETE FROM t1, t2 USING table_references
+            $references = $queries->parseTableReferenceList();
+            $where = $tokens->tryKeyword('WHERE') ? $this->session->expressions->parseExpression() : null;
+
+            return $tokens->locate(new DeleteStatement($with, $options, $targets, $references, $where, $orderBy, $limit), $start);
+        }
+
+        if (count($targets) > 1 || $this->lastTargetHadWildcard) {
+            throw $tokens->error('expected USING');
+        }
+
+        $queries->tryParseAlias(allowString: false);
+        if ($tokens->tryKeyword('PARTITION')) {
+            $queries->parseIdentifierList();
+        }
+
+        $where = $tokens->tryKeyword('WHERE') ? $this->session->expressions->parseExpression() : null;
+
+        if ($tokens->tryKeyword('ORDER')) {
+            $tokens->expectKeyword('BY');
+            $orderBy = $queries->parseOrderList();
+        }
+
+        $limit = $tokens->isKeyword('LIMIT') ? $this->parseSimpleLimit() : null;
+
+        return $tokens->locate(new DeleteStatement($with, $options, $targets, $references, $where, $orderBy, $limit), $start);
+    }
+
+    /**
+     * table_alias_ref_list: `table[.*], schema.table[.*], ...`
+     *
+     * @return non-empty-list<QualifiedName>
+     *
+     * @throws SqlSyntaxException
+     */
+    private function parseDeleteTargets(): array
+    {
+        $tokens = $this->tokens;
+        $targets = [];
+        $this->lastTargetHadWildcard = false;
+
+        do {
+            $start = $tokens->getPosition();
+            $name = $tokens->expectIdentifier('table name');
+            $schema = null;
+
+            if ($tokens->isSymbol('.') && !$tokens->isSymbol('*', 1)) {
+                $tokens->next();
+                $schema = $name;
+                $name = $tokens->expectIdentifierAfterDot();
+            }
+
+            $target = $tokens->locate(new QualifiedName($schema, $name), $start);
+
+            if ($tokens->isSymbol('.') && $tokens->isSymbol('*', 1)) {
+                $tokens->skip(2);
+                $this->lastTargetHadWildcard = true;
+            }
+
+            $targets[] = $target;
+        } while ($tokens->trySymbol(','));
+
+        return $targets;
+    }
+
+    /**
+     * `LIMIT count` of UPDATE and DELETE
+     *
+     * @throws SqlSyntaxException
+     */
+    private function parseSimpleLimit(): LimitClause
+    {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+        $tokens->expectKeyword('LIMIT');
+        $count = $this->session->queries->parseLimitOption();
+
+        return $tokens->locate(new LimitClause($count, offset: null), $start);
+    }
+
+    /**
+     * update_list: `column = value, ...`
+     *
+     * @return non-empty-list<ColumnAssignment>
+     *
+     * @throws SqlSyntaxException
+     */
+    public function parseAssignments(): array
+    {
+        $tokens = $this->tokens;
+        $assignments = [];
+
+        do {
+            $start = $tokens->getPosition();
+            $column = $this->parseColumnReference();
+            if (!$tokens->trySymbol('=') && !$tokens->trySymbol(':=')) {
+                throw $tokens->error("expected '='");
+            }
+            $value = $this->session->queries->parseExpressionOrDefault();
+            $assignments[] = $tokens->locate(new ColumnAssignment($column, $value), $start);
+        } while ($tokens->trySymbol(','));
+
+        return $assignments;
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    private function parseColumnReference(): Identifier
+    {
+        $column = $this->session->expressions->parseIdentifier(allowJsonOperator: false);
+        if (!$column instanceof Identifier) {
+            throw $this->tokens->error('expected column name');
+        }
+
+        return $column;
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    public function parseCall(): GenericStatement
+    {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+        $tokens->expectKeyword('CALL');
+        $this->session->queries->parseQualifiedName('procedure name');
+
+        if ($tokens->trySymbol('(')) {
+            if (!$tokens->isSymbol(')')) {
+                $this->session->expressions->parseExpressionList();
+            }
+            $tokens->expectSymbol(')');
+        }
+
+        return $tokens->locate(new GenericStatement(StatementKind::Call, isChecked: true), $start);
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    public function parseDo(): GenericStatement
+    {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+        $tokens->expectKeyword('DO');
+
+        do {
+            $this->session->expressions->parseExpression();
+            $this->session->queries->tryParseAlias(allowString: true);
+        } while ($tokens->trySymbol(','));
+
+        return $tokens->locate(new GenericStatement(StatementKind::Do, isChecked: true), $start);
+    }
+
+}

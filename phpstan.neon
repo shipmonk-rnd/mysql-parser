@@ -47,3 +47,9 @@ parameters:
     # a test method calls its closures (many come from a data provider), and PHPUnit catches what they throw
     - identifier: shipmonk.checkedExceptionInCallable
       path: tests/*Test.php
+    # an offset that does not exist fails the test
+    - identifier: offsetAccess.notFound
+      path: tests/*Test.php
+    # a token list ends with the End token, and the cursor does not move past it
+    - identifier: offsetAccess.notFound
+      path: src/Parser/TokenStream.php

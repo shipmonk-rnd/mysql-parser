@@ -1,0 +1,21 @@
+<?php declare(strict_types = 1);
+
+namespace ShipMonk\MySqlParser\Ast\Ddl\Alter;
+
+use ShipMonk\MySqlParser\Ast\Ddl\CheckDefinition;
+
+/**
+ * `ADD [CONSTRAINT [name]] CHECK (expression) [[NOT] ENFORCED]`
+ *
+ * @api
+ */
+final class AddCheck extends AlterAction
+{
+
+    public function __construct(
+        public readonly CheckDefinition $check,
+    )
+    {
+    }
+
+}

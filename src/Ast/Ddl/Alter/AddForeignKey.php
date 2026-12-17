@@ -1,0 +1,21 @@
+<?php declare(strict_types = 1);
+
+namespace ShipMonk\MySqlParser\Ast\Ddl\Alter;
+
+use ShipMonk\MySqlParser\Ast\Ddl\ForeignKeyDefinition;
+
+/**
+ * `ADD [CONSTRAINT [name]] FOREIGN KEY ...`
+ *
+ * @api
+ */
+final class AddForeignKey extends AlterAction
+{
+
+    public function __construct(
+        public readonly ForeignKeyDefinition $foreignKey,
+    )
+    {
+    }
+
+}

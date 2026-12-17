@@ -16,6 +16,11 @@
     failOnRisky="true"
     failOnWarning="true"
 >
+    <php>
+        <!-- deeply nested SQL needs more stack frames than the Xdebug default -->
+        <ini name="xdebug.max_nesting_level" value="-1"/>
+    </php>
+
     <testsuites>
         <testsuite name="default">
             <directory>tests</directory>

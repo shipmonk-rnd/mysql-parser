@@ -1,0 +1,22 @@
+<?php declare(strict_types = 1);
+
+namespace ShipMonk\MySqlParser\Ast\Ddl\Alter;
+
+use ShipMonk\MySqlParser\Ast\Ddl\ColumnDefinition;
+
+/**
+ * `ADD [COLUMN] column_definition [FIRST | AFTER column]`
+ *
+ * @api
+ */
+final class AddColumn extends AlterAction
+{
+
+    public function __construct(
+        public readonly ColumnDefinition $column,
+        public readonly ?ColumnPosition $position,
+    )
+    {
+    }
+
+}

@@ -1,0 +1,49 @@
+<?php declare(strict_types = 1);
+
+namespace ShipMonk\MySqlParser\Ast\Query;
+
+use ShipMonk\MySqlParser\Ast\Node;
+
+/**
+ * Query with its optional WITH, ORDER BY, LIMIT, INTO and locking clauses
+ *
+ * @api
+ */
+final class QueryExpression extends Node
+{
+
+    /**
+     * @param list<OrderByItem> $orderBy
+     * @param IntoClause|null   $into    INTO at the end of the query. INTO after the select list is in SelectSpecification.
+     * @param list<string>      $locking upper-case locking clauses, e.g. `FOR UPDATE` or `LOCK IN SHARE MODE`
+     */
+    public function __construct(
+        public readonly ?WithClause $with,
+        public readonly QueryBody $body,
+        public readonly array $orderBy,
+        public readonly ?LimitClause $limit,
+        public readonly ?IntoClause $into,
+        public readonly array $locking,
+    )
+    {
+    }
+
+    /**
+     * INTO clause of the query. In a set operation, the last query block has it.
+     */
+    public function getInto(): ?IntoClause
+    {
+        return $this->into ?? self::getIntoOfBody($this->body);
+    }
+
+    private static function getIntoOfBody(QueryBody $body): ?IntoClause
+    {
+        return match (true) {
+            $body instanceof SelectSpecification => $body->into,
+            $body instanceof SetOperation => self::getIntoOfBody($body->right),
+            $body instanceof ParenthesizedQuery => $body->query->getInto(),
+            default => null,
+        };
+    }
+
+}

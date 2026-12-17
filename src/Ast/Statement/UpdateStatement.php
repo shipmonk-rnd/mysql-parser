@@ -1,0 +1,36 @@
+<?php declare(strict_types = 1);
+
+namespace ShipMonk\MySqlParser\Ast\Statement;
+
+use ShipMonk\MySqlParser\Ast\Expression\Expression;
+use ShipMonk\MySqlParser\Ast\Query\LimitClause;
+use ShipMonk\MySqlParser\Ast\Query\OrderByItem;
+use ShipMonk\MySqlParser\Ast\Query\TableReference;
+use ShipMonk\MySqlParser\Ast\Query\WithClause;
+
+/**
+ * @api
+ */
+final class UpdateStatement extends Statement
+{
+
+    /**
+     * @param list<string>                     $options     upper-case options: `LOW_PRIORITY`, `IGNORE`
+     * @param non-empty-list<TableReference>   $tables
+     * @param non-empty-list<ColumnAssignment> $assignments
+     * @param list<OrderByItem>                $orderBy
+     */
+    public function __construct(
+        public readonly ?WithClause $with,
+        public readonly array $options,
+        public readonly array $tables,
+        public readonly array $assignments,
+        public readonly ?Expression $where,
+        public readonly array $orderBy,
+        public readonly ?LimitClause $limit,
+    )
+    {
+        parent::__construct(StatementKind::Update);
+    }
+
+}
