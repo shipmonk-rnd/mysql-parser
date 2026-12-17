@@ -1469,18 +1469,28 @@ final class ExpressionParser
     }
 
     /**
-     * text_string: string, hexadecimal or bit literal
+     * text_string: one string, hexadecimal or bit literal. The server does not join adjacent strings here.
      *
      * @throws SqlSyntaxException
      */
     private function parseSeparator(): Literal
     {
-        $type = $this->tokens->peek()->type;
-        if ($type !== TokenType::String && $type !== TokenType::HexLiteral && $type !== TokenType::BitLiteral) {
-            throw $this->tokens->error('expected separator string');
-        }
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+        $token = $tokens->peek();
 
-        return $this->parseLiteral();
+        if ($token->type === TokenType::String) {
+            $literal = new Literal(LiteralType::String, TokenStream::stringValue($token));
+        } elseif ($token->type === TokenType::HexLiteral) {
+            $literal = new Literal(LiteralType::Hexadecimal, $token->text);
+        } elseif ($token->type === TokenType::BitLiteral) {
+            $literal = new Literal(LiteralType::Bit, $token->text);
+        } else {
+            throw $tokens->error('expected separator string');
+        }
+        $tokens->next();
+
+        return $tokens->locate($literal, $start);
     }
 
     /**
