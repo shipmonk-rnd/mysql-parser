@@ -310,12 +310,12 @@ final class SqlPrinterTest extends TestCase
 
         yield 'column with a primary key and a unique key' => [
             'CREATE TABLE k1 (a INT UNIQUE PRIMARY KEY, b INT UNIQUE KEY, c INT UNIQUE)',
-            "CREATE TABLE k1 (\n    a INT PRIMARY KEY UNIQUE,\n    b INT UNIQUE KEY,\n    c INT UNIQUE\n)",
+            "CREATE TABLE k1 (\n    a INT PRIMARY KEY UNIQUE,\n    b INT UNIQUE,\n    c INT UNIQUE\n)",
         ];
 
         yield 'column with key and unique key' => [
             'CREATE TABLE k2 (a INT UNIQUE KEY KEY)',
-            "CREATE TABLE k2 (\n    a INT KEY UNIQUE KEY\n)",
+            "CREATE TABLE k2 (\n    a INT PRIMARY KEY UNIQUE\n)",
         ];
     }
 

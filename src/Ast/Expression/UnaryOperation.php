@@ -8,11 +8,8 @@ namespace ShipMonk\MySqlParser\Ast\Expression;
 final class UnaryOperation extends Expression
 {
 
-    /**
-     * @param string $operator one of `-`, `+`, `~`, `!`, `NOT`, `BINARY`
-     */
     public function __construct(
-        public readonly string $operator,
+        public readonly UnaryOperator $operator,
         public readonly Expression $operand,
     )
     {

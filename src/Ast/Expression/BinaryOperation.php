@@ -9,13 +9,11 @@ final class BinaryOperation extends Expression
 {
 
     /**
-     * @param string $operator upper-case operator, e.g. `AND`, `OR`, `XOR`, `=`, `<=>`, `+`, `DIV`, `REGEXP`, `SOUNDS LIKE`, `MEMBER OF`.
-     *                         The symbols `||` and `&&` are `OR` and `AND`, see $symbol.
-     * @param string $symbol   the operator as written, upper-case
+     * @param string $symbol the operator as written, upper-case, e.g. `||` for BinaryOperator::Or
      */
     public function __construct(
         public readonly Expression $left,
-        public readonly string $operator,
+        public readonly BinaryOperator $operator,
         public readonly Expression $right,
         public readonly string $symbol,
     )

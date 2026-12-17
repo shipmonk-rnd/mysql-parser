@@ -2,11 +2,13 @@
 
 namespace ShipMonk\MySqlParser\Parser;
 
+use BackedEnum;
 use ShipMonk\MySqlParser\Ast\Node;
 use ShipMonk\MySqlParser\Lexer\Keywords;
 use ShipMonk\MySqlParser\Lexer\Token;
 use ShipMonk\MySqlParser\Lexer\TokenType;
 use ShipMonk\MySqlParser\SqlSyntaxException;
+use function array_column;
 use function count;
 use function implode;
 use function in_array;
@@ -213,6 +215,48 @@ final class TokenStream
         }
 
         return $keyword;
+    }
+
+    /**
+     * Reads a keyword that is a value of the enum.
+     *
+     * @param class-string<T> $enum
+     * @return T|null
+     *
+     * @template T of BackedEnum
+     *
+     * @phpstan-impure
+     */
+    public function tryKeywordOf(string $enum): ?BackedEnum
+    {
+        $token = $this->tokens[$this->position];
+        $case = $token->type === TokenType::Word ? $enum::tryFrom($token->upper) : null;
+        if ($case !== null) {
+            $this->position++;
+        }
+
+        return $case;
+    }
+
+    /**
+     * Reads a keyword that is a value of the enum.
+     *
+     * @param class-string<T> $enum
+     * @return T
+     *
+     * @template T of BackedEnum
+     *
+     * @throws SqlSyntaxException
+     * @phpstan-impure
+     */
+    public function expectKeywordOf(string $enum): BackedEnum
+    {
+        $case = $this->tryKeywordOf($enum);
+        if ($case === null) {
+            throw $this->error('expected ' . implode(' or ', array_column($enum::cases(), 'value')));
+        }
+
+        return $case;
     }
 
     public function isSymbol(

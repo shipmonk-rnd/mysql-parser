@@ -15,7 +15,7 @@ final class UpdateStatement extends Statement
 {
 
     /**
-     * @param list<string>                     $options     upper-case options: `LOW_PRIORITY`, `IGNORE`
+     * @param list<DmlOption>                  $options     `LOW_PRIORITY`, `IGNORE`
      * @param non-empty-list<TableReference>   $tables
      * @param non-empty-list<ColumnAssignment> $assignments
      * @param list<OrderByItem>                $orderBy

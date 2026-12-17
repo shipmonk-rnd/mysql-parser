@@ -6,6 +6,7 @@ use ShipMonk\MySqlParser\Ast\Expression\Assignment;
 use ShipMonk\MySqlParser\Ast\Expression\Asterisk;
 use ShipMonk\MySqlParser\Ast\Expression\BetweenOperation;
 use ShipMonk\MySqlParser\Ast\Expression\BinaryOperation;
+use ShipMonk\MySqlParser\Ast\Expression\BinaryOperator;
 use ShipMonk\MySqlParser\Ast\Expression\CaseExpression;
 use ShipMonk\MySqlParser\Ast\Expression\CollateExpression;
 use ShipMonk\MySqlParser\Ast\Expression\ExistsExpression;
@@ -14,6 +15,7 @@ use ShipMonk\MySqlParser\Ast\Expression\FunctionCall;
 use ShipMonk\MySqlParser\Ast\Expression\Identifier;
 use ShipMonk\MySqlParser\Ast\Expression\InOperation;
 use ShipMonk\MySqlParser\Ast\Expression\IntervalExpression;
+use ShipMonk\MySqlParser\Ast\Expression\IntervalUnit;
 use ShipMonk\MySqlParser\Ast\Expression\IsOperation;
 use ShipMonk\MySqlParser\Ast\Expression\LikeOperation;
 use ShipMonk\MySqlParser\Ast\Expression\Literal;
@@ -25,8 +27,11 @@ use ShipMonk\MySqlParser\Ast\Expression\Placeholder;
 use ShipMonk\MySqlParser\Ast\Expression\QuantifiedSubquery;
 use ShipMonk\MySqlParser\Ast\Expression\RowExpression;
 use ShipMonk\MySqlParser\Ast\Expression\Subquery;
+use ShipMonk\MySqlParser\Ast\Expression\SubqueryQuantifier;
 use ShipMonk\MySqlParser\Ast\Expression\SystemVariable;
+use ShipMonk\MySqlParser\Ast\Expression\TruthValue;
 use ShipMonk\MySqlParser\Ast\Expression\UnaryOperation;
+use ShipMonk\MySqlParser\Ast\Expression\UnaryOperator;
 use ShipMonk\MySqlParser\Ast\Expression\UserVariable;
 use ShipMonk\MySqlParser\Lexer\Keywords;
 use ShipMonk\MySqlParser\Lexer\Token;
@@ -47,29 +52,6 @@ use function substr;
 final class ExpressionParser
 {
 
-    public const INTERVAL_UNITS = [
-        'MICROSECOND' => true,
-        'SECOND' => true,
-        'MINUTE' => true,
-        'HOUR' => true,
-        'DAY' => true,
-        'WEEK' => true,
-        'MONTH' => true,
-        'QUARTER' => true,
-        'YEAR' => true,
-        'SECOND_MICROSECOND' => true,
-        'MINUTE_MICROSECOND' => true,
-        'MINUTE_SECOND' => true,
-        'HOUR_MICROSECOND' => true,
-        'HOUR_SECOND' => true,
-        'HOUR_MINUTE' => true,
-        'DAY_MICROSECOND' => true,
-        'DAY_SECOND' => true,
-        'DAY_MINUTE' => true,
-        'DAY_HOUR' => true,
-        'YEAR_MONTH' => true,
-    ];
-
     private const SIMPLE_INTERVAL_UNITS = [
         'MICROSECOND' => true,
         'SECOND' => true,
@@ -83,14 +65,14 @@ final class ExpressionParser
     ];
 
     private const COMPARISON_OPERATORS = [
-        '=' => true,
-        '<=>' => true,
-        '<' => true,
-        '>' => true,
-        '<=' => true,
-        '>=' => true,
-        '<>' => true,
-        '!=' => true,
+        '=' => BinaryOperator::Equal,
+        '<=>' => BinaryOperator::NullSafeEqual,
+        '<' => BinaryOperator::Less,
+        '>' => BinaryOperator::Greater,
+        '<=' => BinaryOperator::LessOrEqual,
+        '>=' => BinaryOperator::GreaterOrEqual,
+        '<>' => BinaryOperator::NotEqual,
+        '!=' => BinaryOperator::NotEqual,
     ];
 
     private const BIT_OPERATOR_PRECEDENCE = [
@@ -244,7 +226,7 @@ final class ExpressionParser
 
             $this->tokens->next();
             $right = $this->parseXorLevel();
-            $left = $this->tokens->locate(new BinaryOperation($left, 'OR', $right, $token->upper), $start);
+            $left = $this->tokens->locate(new BinaryOperation($left, BinaryOperator::Or, $right, $token->upper), $start);
         }
     }
 
@@ -273,7 +255,7 @@ final class ExpressionParser
 
         while ($this->tokens->tryKeyword('XOR')) {
             $right = $this->parseAndLevel();
-            $left = $this->tokens->locate(new BinaryOperation($left, 'XOR', $right, 'XOR'), $start);
+            $left = $this->tokens->locate(new BinaryOperation($left, BinaryOperator::Xor, $right, 'XOR'), $start);
         }
 
         return $left;
@@ -295,7 +277,7 @@ final class ExpressionParser
 
             $this->tokens->next();
             $right = $this->parseNotLevel();
-            $left = $this->tokens->locate(new BinaryOperation($left, 'AND', $right, $token->upper), $start);
+            $left = $this->tokens->locate(new BinaryOperation($left, BinaryOperator::And, $right, $token->upper), $start);
         }
     }
 
@@ -307,7 +289,7 @@ final class ExpressionParser
         $start = $this->tokens->getPosition();
 
         if ($this->tokens->tryKeyword('NOT')) {
-            return $this->tokens->locate(new UnaryOperation('NOT', $this->parseNotLevel()), $start);
+            return $this->tokens->locate(new UnaryOperation(UnaryOperator::Not, $this->parseNotLevel()), $start);
         }
 
         $operand = $this->parseBooleanPrimary();
@@ -316,7 +298,7 @@ final class ExpressionParser
             // IS [NOT] NULL was read by parseBooleanPrimary(), thus a truth value follows
             $this->tokens->next();
             $not = $this->tokens->tryKeyword('NOT');
-            $value = $this->tokens->expectAnyKeyword('TRUE', 'FALSE', 'UNKNOWN');
+            $value = TruthValue::from($this->tokens->expectAnyKeyword('TRUE', 'FALSE', 'UNKNOWN'));
 
             return $this->tokens->locate(new IsOperation($operand, $not, $value), $start);
         }
@@ -344,7 +326,7 @@ final class ExpressionParser
                 }
 
                 $this->tokens->skip($ahead + 1);
-                $left = $this->tokens->locate(new IsOperation($left, $ahead === 2, 'NULL'), $start);
+                $left = $this->tokens->locate(new IsOperation($left, $ahead === 2, TruthValue::Null), $start);
                 continue;
             }
 
@@ -355,16 +337,16 @@ final class ExpressionParser
             $this->tokens->next();
             $operator = $token->text;
 
-            if ($operator !== '<=>' && $this->tokens->isAnyKeyword('ALL', 'ANY')) {
-                $quantifierStart = $this->tokens->getPosition();
-                $quantifier = $this->tokens->next()->upper;
+            $quantifierStart = $this->tokens->getPosition();
+            $quantifier = $operator !== '<=>' ? $this->tokens->tryKeywordOf(SubqueryQuantifier::class) : null;
+            if ($quantifier !== null) {
                 $subquery = $this->session->queries->parseSubquery();
                 $right = $this->tokens->locate(new QuantifiedSubquery($quantifier, $subquery), $quantifierStart);
             } else {
                 $right = $this->parsePredicate();
             }
 
-            $left = $this->tokens->locate(new BinaryOperation($left, $operator, $right, $operator), $start);
+            $left = $this->tokens->locate(new BinaryOperation($left, self::COMPARISON_OPERATORS[$operator], $right, $operator), $start);
         }
     }
 
@@ -416,16 +398,16 @@ final class ExpressionParser
             case 'REGEXP':
                 $this->tokens->next();
                 $right = $this->parseBitExpression();
-                $operation = $this->tokens->locate(new BinaryOperation($left, 'REGEXP', $right, 'REGEXP'), $start);
+                $operation = $this->tokens->locate(new BinaryOperation($left, BinaryOperator::Regexp, $right, 'REGEXP'), $start);
 
-                return $not ? $this->tokens->locate(new UnaryOperation('NOT', $operation), $start) : $operation;
+                return $not ? $this->tokens->locate(new UnaryOperation(UnaryOperator::Not, $operation), $start) : $operation;
 
             case 'SOUNDS':
                 $this->tokens->next();
                 $this->tokens->expectKeyword('LIKE');
                 $right = $this->parseBitExpression();
 
-                return $this->tokens->locate(new BinaryOperation($left, 'SOUNDS LIKE', $right, 'SOUNDS LIKE'), $start);
+                return $this->tokens->locate(new BinaryOperation($left, BinaryOperator::SoundsLike, $right, 'SOUNDS LIKE'), $start);
 
             case 'MEMBER':
                 $this->tokens->next();
@@ -434,7 +416,7 @@ final class ExpressionParser
                 $right = $this->parseSimpleExpression();
                 $this->tokens->expectSymbol(')');
 
-                return $this->tokens->locate(new BinaryOperation($left, 'MEMBER OF', $right, 'MEMBER OF'), $start);
+                return $this->tokens->locate(new BinaryOperation($left, BinaryOperator::MemberOf, $right, 'MEMBER OF'), $start);
 
             default:
                 return $left;
@@ -482,7 +464,7 @@ final class ExpressionParser
                 $right = $this->parseBitExpression($precedence + 1);
             }
 
-            $left = $this->tokens->locate(new BinaryOperation($left, $operator, $right, $operator), $start);
+            $left = $this->tokens->locate(new BinaryOperation($left, $operator === 'MOD' ? BinaryOperator::Modulo : BinaryOperator::from($operator), $right, $operator), $start);
         }
     }
 
@@ -588,7 +570,7 @@ final class ExpressionParser
                     case '!':
                         $tokens->next();
 
-                        return $tokens->locate(new UnaryOperation($token->text, $this->parseSimpleExpression()), $start);
+                        return $tokens->locate(new UnaryOperation(UnaryOperator::from($token->text), $this->parseSimpleExpression()), $start);
 
                     case '{':
                         $tokens->next();
@@ -633,7 +615,7 @@ final class ExpressionParser
             case 'BINARY':
                 $tokens->next();
 
-                return $tokens->locate(new UnaryOperation('BINARY', $this->parseSimpleExpression()), $start);
+                return $tokens->locate(new UnaryOperation(UnaryOperator::Binary, $this->parseSimpleExpression()), $start);
 
             case 'EXISTS':
                 $tokens->next();
@@ -771,7 +753,7 @@ final class ExpressionParser
             $pathStart = $tokens->getPosition();
             $path = $tokens->locate(new Literal(LiteralType::String, $tokens->expectString('JSON path')), $pathStart);
 
-            return $tokens->locate(new BinaryOperation($identifier, $operator, $path, $operator), $start);
+            return $tokens->locate(new BinaryOperation($identifier, BinaryOperator::from($operator), $path, $operator), $start);
         }
 
         return $identifier;
@@ -950,7 +932,7 @@ final class ExpressionParser
         }
 
         $value = $this->parseExpression();
-        $unit = $this->tryIntervalUnit();
+        $unit = $this->tokens->tryKeywordOf(IntervalUnit::class);
 
         if ($unit === null) {
             throw $tokens->error('expected interval unit');
@@ -964,7 +946,7 @@ final class ExpressionParser
         $tokens->expectSymbol('+');
         $right = $this->parseSimpleExpression();
 
-        return $tokens->locate(new BinaryOperation($interval, '+', $right, '+'), $start);
+        return $tokens->locate(new BinaryOperation($interval, BinaryOperator::Plus, $right, '+'), $start);
     }
 
     /**
@@ -1018,7 +1000,7 @@ final class ExpressionParser
     {
         $token = $this->tokens->peek();
 
-        return $token->type === TokenType::Word && isset(self::INTERVAL_UNITS[$token->upper]);
+        return $token->type === TokenType::Word && IntervalUnit::tryFrom($token->upper) !== null;
     }
 
     /**
@@ -1039,18 +1021,6 @@ final class ExpressionParser
         $this->tokens->next();
     }
 
-    public function tryIntervalUnit(): ?string
-    {
-        $token = $this->tokens->peek();
-        if ($token->type === TokenType::Word && isset(self::INTERVAL_UNITS[$token->upper])) {
-            $this->tokens->next();
-
-            return $token->upper;
-        }
-
-        return null;
-    }
-
     /**
      * `INTERVAL expr unit` as a function argument or a window frame bound
      *
@@ -1061,7 +1031,7 @@ final class ExpressionParser
         $start = $this->tokens->getPosition();
         $this->tokens->expectKeyword('INTERVAL');
         $value = $this->parseExpression();
-        $unit = $this->tryIntervalUnit();
+        $unit = $this->tokens->tryKeywordOf(IntervalUnit::class);
         if ($unit === null) {
             throw $this->tokens->error('expected interval unit');
         }
@@ -1302,7 +1272,7 @@ final class ExpressionParser
 
             case 'EXTRACT':
                 $tokens->skip(2);
-                if ($this->tryIntervalUnit() === null) {
+                if ($this->tokens->tryKeywordOf(IntervalUnit::class) === null) {
                     throw $tokens->error('expected interval unit');
                 }
                 $tokens->expectKeyword('FROM');
@@ -1815,7 +1785,7 @@ final class ExpressionParser
                 throw $tokens->error('expected number');
             }
 
-            return $tokens->locate(new UnaryOperation($sign, $this->parseLiteral()), $start);
+            return $tokens->locate(new UnaryOperation(UnaryOperator::from($sign), $this->parseLiteral()), $start);
         }
 
         return $this->parseLiteral();

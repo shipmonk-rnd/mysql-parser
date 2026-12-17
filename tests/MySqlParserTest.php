@@ -25,16 +25,24 @@ use ShipMonk\MySqlParser\Ast\Ddl\Alter\OtherAction;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameIndex;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameTable;
+use ShipMonk\MySqlParser\Ast\Ddl\AlterAlgorithm;
+use ShipMonk\MySqlParser\Ast\Ddl\AlterLock;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CheckDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\ColumnDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateIndexStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateTableStatement;
+use ShipMonk\MySqlParser\Ast\Ddl\DataTypeAttribute;
+use ShipMonk\MySqlParser\Ast\Ddl\DropBehavior;
 use ShipMonk\MySqlParser\Ast\Ddl\DropIndexStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\DropTableStatement;
+use ShipMonk\MySqlParser\Ast\Ddl\DuplicateHandling;
 use ShipMonk\MySqlParser\Ast\Ddl\ForeignKeyDefinition;
+use ShipMonk\MySqlParser\Ast\Ddl\GeneratedColumnStorage;
+use ShipMonk\MySqlParser\Ast\Ddl\IndexAlgorithm;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexKind;
+use ShipMonk\MySqlParser\Ast\Ddl\ReferenceAction;
 use ShipMonk\MySqlParser\Ast\Ddl\RenameTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\TableOption;
 use ShipMonk\MySqlParser\Ast\Ddl\TableOptionValueKind;
@@ -42,6 +50,7 @@ use ShipMonk\MySqlParser\Ast\Ddl\TruncateTableStatement;
 use ShipMonk\MySqlParser\Ast\Expression\Assignment;
 use ShipMonk\MySqlParser\Ast\Expression\Asterisk;
 use ShipMonk\MySqlParser\Ast\Expression\BinaryOperation;
+use ShipMonk\MySqlParser\Ast\Expression\BinaryOperator;
 use ShipMonk\MySqlParser\Ast\Expression\Expression;
 use ShipMonk\MySqlParser\Ast\Expression\FunctionCall;
 use ShipMonk\MySqlParser\Ast\Expression\Identifier;
@@ -53,13 +62,19 @@ use ShipMonk\MySqlParser\Ast\Expression\UnaryOperation;
 use ShipMonk\MySqlParser\Ast\QualifiedName;
 use ShipMonk\MySqlParser\Ast\Query\DerivedTable;
 use ShipMonk\MySqlParser\Ast\Query\JoinedTable;
+use ShipMonk\MySqlParser\Ast\Query\JoinType;
 use ShipMonk\MySqlParser\Ast\Query\ParenthesizedTableReference;
 use ShipMonk\MySqlParser\Ast\Query\SelectItem;
+use ShipMonk\MySqlParser\Ast\Query\SelectOption;
 use ShipMonk\MySqlParser\Ast\Query\SelectSpecification;
 use ShipMonk\MySqlParser\Ast\Query\SetOperation;
+use ShipMonk\MySqlParser\Ast\Query\SetOperator;
+use ShipMonk\MySqlParser\Ast\Query\SetQuantifier;
+use ShipMonk\MySqlParser\Ast\Query\SortDirection;
 use ShipMonk\MySqlParser\Ast\Query\TableName;
 use ShipMonk\MySqlParser\Ast\Query\TableReference;
 use ShipMonk\MySqlParser\Ast\Statement\DeleteStatement;
+use ShipMonk\MySqlParser\Ast\Statement\DmlOption;
 use ShipMonk\MySqlParser\Ast\Statement\GenericStatement;
 use ShipMonk\MySqlParser\Ast\Statement\InsertStatement;
 use ShipMonk\MySqlParser\Ast\Statement\SelectStatement;
@@ -324,8 +339,8 @@ final class MySqlParserTest extends TestCase
         self::assertSame('db', $statement->table->schema);
         self::assertSame('orders', $statement->table->name);
         self::assertSame('db.orders', $statement->table->getFullName());
-        self::assertSame('INPLACE', $statement->algorithm);
-        self::assertSame('NONE', $statement->lock);
+        self::assertSame(AlterAlgorithm::Inplace, $statement->algorithm);
+        self::assertSame(AlterLock::None, $statement->lock);
         self::assertNull($statement->validation);
         self::assertTrue($statement->isInplaceWithoutLock());
         self::assertFalse($statement->isInstant());
@@ -429,7 +444,7 @@ final class MySqlParserTest extends TestCase
         self::assertCount(2, $addIndex->index->parts);
         self::assertSame('note', $addIndex->index->parts[0]->column);
         self::assertSame('10', $addIndex->index->parts[0]->length);
-        self::assertSame('DESC', $addIndex->index->parts[0]->direction);
+        self::assertSame(SortDirection::Desc, $addIndex->index->parts[0]->direction);
 
         self::assertInstanceOf(AddIndex::class, $addUnique);
         self::assertSame(IndexKind::Unique, $addUnique->index->kind);
@@ -448,8 +463,8 @@ final class MySqlParserTest extends TestCase
         self::assertSame(['user_id'], $addNamedForeignKey->foreignKey->columns);
         self::assertSame('users', $addNamedForeignKey->foreignKey->reference->table->name);
         self::assertSame(['id'], $addNamedForeignKey->foreignKey->reference->columns);
-        self::assertSame('CASCADE', $addNamedForeignKey->foreignKey->reference->onDelete);
-        self::assertSame('SET NULL', $addNamedForeignKey->foreignKey->reference->onUpdate);
+        self::assertSame(ReferenceAction::Cascade, $addNamedForeignKey->foreignKey->reference->onDelete);
+        self::assertSame(ReferenceAction::SetNull, $addNamedForeignKey->foreignKey->reference->onUpdate);
 
         self::assertInstanceOf(AddForeignKey::class, $addForeignKey);
         self::assertFalse($addForeignKey->foreignKey->hasConstraintKeyword);
@@ -585,7 +600,7 @@ final class MySqlParserTest extends TestCase
         [$id, $uuid, $name, $state, $createdAt, $total, $ratio, $hidden] = $columns;
 
         self::assertSame('BIGINT', $id->type->name);
-        self::assertSame(['UNSIGNED'], $id->type->attributes);
+        self::assertSame([DataTypeAttribute::Unsigned], $id->type->attributes);
         self::assertTrue($id->autoIncrement);
         self::assertFalse($id->nullable);
 
@@ -609,7 +624,7 @@ final class MySqlParserTest extends TestCase
 
         self::assertNotNull($total->generatedAs);
         self::assertTrue($total->generatedAlways);
-        self::assertSame('STORED', $total->generatedStorage);
+        self::assertSame(GeneratedColumnStorage::Stored, $total->generatedStorage);
         self::assertSame('(`id` * 2)', $total->generatedAs->getSql());
 
         self::assertInstanceOf(Parenthesized::class, $ratio->default);
@@ -627,7 +642,7 @@ final class MySqlParserTest extends TestCase
             [
                 [IndexKind::PrimaryKey, null, null],
                 [IndexKind::Unique, 'UNIQ_uuid', null],
-                [IndexKind::Index, 'IDX_name', 'BTREE'],
+                [IndexKind::Index, 'IDX_name', IndexAlgorithm::Btree],
                 [IndexKind::Index, 'IDX_expr', null],
             ],
             $indexes,
@@ -694,7 +709,7 @@ final class MySqlParserTest extends TestCase
 
         $select = $parser->parseSingleStatement('CREATE TABLE t (a INT) ENGINE=InnoDB IGNORE AS SELECT 1 AS a');
         self::assertInstanceOf(CreateTableStatement::class, $select);
-        self::assertSame('IGNORE', $select->duplicateHandling);
+        self::assertSame(DuplicateHandling::Ignore, $select->duplicateHandling);
         self::assertNotNull($select->query);
         self::assertSame('SELECT 1 AS a', $select->query->getSql());
 
@@ -712,9 +727,42 @@ final class MySqlParserTest extends TestCase
         self::assertInstanceOf(CreateTableStatement::class, $statement);
 
         self::assertSame(
-            [['PRIMARY KEY', 'UNIQUE'], ['KEY', 'UNIQUE KEY'], ['KEY', null], [null, 'UNIQUE'], [null, null]],
+            [[true, true], [true, true], [true, false], [false, true], [false, false]],
             array_map(static fn (ColumnDefinition $column): array => [$column->primaryKey, $column->uniqueKey], $statement->getColumns()),
         );
+    }
+
+    public function testAlgorithmAndLockCanBeQuotedAndMustBeKnown(): void
+    {
+        $parser = new MySqlParser();
+
+        $statement = $parser->parseSingleStatement('ALTER TABLE t ALGORITHM = `inplace`, LOCK DEFAULT, FORCE');
+        self::assertInstanceOf(AlterTableStatement::class, $statement);
+        self::assertSame(AlterAlgorithm::Inplace, $statement->algorithm);
+        self::assertSame(AlterLock::Default, $statement->lock);
+
+        self::assertSyntaxError(
+            static fn (): array => $parser->parse('ALTER TABLE t ALGORITHM = fast, FORCE'),
+            "near 'fast, FORCE' at line 1, column 27: expected DEFAULT or INSTANT or INPLACE or COPY.",
+        );
+        self::assertSyntaxError(
+            static fn (): array => $parser->parse('DROP INDEX i ON t LOCK = 1'),
+            "near '1' at line 1, column 26: expected DEFAULT or NONE or SHARED or EXCLUSIVE.",
+        );
+    }
+
+    public function testOperatorSynonymsAreOneCase(): void
+    {
+        foreach (['a != b' => [BinaryOperator::NotEqual, '!='], 'a || b' => [BinaryOperator::Or, '||'], 'a mod b' => [BinaryOperator::Modulo, 'MOD']] as $sql => [$operator, $symbol]) {
+            $statement = (new MySqlParser())->parseSingleStatement("SELECT {$sql}");
+            self::assertInstanceOf(SelectStatement::class, $statement);
+            self::assertInstanceOf(SelectSpecification::class, $statement->query->body);
+            $expression = $statement->query->body->items[0]->expression;
+
+            self::assertInstanceOf(BinaryOperation::class, $expression);
+            self::assertSame($operator, $expression->operator);
+            self::assertSame($symbol, $expression->symbol);
+        }
     }
 
     public function testIndexAndTableStatements(): void
@@ -725,7 +773,7 @@ final class MySqlParserTest extends TestCase
         self::assertInstanceOf(CreateIndexStatement::class, $createIndex);
         self::assertSame(IndexKind::Unique, $createIndex->index->kind);
         self::assertSame('idx', $createIndex->index->name);
-        self::assertSame('HASH', $createIndex->index->algorithm);
+        self::assertSame(IndexAlgorithm::Hash, $createIndex->index->algorithm);
         self::assertSame('c', $createIndex->index->comment);
         self::assertSame('db.t', $createIndex->table->getFullName());
         self::assertTrue($createIndex->isInplaceWithoutLock());
@@ -733,7 +781,7 @@ final class MySqlParserTest extends TestCase
         $dropIndex = $parser->parseSingleStatement('DROP INDEX idx ON t ALGORITHM=INPLACE');
         self::assertInstanceOf(DropIndexStatement::class, $dropIndex);
         self::assertSame('idx', $dropIndex->index);
-        self::assertSame('INPLACE', $dropIndex->algorithm);
+        self::assertSame(AlterAlgorithm::Inplace, $dropIndex->algorithm);
         self::assertNull($dropIndex->lock);
         self::assertFalse($dropIndex->isInplaceWithoutLock());
 
@@ -741,7 +789,7 @@ final class MySqlParserTest extends TestCase
         self::assertInstanceOf(DropTableStatement::class, $dropTable);
         self::assertTrue($dropTable->temporary);
         self::assertTrue($dropTable->ifExists);
-        self::assertSame('CASCADE', $dropTable->behavior);
+        self::assertSame(DropBehavior::Cascade, $dropTable->behavior);
         self::assertSame(['a', 'db.b'], array_map(static fn (QualifiedName $table): string => $table->getFullName(), $dropTable->tables));
 
         $rename = $parser->parseSingleStatement('RENAME TABLE a TO b, c TO d');
@@ -775,7 +823,7 @@ final class MySqlParserTest extends TestCase
         self::assertNull($query->getInto());
         self::assertSame(['FOR UPDATE SKIP LOCKED'], $query->locking);
         self::assertCount(2, $query->orderBy);
-        self::assertSame('DESC', $query->orderBy[0]->direction);
+        self::assertSame(SortDirection::Desc, $query->orderBy[0]->direction);
         self::assertNull($query->orderBy[1]->direction);
         self::assertNotNull($query->limit);
         self::assertSame('10', $query->limit->count->getSql());
@@ -783,7 +831,7 @@ final class MySqlParserTest extends TestCase
 
         $body = $query->body;
         self::assertInstanceOf(SelectSpecification::class, $body);
-        self::assertSame(['DISTINCT'], $body->options);
+        self::assertSame([SelectOption::Distinct], $body->options);
         self::assertCount(3, $body->items);
 
         self::assertSame('id', $body->items[0]->alias);
@@ -802,20 +850,20 @@ final class MySqlParserTest extends TestCase
 
         self::assertCount(1, $body->from);
         self::assertInstanceOf(JoinedTable::class, $body->from[0]);
-        self::assertSame('JOIN', $body->from[0]->type);
+        self::assertSame(JoinType::Join, $body->from[0]->type);
         self::assertInstanceOf(TableName::class, $body->from[0]->left);
         self::assertSame('orders', $body->from[0]->left->name->name);
         self::assertSame('o', $body->from[0]->left->alias);
         self::assertSame('u.id = o.user_id', $body->from[0]->on?->getSql());
 
         self::assertInstanceOf(BinaryOperation::class, $body->where);
-        self::assertSame('AND', $body->where->operator);
+        self::assertSame(BinaryOperator::And, $body->where->operator);
         self::assertInstanceOf(BinaryOperation::class, $body->where->left);
         self::assertInstanceOf(Placeholder::class, $body->where->left->right);
         self::assertSame('state', $body->where->left->right->name);
         self::assertInstanceOf(Parenthesized::class, $body->where->right);
         self::assertInstanceOf(BinaryOperation::class, $body->where->right->expression);
-        self::assertSame('OR', $body->where->right->expression->operator);
+        self::assertSame(BinaryOperator::Or, $body->where->right->expression->operator);
 
         self::assertCount(1, $body->groupBy);
         self::assertSame('total > 1', $body->having?->getSql());
@@ -828,10 +876,10 @@ final class MySqlParserTest extends TestCase
         $union = $parser->parseSingleStatement('SELECT 1 UNION ALL SELECT 2 INTERSECT SELECT 3 ORDER BY 1');
         self::assertInstanceOf(SelectStatement::class, $union);
         self::assertInstanceOf(SetOperation::class, $union->query->body);
-        self::assertSame('UNION', $union->query->body->operator);
-        self::assertSame('ALL', $union->query->body->quantifier);
+        self::assertSame(SetOperator::Union, $union->query->body->operator);
+        self::assertSame(SetQuantifier::All, $union->query->body->quantifier);
         self::assertInstanceOf(SetOperation::class, $union->query->body->right);
-        self::assertSame('INTERSECT', $union->query->body->right->operator);
+        self::assertSame(SetOperator::Intersect, $union->query->body->right->operator);
         self::assertCount(1, $union->query->orderBy);
 
         $with = $parser->parseSingleStatement('WITH RECURSIVE c (n) AS (SELECT 1) SELECT n FROM c');
@@ -1006,7 +1054,7 @@ final class MySqlParserTest extends TestCase
         yield ['- - a', '(- (- a))'];
         yield ['!a + b', '((! a) + b)'];
         yield ['a = b + c', '(a = (b + c))'];
-        yield ['a DIV b MOD c % d', '(((a DIV b) MOD c) % d)'];
+        yield ['a DIV b MOD c % d', '(((a DIV b) % c) % d)'];
         yield ['a = 1 OR b = 2 AND c = 3', '((a = 1) OR ((b = 2) AND (c = 3)))'];
         yield ['BINARY a = b', '((BINARY a) = b)'];
         yield ['(a OR b) AND c', '(((a OR b)) AND c)'];
@@ -1061,7 +1109,7 @@ final class MySqlParserTest extends TestCase
         self::assertSame('v', $assignment->variable->name);
 
         self::assertInstanceOf(BinaryOperation::class, $or);
-        self::assertSame('OR', $or->operator);
+        self::assertSame(BinaryOperator::Or, $or->operator);
         self::assertSame('||', $or->symbol);
 
         self::assertInstanceOf(Literal::class, $date);
@@ -1083,7 +1131,7 @@ final class MySqlParserTest extends TestCase
         $insert = $parser->parseSingleStatement('INSERT IGNORE INTO db.t (a, b) VALUES (1, DEFAULT), (?, :b) ON DUPLICATE KEY UPDATE b = VALUES(b)');
         self::assertInstanceOf(InsertStatement::class, $insert);
         self::assertFalse($insert->isReplace);
-        self::assertSame(['IGNORE'], $insert->options);
+        self::assertSame([DmlOption::Ignore], $insert->options);
         self::assertSame('db.t', $insert->table->getFullName());
         self::assertNotNull($insert->columns);
         self::assertCount(2, $insert->columns);
@@ -1229,8 +1277,8 @@ final class MySqlParserTest extends TestCase
     private static function describe(Expression $expression): string
     {
         return match (true) {
-            $expression instanceof BinaryOperation => '(' . self::describe($expression->left) . " {$expression->operator} " . self::describe($expression->right) . ')',
-            $expression instanceof UnaryOperation => "({$expression->operator} " . self::describe($expression->operand) . ')',
+            $expression instanceof BinaryOperation => '(' . self::describe($expression->left) . " {$expression->operator->value} " . self::describe($expression->right) . ')',
+            $expression instanceof UnaryOperation => "({$expression->operator->value} " . self::describe($expression->operand) . ')',
             $expression instanceof Parenthesized => '(' . self::describe($expression->expression) . ')',
             default => $expression->getSql(),
         };
@@ -1261,7 +1309,7 @@ final class MySqlParserTest extends TestCase
                 default => '',
             };
 
-            return '(' . self::describeTableReference($reference->left) . " {$reference->type} " . self::describeTableReference($reference->right) . $condition . ')';
+            return '(' . self::describeTableReference($reference->left) . " {$reference->type->value} " . self::describeTableReference($reference->right) . $condition . ')';
         }
 
         return match (true) {

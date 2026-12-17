@@ -14,7 +14,6 @@ final class IndexDefinition extends TableElement
      * @param bool                      $hasConstraintKeyword true when the definition starts with CONSTRAINT
      * @param string|null               $constraintName       name after CONSTRAINT
      * @param non-empty-list<IndexPart> $parts
-     * @param string|null               $algorithm            `BTREE`, `HASH` or `RTREE`
      * @param bool|null                 $visible              true for VISIBLE, false for INVISIBLE, null when not given
      */
     public function __construct(
@@ -23,7 +22,7 @@ final class IndexDefinition extends TableElement
         public readonly ?string $constraintName,
         public readonly ?string $name,
         public readonly array $parts,
-        public readonly ?string $algorithm,
+        public readonly ?IndexAlgorithm $algorithm,
         public readonly ?string $keyBlockSize,
         public readonly ?string $comment,
         public readonly ?bool $visible,

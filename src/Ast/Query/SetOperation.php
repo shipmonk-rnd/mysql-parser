@@ -10,14 +10,10 @@ namespace ShipMonk\MySqlParser\Ast\Query;
 final class SetOperation extends QueryBody
 {
 
-    /**
-     * @param string      $operator   `UNION`, `EXCEPT` or `INTERSECT`
-     * @param string|null $quantifier `ALL` or `DISTINCT`
-     */
     public function __construct(
         public readonly QueryBody $left,
-        public readonly string $operator,
-        public readonly ?string $quantifier,
+        public readonly SetOperator $operator,
+        public readonly ?SetQuantifier $quantifier,
         public readonly QueryBody $right,
     )
     {

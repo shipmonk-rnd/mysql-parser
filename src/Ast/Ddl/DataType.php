@@ -14,10 +14,10 @@ final class DataType extends Node
 {
 
     /**
-     * @param string        $name       upper-case type name as written, e.g. `VARCHAR`, `INTEGER`, `DOUBLE PRECISION`, `NATIONAL CHAR VARYING`
-     * @param list<string>  $parameters length, or precision and scale, as written
-     * @param list<Literal> $values     values of ENUM and SET: string, hexadecimal or bit literals
-     * @param list<string>  $attributes upper-case attributes in the source order: `SIGNED`, `UNSIGNED`, `ZEROFILL`, `ASCII`, `UNICODE`, `BYTE`, `BINARY`
+     * @param string                  $name       upper-case type name as written, e.g. `VARCHAR`, `INTEGER`, `DOUBLE PRECISION`, `NATIONAL CHAR VARYING`
+     * @param list<string>            $parameters length, or precision and scale, as written
+     * @param list<Literal>           $values     values of ENUM and SET: string, hexadecimal or bit literals
+     * @param list<DataTypeAttribute> $attributes attributes in the source order
      */
     public function __construct(
         public readonly string $name,
@@ -39,7 +39,7 @@ final class DataType extends Node
 
     public function isUnsigned(): bool
     {
-        return in_array('UNSIGNED', $this->attributes, true);
+        return in_array(DataTypeAttribute::Unsigned, $this->attributes, true);
     }
 
 }

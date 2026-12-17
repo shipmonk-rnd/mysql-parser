@@ -2,6 +2,7 @@
 
 namespace ShipMonk\MySqlParser\Parser;
 
+use ShipMonk\MySqlParser\Ast\Expression\IntervalUnit;
 use ShipMonk\MySqlParser\Ast\Statement\GenericStatement;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
 use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
@@ -446,7 +447,7 @@ final class SchemaDdlParser
 
         $tokens->expectKeyword('EVERY');
         $expressions->parseExpression();
-        if ($expressions->tryIntervalUnit() === null) {
+        if ($tokens->tryKeywordOf(IntervalUnit::class) === null) {
             throw $tokens->error('expected interval unit');
         }
         if ($tokens->tryKeyword('STARTS')) {

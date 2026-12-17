@@ -11,12 +11,9 @@ use ShipMonk\MySqlParser\Ast\Node;
 final class OrderByItem extends Node
 {
 
-    /**
-     * @param string|null $direction `ASC` or `DESC`
-     */
     public function __construct(
         public readonly Expression $expression,
-        public readonly ?string $direction,
+        public readonly ?SortDirection $direction,
     )
     {
     }

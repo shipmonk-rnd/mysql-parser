@@ -16,11 +16,11 @@ final class CreateTableStatement extends Statement
 {
 
     /**
-     * @param list<TableElement>   $elements          columns, indexes and constraints; empty when the statement has no definition list
-     * @param list<TableOption>    $options
-     * @param QualifiedName|null   $like              table of the `LIKE table` form
-     * @param string|null          $duplicateHandling `IGNORE` or `REPLACE` before the query
-     * @param QueryExpression|null $query             query of the `CREATE TABLE ... SELECT` form
+     * @param list<TableElement>     $elements          columns, indexes and constraints; empty when the statement has no definition list
+     * @param list<TableOption>      $options
+     * @param QualifiedName|null     $like              table of the `LIKE table` form
+     * @param DuplicateHandling|null $duplicateHandling keyword before the query
+     * @param QueryExpression|null   $query             query of the `CREATE TABLE ... SELECT` form
      */
     public function __construct(
         public readonly QualifiedName $table,
@@ -30,7 +30,7 @@ final class CreateTableStatement extends Statement
         public readonly array $options,
         public readonly ?PartitioningClause $partitioning,
         public readonly ?QualifiedName $like,
-        public readonly ?string $duplicateHandling,
+        public readonly ?DuplicateHandling $duplicateHandling,
         public readonly ?QueryExpression $query,
     )
     {

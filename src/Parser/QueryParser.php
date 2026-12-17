@@ -15,7 +15,9 @@ use ShipMonk\MySqlParser\Ast\Query\CommonTableExpression;
 use ShipMonk\MySqlParser\Ast\Query\DerivedTable;
 use ShipMonk\MySqlParser\Ast\Query\ExplicitTable;
 use ShipMonk\MySqlParser\Ast\Query\IntoClause;
+use ShipMonk\MySqlParser\Ast\Query\IntoTarget;
 use ShipMonk\MySqlParser\Ast\Query\JoinedTable;
+use ShipMonk\MySqlParser\Ast\Query\JoinType;
 use ShipMonk\MySqlParser\Ast\Query\JsonTable;
 use ShipMonk\MySqlParser\Ast\Query\LimitClause;
 use ShipMonk\MySqlParser\Ast\Query\OrderByItem;
@@ -24,8 +26,12 @@ use ShipMonk\MySqlParser\Ast\Query\ParenthesizedTableReference;
 use ShipMonk\MySqlParser\Ast\Query\QueryBody;
 use ShipMonk\MySqlParser\Ast\Query\QueryExpression;
 use ShipMonk\MySqlParser\Ast\Query\SelectItem;
+use ShipMonk\MySqlParser\Ast\Query\SelectOption;
 use ShipMonk\MySqlParser\Ast\Query\SelectSpecification;
 use ShipMonk\MySqlParser\Ast\Query\SetOperation;
+use ShipMonk\MySqlParser\Ast\Query\SetOperator;
+use ShipMonk\MySqlParser\Ast\Query\SetQuantifier;
+use ShipMonk\MySqlParser\Ast\Query\SortDirection;
 use ShipMonk\MySqlParser\Ast\Query\TableName;
 use ShipMonk\MySqlParser\Ast\Query\TableReference;
 use ShipMonk\MySqlParser\Ast\Query\TableValueConstructor;
@@ -42,18 +48,6 @@ use function substr;
  */
 final class QueryParser
 {
-
-    private const SELECT_OPTIONS = [
-        'ALL' => true,
-        'DISTINCT' => true,
-        'HIGH_PRIORITY' => true,
-        'STRAIGHT_JOIN' => true,
-        'SQL_SMALL_RESULT' => true,
-        'SQL_BIG_RESULT' => true,
-        'SQL_BUFFER_RESULT' => true,
-        'SQL_CALC_FOUND_ROWS' => true,
-        'SQL_NO_CACHE' => true,
-    ];
 
     private const JOIN_KEYWORDS = [
         'JOIN' => true,
@@ -192,8 +186,8 @@ final class QueryParser
 
         while ($tokens->isAnyKeyword('UNION', 'EXCEPT')) {
             $this->assertNoTrailingInto($left);
-            $operator = $tokens->next()->upper;
-            $quantifier = $tokens->tryAnyKeyword('ALL', 'DISTINCT');
+            $operator = SetOperator::from($tokens->next()->upper);
+            $quantifier = $tokens->tryKeywordOf(SetQuantifier::class);
             $right = $this->parseQueryTerm(topLevel: false);
             $left = $tokens->locate(new SetOperation($left, $operator, $quantifier, $right), $start);
         }
@@ -213,9 +207,9 @@ final class QueryParser
         while ($tokens->isKeyword('INTERSECT')) {
             $this->assertNoTrailingInto($left);
             $tokens->next();
-            $quantifier = $tokens->tryAnyKeyword('ALL', 'DISTINCT');
+            $quantifier = $tokens->tryKeywordOf(SetQuantifier::class);
             $right = $this->parseQueryPrimary(topLevel: false);
-            $left = $tokens->locate(new SetOperation($left, 'INTERSECT', $quantifier, $right), $start);
+            $left = $tokens->locate(new SetOperation($left, SetOperator::Intersect, $quantifier, $right), $start);
         }
 
         return $left;
@@ -320,8 +314,8 @@ final class QueryParser
         $tokens->tryType(TokenType::OptimizerHint);
 
         $options = [];
-        while ($tokens->isType(TokenType::Word) && isset(self::SELECT_OPTIONS[$tokens->peek()->upper])) {
-            $options[] = $tokens->next()->upper;
+        while (($option = $tokens->tryKeywordOf(SelectOption::class)) !== null) {
+            $options[] = $option;
         }
 
         $items = [];
@@ -434,7 +428,7 @@ final class QueryParser
         do {
             $start = $tokens->getPosition();
             $expression = $this->session->expressions->parseExpression();
-            $direction = $tokens->tryAnyKeyword('ASC', 'DESC');
+            $direction = $tokens->tryKeywordOf(SortDirection::class);
             $items[] = $tokens->locate(new OrderByItem($expression, $direction), $start);
         } while ($tokens->trySymbol(','));
 
@@ -504,13 +498,13 @@ final class QueryParser
             }
             $this->parseFieldAndLineOptions();
 
-            return $tokens->locate(new IntoClause('OUTFILE'), $start);
+            return $tokens->locate(new IntoClause(IntoTarget::Outfile), $start);
         }
 
         if ($tokens->tryKeyword('DUMPFILE')) {
             $tokens->expectString('file name');
 
-            return $tokens->locate(new IntoClause('DUMPFILE'), $start);
+            return $tokens->locate(new IntoClause(IntoTarget::Dumpfile), $start);
         }
 
         do {
@@ -519,7 +513,7 @@ final class QueryParser
             }
         } while ($tokens->trySymbol(','));
 
-        return $tokens->locate(new IntoClause('VARIABLES'), $start);
+        return $tokens->locate(new IntoClause(IntoTarget::Variables), $start);
     }
 
     /**
@@ -840,31 +834,27 @@ final class QueryParser
 
         if ($tokens->tryKeyword('NATURAL')) {
             $isNatural = true;
-            $type = 'NATURAL';
-            $side = $tokens->tryAnyKeyword('LEFT', 'RIGHT');
-            if ($side !== null) {
-                $tokens->tryKeyword('OUTER');
-                $type .= " {$side}";
-            } else {
-                $tokens->tryKeyword('INNER');
-            }
+            $type = match ($tokens->tryAnyKeyword('LEFT', 'RIGHT')) {
+                'LEFT' => JoinType::NaturalLeft,
+                'RIGHT' => JoinType::NaturalRight,
+                default => JoinType::Natural,
+            };
+            $tokens->tryKeyword($type === JoinType::Natural ? 'INNER' : 'OUTER');
             $tokens->expectKeyword('JOIN');
-            $type .= ' JOIN';
         } elseif ($tokens->tryKeyword('STRAIGHT_JOIN')) {
-            $type = 'STRAIGHT_JOIN';
+            $type = JoinType::Straight;
         } elseif ($tokens->tryKeyword('JOIN')) {
-            $type = 'JOIN';
+            $type = JoinType::Join;
         } elseif ($tokens->tryKeyword('INNER')) {
             $tokens->expectKeyword('JOIN');
-            $type = 'INNER JOIN';
+            $type = JoinType::Inner;
         } elseif ($tokens->tryKeyword('CROSS')) {
             $tokens->expectKeyword('JOIN');
-            $type = 'CROSS JOIN';
+            $type = JoinType::Cross;
         } else {
-            $side = $tokens->expectAnyKeyword('LEFT', 'RIGHT');
+            $type = $tokens->expectAnyKeyword('LEFT', 'RIGHT') === 'LEFT' ? JoinType::Left : JoinType::Right;
             $tokens->tryKeyword('OUTER');
             $tokens->expectKeyword('JOIN');
-            $type = "{$side} JOIN";
             $isOuter = true;
         }
 
@@ -899,7 +889,7 @@ final class QueryParser
      */
     private function joinLeftmostTable(
         TableReference $left,
-        string $type,
+        JoinType $type,
         TableReference $right,
         int $start,
     ): JoinedTable

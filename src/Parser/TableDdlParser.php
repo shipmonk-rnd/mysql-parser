@@ -2,6 +2,7 @@
 
 namespace ShipMonk\MySqlParser\Parser;
 
+use BackedEnum;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddCheck;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddColumns;
@@ -25,19 +26,29 @@ use ShipMonk\MySqlParser\Ast\Ddl\Alter\OtherAction;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameIndex;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameTable;
+use ShipMonk\MySqlParser\Ast\Ddl\AlterAlgorithm;
+use ShipMonk\MySqlParser\Ast\Ddl\AlterLock;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CheckDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\ColumnDefinition;
+use ShipMonk\MySqlParser\Ast\Ddl\ColumnFormat;
+use ShipMonk\MySqlParser\Ast\Ddl\ColumnStorage;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateIndexStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateTableStatement;
+use ShipMonk\MySqlParser\Ast\Ddl\DropBehavior;
 use ShipMonk\MySqlParser\Ast\Ddl\DropIndexStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\DropTableStatement;
+use ShipMonk\MySqlParser\Ast\Ddl\DuplicateHandling;
 use ShipMonk\MySqlParser\Ast\Ddl\ForeignKeyDefinition;
+use ShipMonk\MySqlParser\Ast\Ddl\GeneratedColumnStorage;
+use ShipMonk\MySqlParser\Ast\Ddl\IndexAlgorithm;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexKind;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexPart;
 use ShipMonk\MySqlParser\Ast\Ddl\PartitioningClause;
+use ShipMonk\MySqlParser\Ast\Ddl\ReferenceAction;
 use ShipMonk\MySqlParser\Ast\Ddl\ReferenceDefinition;
+use ShipMonk\MySqlParser\Ast\Ddl\ReferenceMatch;
 use ShipMonk\MySqlParser\Ast\Ddl\RenameTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\TableElement;
 use ShipMonk\MySqlParser\Ast\Ddl\TableOption;
@@ -46,8 +57,10 @@ use ShipMonk\MySqlParser\Ast\Ddl\TruncateTableStatement;
 use ShipMonk\MySqlParser\Ast\Expression\Expression;
 use ShipMonk\MySqlParser\Ast\Expression\Parenthesized;
 use ShipMonk\MySqlParser\Ast\QualifiedName;
+use ShipMonk\MySqlParser\Ast\Query\SortDirection;
 use ShipMonk\MySqlParser\Lexer\TokenType;
 use ShipMonk\MySqlParser\SqlSyntaxException;
+use function array_column;
 use function array_map;
 use function array_pop;
 use function assert;
@@ -199,7 +212,7 @@ final class TableDdlParser
         }
 
         if ($tokens->isAnyKeyword('IGNORE', 'REPLACE')) {
-            $duplicateHandling = $tokens->next()->upper;
+            $duplicateHandling = DuplicateHandling::from($tokens->next()->upper);
             $tokens->tryKeyword('AS');
             $query = $queries->parseQueryExpression();
         } elseif ($tokens->tryKeyword('AS') || $queries->isQueryStart() || $tokens->isSymbol('(')) {
@@ -374,7 +387,7 @@ final class TableDdlParser
 
         if ($hasType) {
             if ($tokens->tryKeyword('USING') || ($name !== null && $tokens->tryKeyword('TYPE'))) {
-                $algorithm = $tokens->expectAnyKeyword('BTREE', 'RTREE', 'HASH');
+                $algorithm = $tokens->expectKeywordOf(IndexAlgorithm::class);
             }
         }
 
@@ -412,7 +425,7 @@ final class TableDdlParser
                 }
             }
 
-            $direction = $tokens->tryAnyKeyword('ASC', 'DESC');
+            $direction = $tokens->tryKeywordOf(SortDirection::class);
             $parts[] = $tokens->locate(new IndexPart($column, $expression, $length, $direction), $start);
         } while ($tokens->trySymbol(','));
 
@@ -431,7 +444,7 @@ final class TableDdlParser
         ?string $constraintName,
         ?string $name,
         array $parts,
-        ?string $algorithm,
+        ?IndexAlgorithm $algorithm,
     ): IndexDefinition
     {
         $tokens = $this->tokens;
@@ -462,7 +475,7 @@ final class TableDdlParser
                 $tokens->expectKeyword('PARSER');
                 $parser = $tokens->expectIdentifier('parser name');
             } elseif ($kind !== IndexKind::Fulltext && $kind !== IndexKind::Spatial && $tokens->tryAnyKeyword('USING', 'TYPE') !== null) {
-                $algorithm = $tokens->expectAnyKeyword('BTREE', 'RTREE', 'HASH');
+                $algorithm = $tokens->expectKeywordOf(IndexAlgorithm::class);
             } else {
                 break;
             }
@@ -536,7 +549,7 @@ final class TableDdlParser
 
         $match = null;
         if ($tokens->tryKeyword('MATCH')) {
-            $match = $tokens->expectAnyKeyword('FULL', 'PARTIAL', 'SIMPLE');
+            $match = $tokens->expectKeywordOf(ReferenceMatch::class);
         }
 
         $onDelete = null;
@@ -549,12 +562,12 @@ final class TableDdlParser
             $tokens->skip(2);
 
             if ($tokens->tryKeyword('SET')) {
-                $action = 'SET ' . $tokens->expectAnyKeyword('NULL', 'DEFAULT');
+                $action = $tokens->expectAnyKeyword('NULL', 'DEFAULT') === 'NULL' ? ReferenceAction::SetNull : ReferenceAction::SetDefault;
             } elseif ($tokens->tryKeyword('NO')) {
                 $tokens->expectKeyword('ACTION');
-                $action = 'NO ACTION';
+                $action = ReferenceAction::NoAction;
             } else {
-                $action = $tokens->expectAnyKeyword('RESTRICT', 'CASCADE');
+                $action = ReferenceAction::from($tokens->expectAnyKeyword('RESTRICT', 'CASCADE'));
             }
 
             if ($isDelete) {
@@ -587,8 +600,8 @@ final class TableDdlParser
         $onUpdate = null;
         $autoIncrement = false;
         $serialDefaultValue = false;
-        $primaryKey = null;
-        $uniqueKey = null;
+        $primaryKey = false;
+        $uniqueKey = false;
         $comment = null;
         $collation = null;
         $columnFormat = null;
@@ -617,7 +630,7 @@ final class TableDdlParser
             $tokens->expectSymbol('(');
             $generatedAs = $expressions->parseExpression();
             $tokens->expectSymbol(')');
-            $generatedStorage = $tokens->tryAnyKeyword('VIRTUAL', 'STORED');
+            $generatedStorage = $tokens->tryKeywordOf(GeneratedColumnStorage::class);
         }
 
         $lastWasCheck = false;
@@ -691,17 +704,18 @@ final class TableDdlParser
                 case 'PRIMARY':
                     $tokens->next();
                     $tokens->expectKeyword('KEY');
-                    $primaryKey = 'PRIMARY KEY';
+                    $primaryKey = true;
                     continue 2;
 
                 case 'KEY':
                     $tokens->next();
-                    $primaryKey = 'KEY';
+                    $primaryKey = true;
                     continue 2;
 
                 case 'UNIQUE':
                     $tokens->next();
-                    $uniqueKey = $tokens->tryKeyword('KEY') ? 'UNIQUE KEY' : 'UNIQUE';
+                    $tokens->tryKeyword('KEY');
+                    $uniqueKey = true;
                     continue 2;
 
                 case 'COMMENT':
@@ -716,12 +730,12 @@ final class TableDdlParser
 
                 case 'COLUMN_FORMAT':
                     $tokens->next();
-                    $columnFormat = $tokens->expectAnyKeyword('DEFAULT', 'FIXED', 'DYNAMIC');
+                    $columnFormat = $tokens->expectKeywordOf(ColumnFormat::class);
                     continue 2;
 
                 case 'STORAGE':
                     $tokens->next();
-                    $storage = $tokens->expectAnyKeyword('DEFAULT', 'DISK', 'MEMORY');
+                    $storage = $tokens->expectKeywordOf(ColumnStorage::class);
                     continue 2;
 
                 case 'SRID':
@@ -1280,14 +1294,14 @@ final class TableDdlParser
                 if ($tokens->isKeyword('ALGORITHM')) {
                     $tokens->next();
                     $tokens->trySymbol('=');
-                    $algorithm = $tokens->tryKeyword('DEFAULT') ? 'DEFAULT' : strtoupper($tokens->expectIdentifier('algorithm'));
+                    $algorithm = $this->parseIdentifierOf(AlterAlgorithm::class);
                     continue;
                 }
 
                 if ($tokens->isKeyword('LOCK')) {
                     $tokens->next();
                     $tokens->trySymbol('=');
-                    $lock = $tokens->tryKeyword('DEFAULT') ? 'DEFAULT' : strtoupper($tokens->expectIdentifier('lock type'));
+                    $lock = $this->parseIdentifierOf(AlterLock::class);
                     continue;
                 }
 
@@ -1677,7 +1691,7 @@ final class TableDdlParser
 
         $algorithm = null;
         if ($kind !== IndexKind::Fulltext && $kind !== IndexKind::Spatial && $tokens->tryAnyKeyword('USING', 'TYPE') !== null) {
-            $algorithm = $tokens->expectAnyKeyword('BTREE', 'RTREE', 'HASH');
+            $algorithm = $tokens->expectKeywordOf(IndexAlgorithm::class);
         }
 
         $tokens->expectKeyword('ON');
@@ -1695,7 +1709,7 @@ final class TableDdlParser
     /**
      * opt_index_lock_and_algorithm: ALGORITHM and LOCK in any order, each at most once
      *
-     * @return array{string|null, string|null} algorithm and lock
+     * @return array{AlterAlgorithm|null, AlterLock|null}
      *
      * @throws SqlSyntaxException
      */
@@ -1708,14 +1722,39 @@ final class TableDdlParser
         while (true) {
             if ($algorithm === null && $tokens->tryKeyword('ALGORITHM')) {
                 $tokens->trySymbol('=');
-                $algorithm = $tokens->tryKeyword('DEFAULT') ? 'DEFAULT' : strtoupper($tokens->expectIdentifier('algorithm'));
+                $algorithm = $this->parseIdentifierOf(AlterAlgorithm::class);
             } elseif ($lock === null && $tokens->tryKeyword('LOCK')) {
                 $tokens->trySymbol('=');
-                $lock = $tokens->tryKeyword('DEFAULT') ? 'DEFAULT' : strtoupper($tokens->expectIdentifier('lock type'));
+                $lock = $this->parseIdentifierOf(AlterLock::class);
             } else {
                 return [$algorithm, $lock];
             }
         }
+    }
+
+    /**
+     * Value of ALGORITHM or LOCK: an identifier, which can be quoted, or the keyword DEFAULT
+     *
+     * @param class-string<T> $enum
+     * @return T
+     *
+     * @template T of BackedEnum
+     *
+     * @throws SqlSyntaxException
+     */
+    private function parseIdentifierOf(string $enum): BackedEnum
+    {
+        $tokens = $this->tokens;
+        $position = $tokens->getPosition();
+        $name = $tokens->tryKeyword('DEFAULT') ? 'DEFAULT' : $tokens->tryIdentifier();
+        $case = $name === null ? null : $enum::tryFrom(strtoupper($name));
+
+        if ($case === null) {
+            $tokens->rewind($position);
+            throw $tokens->error('expected ' . implode(' or ', array_column($enum::cases(), 'value')));
+        }
+
+        return $case;
     }
 
     /**
@@ -1751,7 +1790,7 @@ final class TableDdlParser
             $tables[] = $this->session->queries->parseQualifiedName();
         } while ($tokens->trySymbol(','));
 
-        $behavior = $tokens->tryAnyKeyword('RESTRICT', 'CASCADE');
+        $behavior = $tokens->tryKeywordOf(DropBehavior::class);
 
         return $tokens->locate(new DropTableStatement($tables, $temporary, $ifExists, $behavior), $start);
     }

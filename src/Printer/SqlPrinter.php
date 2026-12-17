@@ -228,7 +228,7 @@ final class SqlPrinter
 
         if ($statement->query !== null) {
             if ($statement->duplicateHandling !== null) {
-                $result .= "\n" . $statement->duplicateHandling;
+                $result .= "\n" . $statement->duplicateHandling->value;
             }
             $result .= "\nAS " . $this->formatSource($statement->query->getSql(), breakClauses: true);
         }
@@ -257,7 +257,7 @@ final class SqlPrinter
         if ($column->generatedAs !== null) {
             $result .= ' GENERATED ALWAYS AS (' . $this->printExpression($column->generatedAs) . ')';
             if ($column->generatedStorage !== null) {
-                $result .= ' ' . $column->generatedStorage;
+                $result .= ' ' . $column->generatedStorage->value;
             }
         }
 
@@ -287,13 +287,13 @@ final class SqlPrinter
             $result .= ' ON UPDATE ' . $this->printExpression($column->onUpdate);
         }
         if ($column->columnFormat !== null) {
-            $result .= ' COLUMN_FORMAT ' . $column->columnFormat;
+            $result .= ' COLUMN_FORMAT ' . $column->columnFormat->value;
         }
-        if ($column->primaryKey !== null) {
-            $result .= ' ' . $column->primaryKey;
+        if ($column->primaryKey) {
+            $result .= ' PRIMARY KEY';
         }
-        if ($column->uniqueKey !== null) {
-            $result .= ' ' . $column->uniqueKey;
+        if ($column->uniqueKey) {
+            $result .= ' UNIQUE';
         }
         if ($column->comment !== null) {
             $result .= ' COMMENT ' . $this->printString($column->comment);
@@ -305,7 +305,7 @@ final class SqlPrinter
             $result .= ' SECONDARY_ENGINE_ATTRIBUTE ' . $this->printString($column->secondaryEngineAttribute);
         }
         if ($column->storage !== null) {
-            $result .= ' STORAGE ' . $column->storage;
+            $result .= ' STORAGE ' . $column->storage->value;
         }
         foreach ($column->checks as $check) {
             $result .= ' ' . $this->printCheckDefinition($check);
@@ -329,7 +329,7 @@ final class SqlPrinter
         }
 
         foreach ($type->attributes as $attribute) {
-            $result .= ' ' . $attribute;
+            $result .= ' ' . $attribute->value;
         }
 
         if ($type->charset !== null) {
@@ -380,7 +380,7 @@ final class SqlPrinter
         $result = '(' . implode(', ', array_map($this->printIndexPart(...), $index->parts)) . ')';
 
         if ($index->algorithm !== null) {
-            $result .= ' USING ' . $index->algorithm;
+            $result .= ' USING ' . $index->algorithm->value;
         }
         if ($index->keyBlockSize !== null) {
             $result .= ' KEY_BLOCK_SIZE ' . $index->keyBlockSize;
@@ -421,7 +421,7 @@ final class SqlPrinter
             $result .= '(' . $part->length . ')';
         }
         if ($part->direction !== null) {
-            $result .= ' ' . $part->direction;
+            $result .= ' ' . $part->direction->value;
         }
 
         return $result;
@@ -453,13 +453,13 @@ final class SqlPrinter
             $result .= ' (' . $this->printNames($reference->columns) . ')';
         }
         if ($reference->match !== null) {
-            $result .= ' MATCH ' . $reference->match;
+            $result .= ' MATCH ' . $reference->match->value;
         }
         if ($reference->onDelete !== null) {
-            $result .= ' ON DELETE ' . $reference->onDelete;
+            $result .= ' ON DELETE ' . $reference->onDelete->value;
         }
         if ($reference->onUpdate !== null) {
-            $result .= ' ON UPDATE ' . $reference->onUpdate;
+            $result .= ' ON UPDATE ' . $reference->onUpdate->value;
         }
 
         return $result;
@@ -520,10 +520,10 @@ final class SqlPrinter
 
         $modifiers = [];
         if ($statement->algorithm !== null) {
-            $modifiers[] = 'ALGORITHM ' . $statement->algorithm;
+            $modifiers[] = 'ALGORITHM ' . $statement->algorithm->value;
         }
         if ($statement->lock !== null) {
-            $modifiers[] = 'LOCK ' . $statement->lock;
+            $modifiers[] = 'LOCK ' . $statement->lock->value;
         }
         if ($statement->validation !== null) {
             $modifiers[] = $statement->validation ? 'WITH VALIDATION' : 'WITHOUT VALIDATION';
@@ -623,10 +623,10 @@ final class SqlPrinter
             . ' ' . $this->printIndexTail($statement->index);
 
         if ($statement->algorithm !== null) {
-            $result .= ' ALGORITHM ' . $statement->algorithm;
+            $result .= ' ALGORITHM ' . $statement->algorithm->value;
         }
         if ($statement->lock !== null) {
-            $result .= ' LOCK ' . $statement->lock;
+            $result .= ' LOCK ' . $statement->lock->value;
         }
 
         return $result;
@@ -637,10 +637,10 @@ final class SqlPrinter
         $result = 'DROP INDEX ' . $this->printName($statement->index) . ' ON ' . $this->printQualifiedName($statement->table);
 
         if ($statement->algorithm !== null) {
-            $result .= ' ALGORITHM ' . $statement->algorithm;
+            $result .= ' ALGORITHM ' . $statement->algorithm->value;
         }
         if ($statement->lock !== null) {
-            $result .= ' LOCK ' . $statement->lock;
+            $result .= ' LOCK ' . $statement->lock->value;
         }
 
         return $result;
@@ -659,7 +659,7 @@ final class SqlPrinter
         $result .= implode(', ', array_map($this->printQualifiedName(...), $statement->tables));
 
         if ($statement->behavior !== null) {
-            $result .= ' ' . $statement->behavior;
+            $result .= ' ' . $statement->behavior->value;
         }
 
         return $result;

@@ -14,13 +14,12 @@ final class DropTableStatement extends Statement
 
     /**
      * @param non-empty-list<QualifiedName> $tables
-     * @param string|null                   $behavior `RESTRICT` or `CASCADE`
      */
     public function __construct(
         public readonly array $tables,
         public readonly bool $temporary,
         public readonly bool $ifExists,
-        public readonly ?string $behavior,
+        public readonly ?DropBehavior $behavior,
     )
     {
         parent::__construct(StatementKind::DropTable);

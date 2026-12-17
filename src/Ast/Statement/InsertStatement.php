@@ -16,7 +16,7 @@ final class InsertStatement extends Statement
 {
 
     /**
-     * @param list<string>           $options              upper-case options: `LOW_PRIORITY`, `DELAYED`, `HIGH_PRIORITY`, `IGNORE`
+     * @param list<DmlOption>        $options              `LOW_PRIORITY`, `DELAYED`, `HIGH_PRIORITY`, `IGNORE`
      * @param list<string>           $partitions
      * @param list<Identifier>|null  $columns              null when the statement has no column list
      * @param list<list<Expression>> $rows                 rows of the VALUES form

@@ -8,6 +8,7 @@ use ShipMonk\MySqlParser\Ast\Query\LimitClause;
 use ShipMonk\MySqlParser\Ast\Query\WithClause;
 use ShipMonk\MySqlParser\Ast\Statement\ColumnAssignment;
 use ShipMonk\MySqlParser\Ast\Statement\DeleteStatement;
+use ShipMonk\MySqlParser\Ast\Statement\DmlOption;
 use ShipMonk\MySqlParser\Ast\Statement\GenericStatement;
 use ShipMonk\MySqlParser\Ast\Statement\InsertStatement;
 use ShipMonk\MySqlParser\Ast\Statement\SelectStatement;
@@ -87,10 +88,10 @@ final class DmlParser
             ? $tokens->tryAnyKeyword('LOW_PRIORITY', 'DELAYED')
             : $tokens->tryAnyKeyword('LOW_PRIORITY', 'DELAYED', 'HIGH_PRIORITY');
         if ($priority !== null) {
-            $options[] = $priority;
+            $options[] = DmlOption::from($priority);
         }
         if (!$isReplace && $tokens->tryKeyword('IGNORE')) {
-            $options[] = 'IGNORE';
+            $options[] = DmlOption::Ignore;
         }
         $tokens->tryKeyword('INTO');
 
@@ -176,10 +177,10 @@ final class DmlParser
 
         $options = [];
         if ($tokens->tryKeyword('LOW_PRIORITY')) {
-            $options[] = 'LOW_PRIORITY';
+            $options[] = DmlOption::LowPriority;
         }
         if ($tokens->tryKeyword('IGNORE')) {
-            $options[] = 'IGNORE';
+            $options[] = DmlOption::Ignore;
         }
 
         $tables = $this->session->queries->parseTableReferenceList();
@@ -218,7 +219,7 @@ final class DmlParser
             if ($option === null) {
                 break;
             }
-            $options[] = $option;
+            $options[] = DmlOption::from($option);
         }
 
         $references = [];

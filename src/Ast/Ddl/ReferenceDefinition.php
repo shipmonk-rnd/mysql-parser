@@ -15,16 +15,13 @@ final class ReferenceDefinition extends Node
 
     /**
      * @param list<string> $columns
-     * @param string|null  $match    `FULL`, `PARTIAL` or `SIMPLE`
-     * @param string|null  $onDelete `RESTRICT`, `CASCADE`, `SET NULL`, `NO ACTION` or `SET DEFAULT`
-     * @param string|null  $onUpdate the same values as $onDelete
      */
     public function __construct(
         public readonly QualifiedName $table,
         public readonly array $columns,
-        public readonly ?string $match,
-        public readonly ?string $onDelete,
-        public readonly ?string $onUpdate,
+        public readonly ?ReferenceMatch $match,
+        public readonly ?ReferenceAction $onDelete,
+        public readonly ?ReferenceAction $onUpdate,
     )
     {
     }

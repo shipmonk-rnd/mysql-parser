@@ -13,7 +13,7 @@ final class SelectSpecification extends QueryBody
 {
 
     /**
-     * @param list<string>               $options upper-case options, e.g. `DISTINCT` or `SQL_CALC_FOUND_ROWS`
+     * @param list<SelectOption>         $options
      * @param non-empty-list<SelectItem> $items
      * @param list<TableReference>       $from
      * @param list<Expression>           $groupBy

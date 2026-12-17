@@ -10,11 +10,8 @@ use ShipMonk\MySqlParser\Ast\Node;
 final class IntoClause extends Node
 {
 
-    /**
-     * @param string $target `OUTFILE`, `DUMPFILE` or `VARIABLES`
-     */
     public function __construct(
-        public readonly string $target,
+        public readonly IntoTarget $target,
     )
     {
     }

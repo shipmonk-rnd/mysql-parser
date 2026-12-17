@@ -10,11 +10,8 @@ namespace ShipMonk\MySqlParser\Ast\Expression;
 final class QuantifiedSubquery extends Expression
 {
 
-    /**
-     * @param string $quantifier `ALL`, `ANY` or `SOME`
-     */
     public function __construct(
-        public readonly string $quantifier,
+        public readonly SubqueryQuantifier $quantifier,
         public readonly Subquery $subquery,
     )
     {

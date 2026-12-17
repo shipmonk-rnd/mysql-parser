@@ -10,12 +10,9 @@ namespace ShipMonk\MySqlParser\Ast\Expression;
 final class IntervalExpression extends Expression
 {
 
-    /**
-     * @param string $unit upper-case unit, e.g. `DAY` or `HOUR_MINUTE`
-     */
     public function __construct(
         public readonly Expression $value,
-        public readonly string $unit,
+        public readonly IntervalUnit $unit,
     )
     {
     }

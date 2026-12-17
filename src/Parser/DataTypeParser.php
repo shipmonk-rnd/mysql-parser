@@ -3,6 +3,7 @@
 namespace ShipMonk\MySqlParser\Parser;
 
 use ShipMonk\MySqlParser\Ast\Ddl\DataType;
+use ShipMonk\MySqlParser\Ast\Ddl\DataTypeAttribute;
 use ShipMonk\MySqlParser\Lexer\TokenType;
 use ShipMonk\MySqlParser\SqlSyntaxException;
 use function strtoupper;
@@ -145,7 +146,7 @@ final class DataTypeParser
                     $parameters = $this->tryParseLength();
                 }
                 if ($tokens->tryKeyword('BINARY')) {
-                    $attributes[] = 'BINARY';
+                    $attributes[] = DataTypeAttribute::Binary;
                 }
                 break;
 
@@ -164,14 +165,14 @@ final class DataTypeParser
                     }
                 }
                 if ($tokens->tryKeyword('BINARY')) {
-                    $attributes[] = 'BINARY';
+                    $attributes[] = DataTypeAttribute::Binary;
                 }
                 break;
 
             case 'NVARCHAR':
                 $parameters = $this->parseLength();
                 if ($tokens->tryKeyword('BINARY')) {
-                    $attributes[] = 'BINARY';
+                    $attributes[] = DataTypeAttribute::Binary;
                 }
                 break;
 
@@ -226,7 +227,7 @@ final class DataTypeParser
     /**
      * opt_charset_with_opt_binary of the server grammar
      *
-     * @return array{list<string>, string|null} attributes and character set name
+     * @return array{list<DataTypeAttribute>, string|null} attributes and character set name
      *
      * @throws SqlSyntaxException
      */
@@ -235,13 +236,13 @@ final class DataTypeParser
         $tokens = $this->tokens;
 
         if ($tokens->tryKeyword('BYTE')) {
-            return [['BYTE'], null];
+            return [[DataTypeAttribute::Byte], null];
         }
 
         if ($tokens->isAnyKeyword('ASCII', 'UNICODE')) {
-            $attributes = [$tokens->next()->upper];
+            $attributes = [DataTypeAttribute::from($tokens->next()->upper)];
             if ($tokens->tryKeyword('BINARY')) {
-                $attributes[] = 'BINARY';
+                $attributes[] = DataTypeAttribute::Binary;
             }
 
             return [$attributes, null];
@@ -249,19 +250,19 @@ final class DataTypeParser
 
         if ($tokens->tryKeyword('BINARY')) {
             if ($tokens->isAnyKeyword('ASCII', 'UNICODE')) {
-                return [['BINARY', $tokens->next()->upper], null];
+                return [[DataTypeAttribute::Binary, DataTypeAttribute::from($tokens->next()->upper)], null];
             }
             if ($this->tryCharacterSetKeyword()) {
-                return [['BINARY'], $this->parseCharsetName()];
+                return [[DataTypeAttribute::Binary], $this->parseCharsetName()];
             }
 
-            return [['BINARY'], null];
+            return [[DataTypeAttribute::Binary], null];
         }
 
         if ($this->tryCharacterSetKeyword()) {
             $charset = $this->parseCharsetName();
 
-            return [$tokens->tryKeyword('BINARY') ? ['BINARY'] : [], $charset];
+            return [$tokens->tryKeyword('BINARY') ? [DataTypeAttribute::Binary] : [], $charset];
         }
 
         return [[], null];
@@ -361,7 +362,7 @@ final class DataTypeParser
     }
 
     /**
-     * @return list<string>
+     * @return list<DataTypeAttribute>
      */
     private function parseNumericAttributes(): array
     {
@@ -371,7 +372,7 @@ final class DataTypeParser
             if ($attribute === null) {
                 return $attributes;
             }
-            $attributes[] = $attribute;
+            $attributes[] = DataTypeAttribute::from($attribute);
         }
     }
 

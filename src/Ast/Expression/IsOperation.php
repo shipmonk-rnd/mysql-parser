@@ -8,13 +8,10 @@ namespace ShipMonk\MySqlParser\Ast\Expression;
 final class IsOperation extends Expression
 {
 
-    /**
-     * @param string $value `NULL`, `TRUE`, `FALSE` or `UNKNOWN`
-     */
     public function __construct(
         public readonly Expression $operand,
         public readonly bool $not,
-        public readonly string $value,
+        public readonly TruthValue $value,
     )
     {
     }

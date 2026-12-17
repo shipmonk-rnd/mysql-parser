@@ -16,7 +16,7 @@ final class DeleteStatement extends Statement
 {
 
     /**
-     * @param list<string>                  $options    upper-case options: `LOW_PRIORITY`, `QUICK`, `IGNORE`
+     * @param list<DmlOption>               $options    `LOW_PRIORITY`, `QUICK`, `IGNORE`
      * @param non-empty-list<QualifiedName> $targets    tables that lose rows
      * @param list<TableReference>          $references table references of the multi-table form, empty for the single-table form
      * @param list<OrderByItem>             $orderBy

@@ -11,16 +11,13 @@ final class ColumnDefinition extends TableElement
 {
 
     /**
-     * @param bool|null             $nullable         true for NULL, false for NOT NULL, null when not given
-     * @param Expression|null       $default          literal, NOW() form, or Parenthesized for `DEFAULT (expression)`
-     * @param Expression|null       $onUpdate         the CURRENT_TIMESTAMP form of ON UPDATE
-     * @param string|null           $primaryKey       `PRIMARY KEY` or `KEY`, null when not given
-     * @param string|null           $uniqueKey        `UNIQUE` or `UNIQUE KEY`, null when not given
-     * @param string|null           $columnFormat     `DEFAULT`, `FIXED` or `DYNAMIC`
-     * @param string|null           $storage          `DEFAULT`, `DISK` or `MEMORY`
-     * @param bool|null             $visible          true for VISIBLE, false for INVISIBLE, null when not given
-     * @param Expression|null       $generatedAs      expression of a generated column
-     * @param string|null           $generatedStorage `VIRTUAL` or `STORED`
+     * @param bool|null             $nullable    true for NULL, false for NOT NULL, null when not given
+     * @param Expression|null       $default     literal, NOW() form, or Parenthesized for `DEFAULT (expression)`
+     * @param Expression|null       $onUpdate    the CURRENT_TIMESTAMP form of ON UPDATE
+     * @param bool                  $primaryKey  `PRIMARY KEY` or `KEY`
+     * @param bool                  $uniqueKey   `UNIQUE` or `UNIQUE KEY`
+     * @param bool|null             $visible     true for VISIBLE, false for INVISIBLE, null when not given
+     * @param Expression|null       $generatedAs expression of a generated column
      * @param list<CheckDefinition> $checks
      */
     public function __construct(
@@ -31,12 +28,12 @@ final class ColumnDefinition extends TableElement
         public readonly ?Expression $onUpdate,
         public readonly bool $autoIncrement,
         public readonly bool $serialDefaultValue,
-        public readonly ?string $primaryKey,
-        public readonly ?string $uniqueKey,
+        public readonly bool $primaryKey,
+        public readonly bool $uniqueKey,
         public readonly ?string $comment,
         public readonly ?string $collation,
-        public readonly ?string $columnFormat,
-        public readonly ?string $storage,
+        public readonly ?ColumnFormat $columnFormat,
+        public readonly ?ColumnStorage $storage,
         public readonly ?string $srid,
         public readonly ?bool $visible,
         public readonly bool $notSecondary,
@@ -44,7 +41,7 @@ final class ColumnDefinition extends TableElement
         public readonly ?string $secondaryEngineAttribute,
         public readonly ?Expression $generatedAs,
         public readonly bool $generatedAlways,
-        public readonly ?string $generatedStorage,
+        public readonly ?GeneratedColumnStorage $generatedStorage,
         public readonly array $checks,
         public readonly ?ReferenceDefinition $reference,
     )
