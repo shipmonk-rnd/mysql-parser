@@ -26,4 +26,12 @@ final class ReferenceDefinition extends Node
     {
     }
 
+    /**
+     * @return list<QualifiedName>
+     */
+    public function getChildren(): array
+    {
+        return [$this->table];
+    }
+
 }

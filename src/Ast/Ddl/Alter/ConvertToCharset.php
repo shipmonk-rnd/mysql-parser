@@ -20,4 +20,9 @@ final class ConvertToCharset extends AlterAction
     {
     }
 
+    public function getChildren(): array
+    {
+        return [];
+    }
+
 }

@@ -19,4 +19,12 @@ final class SetOperation extends QueryBody
     {
     }
 
+    /**
+     * @return list<QueryBody>
+     */
+    public function getChildren(): array
+    {
+        return [$this->left, $this->right];
+    }
+
 }

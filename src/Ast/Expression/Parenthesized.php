@@ -14,4 +14,12 @@ final class Parenthesized extends Expression
     {
     }
 
+    /**
+     * @return list<Expression>
+     */
+    public function getChildren(): array
+    {
+        return [$this->expression];
+    }
+
 }

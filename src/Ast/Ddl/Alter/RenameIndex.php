@@ -17,4 +17,9 @@ final class RenameIndex extends AlterAction
     {
     }
 
+    public function getChildren(): array
+    {
+        return [];
+    }
+
 }

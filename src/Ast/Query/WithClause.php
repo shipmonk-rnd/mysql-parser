@@ -20,4 +20,12 @@ final class WithClause extends Node
     {
     }
 
+    /**
+     * @return list<CommonTableExpression>
+     */
+    public function getChildren(): array
+    {
+        return $this->expressions;
+    }
+
 }

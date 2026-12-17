@@ -1,0 +1,143 @@
+<?php declare(strict_types = 1);
+
+namespace ShipMonk\MySqlParserTests\Ast;
+
+use FilesystemIterator;
+use PHPUnit\Framework\TestCase;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
+use ReflectionClass;
+use ReflectionProperty;
+use ShipMonk\MySqlParser\Ast\Node;
+use ShipMonk\MySqlParser\MySqlParser;
+use ShipMonk\MySqlParserTests\StatementFile;
+use SplFileInfo;
+use function array_diff;
+use function array_keys;
+use function array_values;
+use function count;
+use function dirname;
+use function is_array;
+use function is_subclass_of;
+use function sort;
+use function spl_object_id;
+use function str_replace;
+use function strlen;
+use function substr;
+
+/**
+ * Compares getChildren() of each node class with the public properties of the class.
+ * A node class without a statement in accepted.sql fails the test.
+ */
+final class NodeChildrenTest extends TestCase
+{
+
+    public function testChildrenAreAllNodesOfPublicProperties(): void
+    {
+        $testedClasses = [];
+
+        foreach (self::getNodes() as $node) {
+            $testedClasses[$node::class] = true;
+
+            $expected = [];
+            foreach (self::getNodesOfProperties($node) as $child) {
+                $expected[] = spl_object_id($child);
+            }
+
+            $actual = [];
+            foreach ($node->getChildren() as $child) {
+                $actual[] = spl_object_id($child);
+            }
+
+            sort($expected);
+            sort($actual);
+            self::assertSame($expected, $actual, 'Children of ' . $node::class . ': ' . $node->getSql());
+        }
+
+        self::assertSame([], array_values(array_diff(self::getNodeClasses(), array_keys($testedClasses))), 'accepted.sql must contain each node class.');
+    }
+
+    public function testChildrenAreInSourceOrderAndInsideParent(): void
+    {
+        foreach (self::getNodes() as $node) {
+            $previousOffset = $node->getStartOffset();
+
+            foreach ($node->getChildren() as $child) {
+                $message = $child::class . ' in ' . $node::class . ': ' . $node->getSql();
+                self::assertGreaterThanOrEqual($previousOffset, $child->getStartOffset(), $message);
+                self::assertLessThanOrEqual($node->getEndOffset(), $child->getEndOffset(), $message);
+                $previousOffset = $child->getStartOffset();
+            }
+        }
+    }
+
+    /**
+     * @return list<Node>
+     */
+    private static function getNodes(): array
+    {
+        $parser = new MySqlParser();
+        $nodes = [];
+
+        foreach (StatementFile::provideAccepted() as [$sql]) {
+            foreach ($parser->parse($sql) as $statement) {
+                $nodes[] = $statement;
+            }
+        }
+
+        // the loop does not use getChildren(), because the test checks it
+        for ($i = 0; $i < count($nodes); $i++) {
+            foreach (self::getNodesOfProperties($nodes[$i]) as $child) {
+                $nodes[] = $child;
+            }
+        }
+
+        return $nodes;
+    }
+
+    /**
+     * @return iterable<Node>
+     */
+    private static function getNodesOfProperties(Node $node): iterable
+    {
+        foreach ((new ReflectionClass($node))->getProperties(ReflectionProperty::IS_PUBLIC) as $property) {
+            yield from self::getNodesOfValue($property->getValue($node));
+        }
+    }
+
+    /**
+     * @return iterable<Node>
+     */
+    private static function getNodesOfValue(mixed $value): iterable
+    {
+        if ($value instanceof Node) {
+            yield $value;
+        } elseif (is_array($value)) {
+            foreach ($value as $item) {
+                yield from self::getNodesOfValue($item);
+            }
+        }
+    }
+
+    /**
+     * @return list<class-string<Node>>
+     */
+    private static function getNodeClasses(): array
+    {
+        $directory = dirname(__DIR__, 2) . '/src/Ast';
+        $classes = [];
+
+        /** @var SplFileInfo $file */
+        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($directory, FilesystemIterator::SKIP_DOTS)) as $file) {
+            $class = 'ShipMonk\MySqlParser\Ast' . str_replace('/', '\\', substr($file->getPathname(), strlen($directory), -strlen('.php')));
+            if (is_subclass_of($class, Node::class) && !(new ReflectionClass($class))->isAbstract()) {
+                $classes[] = $class;
+            }
+        }
+
+        self::assertNotSame([], $classes);
+
+        return $classes;
+    }
+
+}

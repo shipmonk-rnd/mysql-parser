@@ -25,4 +25,12 @@ final class AlterColumn extends AlterAction
     {
     }
 
+    /**
+     * @return list<Expression>
+     */
+    public function getChildren(): array
+    {
+        return $this->setDefault === null ? [] : [$this->setDefault];
+    }
+
 }

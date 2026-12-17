@@ -33,4 +33,12 @@ final class IndexDefinition extends TableElement
     {
     }
 
+    /**
+     * @return list<IndexPart>
+     */
+    public function getChildren(): array
+    {
+        return $this->parts;
+    }
+
 }

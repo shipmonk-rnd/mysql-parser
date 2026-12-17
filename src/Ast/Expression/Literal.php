@@ -18,4 +18,9 @@ final class Literal extends Expression
     {
     }
 
+    public function getChildren(): array
+    {
+        return [];
+    }
+
 }

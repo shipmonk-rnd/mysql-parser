@@ -3,6 +3,7 @@
 namespace ShipMonk\MySqlParser\Ast\Query;
 
 use ShipMonk\MySqlParser\Ast\Expression\Expression;
+use function array_merge;
 
 /**
  * `VALUES ROW(...), ROW(...)`
@@ -19,6 +20,14 @@ final class TableValueConstructor extends QueryBody
         public readonly array $rows,
     )
     {
+    }
+
+    /**
+     * @return list<Expression>
+     */
+    public function getChildren(): array
+    {
+        return array_merge(...$this->rows);
     }
 
 }

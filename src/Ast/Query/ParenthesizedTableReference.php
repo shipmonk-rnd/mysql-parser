@@ -19,4 +19,12 @@ final class ParenthesizedTableReference extends TableReference
     {
     }
 
+    /**
+     * @return list<TableReference>
+     */
+    public function getChildren(): array
+    {
+        return $this->references;
+    }
+
 }

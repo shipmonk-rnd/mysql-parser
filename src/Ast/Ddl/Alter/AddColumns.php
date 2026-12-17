@@ -25,6 +25,14 @@ final class AddColumns extends AlterAction
     }
 
     /**
+     * @return list<TableElement>
+     */
+    public function getChildren(): array
+    {
+        return $this->elements;
+    }
+
+    /**
      * @return list<ColumnDefinition>
      */
     public function getColumns(): array

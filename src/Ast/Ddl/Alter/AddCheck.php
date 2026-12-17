@@ -18,4 +18,12 @@ final class AddCheck extends AlterAction
     {
     }
 
+    /**
+     * @return list<CheckDefinition>
+     */
+    public function getChildren(): array
+    {
+        return [$this->check];
+    }
+
 }

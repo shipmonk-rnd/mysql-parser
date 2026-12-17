@@ -42,6 +42,7 @@ foreach ($parser->parse('ALTER TABLE book ADD COLUMN price DECIMAL(10, 2) NOT NU
 - `parseSingleStatement()` returns one statement. It throws when the text does not have exactly one.
 - `$statement->kind`, `isDdl()` and `returnsRowset()` work for every statement.
 - `getSql()`, `getStartOffset()` and `getEndOffset()` of a node give its source text and position. The text includes comments.
+- `$statement->find(Placeholder::class)` returns all nodes of a class, see [Walking the tree](docs/walking-the-tree.md).
 
 Both methods throw `SqlSyntaxException`:
 

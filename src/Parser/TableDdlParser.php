@@ -54,6 +54,7 @@ use ShipMonk\MySqlParser\Ast\Ddl\RenameTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\TableElement;
 use ShipMonk\MySqlParser\Ast\Ddl\TableOption;
 use ShipMonk\MySqlParser\Ast\Ddl\TableOptionValueKind;
+use ShipMonk\MySqlParser\Ast\Ddl\TableRename;
 use ShipMonk\MySqlParser\Ast\Ddl\TruncateTableStatement;
 use ShipMonk\MySqlParser\Ast\Expression\Expression;
 use ShipMonk\MySqlParser\Ast\Expression\Parenthesized;
@@ -1800,9 +1801,11 @@ final class TableDdlParser
 
         $renames = [];
         do {
-            $from = $this->session->queries->parseQualifiedName();
+            $renameStart = $tokens->getPosition();
+            $oldName = $this->session->queries->parseQualifiedName();
             $tokens->expectKeyword('TO');
-            $renames[] = [$from, $this->session->queries->parseQualifiedName()];
+            $newName = $this->session->queries->parseQualifiedName();
+            $renames[] = $tokens->locate(new TableRename($oldName, $newName), $renameStart);
         } while ($tokens->trySymbol(','));
 
         return $tokens->locate(new RenameTableStatement($renames), $start);

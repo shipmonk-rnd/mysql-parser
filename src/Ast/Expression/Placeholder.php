@@ -17,4 +17,9 @@ final class Placeholder extends Expression
     {
     }
 
+    public function getChildren(): array
+    {
+        return [];
+    }
+
 }

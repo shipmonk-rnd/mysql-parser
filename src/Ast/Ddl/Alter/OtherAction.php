@@ -23,4 +23,9 @@ final class OtherAction extends AlterAction
     {
     }
 
+    public function getChildren(): array
+    {
+        return [];
+    }
+
 }

@@ -26,6 +26,14 @@ final class DropTableStatement extends Statement
     }
 
     /**
+     * @return list<QualifiedName>
+     */
+    public function getChildren(): array
+    {
+        return $this->tables;
+    }
+
+    /**
      * The server does not commit the open transaction for DROP TEMPORARY TABLE.
      */
     public function isDdl(): bool

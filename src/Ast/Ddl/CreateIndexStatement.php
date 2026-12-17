@@ -22,6 +22,11 @@ final class CreateIndexStatement extends Statement
         parent::__construct(StatementKind::CreateIndex);
     }
 
+    public function getChildren(): array
+    {
+        return [$this->index, $this->table];
+    }
+
     public function isInplaceWithoutLock(): bool
     {
         return $this->algorithm === AlterAlgorithm::Inplace && $this->lock === AlterLock::None;

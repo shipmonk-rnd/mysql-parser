@@ -33,4 +33,9 @@ final class SelectSpecification extends QueryBody
     {
     }
 
+    public function getChildren(): array
+    {
+        return self::collect($this->items, $this->into, $this->from, $this->where, $this->groupBy, $this->having, $this->windows);
+    }
+
 }

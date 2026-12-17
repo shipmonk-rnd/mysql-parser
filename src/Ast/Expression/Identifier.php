@@ -22,6 +22,11 @@ final class Identifier extends Expression
     {
     }
 
+    public function getChildren(): array
+    {
+        return [];
+    }
+
     public function getName(): string
     {
         $parts = $this->parts;

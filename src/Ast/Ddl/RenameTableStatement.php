@@ -2,7 +2,6 @@
 
 namespace ShipMonk\MySqlParser\Ast\Ddl;
 
-use ShipMonk\MySqlParser\Ast\QualifiedName;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
 use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
 
@@ -13,13 +12,21 @@ final class RenameTableStatement extends Statement
 {
 
     /**
-     * @param non-empty-list<array{QualifiedName, QualifiedName}> $renames pairs of the old and the new name
+     * @param non-empty-list<TableRename> $renames
      */
     public function __construct(
         public readonly array $renames,
     )
     {
         parent::__construct(StatementKind::RenameTable);
+    }
+
+    /**
+     * @return list<TableRename>
+     */
+    public function getChildren(): array
+    {
+        return $this->renames;
     }
 
 }

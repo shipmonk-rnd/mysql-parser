@@ -18,4 +18,12 @@ final class MatchAgainst extends Expression
     {
     }
 
+    /**
+     * @return list<Expression>
+     */
+    public function getChildren(): array
+    {
+        return [...$this->columns, $this->against];
+    }
+
 }

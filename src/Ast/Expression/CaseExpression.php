@@ -9,7 +9,7 @@ final class CaseExpression extends Expression
 {
 
     /**
-     * @param non-empty-list<array{Expression, Expression}> $branches pairs of WHEN and THEN expressions
+     * @param non-empty-list<CaseBranch> $branches
      */
     public function __construct(
         public readonly ?Expression $subject,
@@ -17,6 +17,14 @@ final class CaseExpression extends Expression
         public readonly ?Expression $else,
     )
     {
+    }
+
+    /**
+     * @return list<Expression|CaseBranch>
+     */
+    public function getChildren(): array
+    {
+        return self::collect($this->subject, $this->branches, $this->else);
     }
 
 }

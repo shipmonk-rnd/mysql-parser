@@ -16,4 +16,9 @@ final class DropIndex extends AlterAction
     {
     }
 
+    public function getChildren(): array
+    {
+        return [];
+    }
+
 }

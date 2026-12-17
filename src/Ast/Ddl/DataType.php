@@ -30,6 +30,14 @@ final class DataType extends Node
     }
 
     /**
+     * @return list<Literal>
+     */
+    public function getChildren(): array
+    {
+        return $this->values;
+    }
+
+    /**
      * @return list<string> text of the ENUM or SET values; a hexadecimal or bit literal gives its source text
      */
     public function getValueTexts(): array

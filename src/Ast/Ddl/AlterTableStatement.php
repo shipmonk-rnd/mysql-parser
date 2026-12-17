@@ -32,6 +32,11 @@ final class AlterTableStatement extends Statement
         parent::__construct(StatementKind::AlterTable);
     }
 
+    public function getChildren(): array
+    {
+        return self::collectInSourceOrder($this->table, $this->actions, $this->options, $this->partitioning);
+    }
+
     public function isInstant(): bool
     {
         return $this->algorithm === AlterAlgorithm::Instant;

@@ -17,4 +17,9 @@ final class SystemVariable extends Expression
     {
     }
 
+    public function getChildren(): array
+    {
+        return [];
+    }
+
 }

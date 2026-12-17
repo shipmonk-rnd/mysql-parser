@@ -17,4 +17,9 @@ final class RenameColumn extends AlterAction
     {
     }
 
+    public function getChildren(): array
+    {
+        return [];
+    }
+
 }

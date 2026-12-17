@@ -18,4 +18,12 @@ final class Subquery extends Expression
     {
     }
 
+    /**
+     * @return list<QueryExpression>
+     */
+    public function getChildren(): array
+    {
+        return [$this->query];
+    }
+
 }

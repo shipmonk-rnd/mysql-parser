@@ -22,4 +22,12 @@ final class CommonTableExpression extends Node
     {
     }
 
+    /**
+     * @return list<Subquery>
+     */
+    public function getChildren(): array
+    {
+        return [$this->query];
+    }
+
 }

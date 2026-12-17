@@ -24,4 +24,12 @@ final class TableName extends TableReference
     {
     }
 
+    /**
+     * @return list<QualifiedName>
+     */
+    public function getChildren(): array
+    {
+        return [$this->name];
+    }
+
 }

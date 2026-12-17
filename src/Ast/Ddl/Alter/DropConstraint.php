@@ -16,4 +16,9 @@ final class DropConstraint extends AlterAction
     {
     }
 
+    public function getChildren(): array
+    {
+        return [];
+    }
+
 }

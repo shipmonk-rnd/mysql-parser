@@ -14,4 +14,12 @@ final class ParenthesizedQuery extends QueryBody
     {
     }
 
+    /**
+     * @return list<QueryExpression>
+     */
+    public function getChildren(): array
+    {
+        return [$this->query];
+    }
+
 }

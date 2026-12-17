@@ -25,4 +25,12 @@ final class IndexPart extends Node
     {
     }
 
+    /**
+     * @return list<Expression>
+     */
+    public function getChildren(): array
+    {
+        return $this->expression === null ? [] : [$this->expression];
+    }
+
 }

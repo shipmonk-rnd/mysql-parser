@@ -21,6 +21,11 @@ final class ColumnPosition extends Node
     {
     }
 
+    public function getChildren(): array
+    {
+        return [];
+    }
+
     public function isFirst(): bool
     {
         return $this->after === null;

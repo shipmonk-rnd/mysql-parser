@@ -24,4 +24,12 @@ final class ForeignKeyDefinition extends TableElement
     {
     }
 
+    /**
+     * @return list<ReferenceDefinition>
+     */
+    public function getChildren(): array
+    {
+        return [$this->reference];
+    }
+
 }

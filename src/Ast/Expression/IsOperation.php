@@ -16,4 +16,12 @@ final class IsOperation extends Expression
     {
     }
 
+    /**
+     * @return list<Expression>
+     */
+    public function getChildren(): array
+    {
+        return [$this->operand];
+    }
+
 }

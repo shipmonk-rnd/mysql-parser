@@ -18,4 +18,12 @@ final class SelectItem extends Node
     {
     }
 
+    /**
+     * @return list<Expression>
+     */
+    public function getChildren(): array
+    {
+        return [$this->expression];
+    }
+
 }

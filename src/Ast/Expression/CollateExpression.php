@@ -15,4 +15,12 @@ final class CollateExpression extends Expression
     {
     }
 
+    /**
+     * @return list<Expression>
+     */
+    public function getChildren(): array
+    {
+        return [$this->expression];
+    }
+
 }
