@@ -18,6 +18,8 @@ final class DeleteStatement extends Statement
     /**
      * @param list<DmlOption>               $options    `LOW_PRIORITY`, `QUICK`, `IGNORE`
      * @param non-empty-list<QualifiedName> $targets    tables that lose rows
+     * @param string|null                   $alias      alias of the table, only in the single-table form
+     * @param list<string>                  $partitions partitions of the table, only in the single-table form
      * @param list<TableReference>          $references table references of the multi-table form, empty for the single-table form
      * @param list<OrderByItem>             $orderBy
      */
@@ -25,6 +27,8 @@ final class DeleteStatement extends Statement
         public readonly ?WithClause $with,
         public readonly array $options,
         public readonly array $targets,
+        public readonly ?string $alias,
+        public readonly array $partitions,
         public readonly array $references,
         public readonly ?Expression $where,
         public readonly array $orderBy,
