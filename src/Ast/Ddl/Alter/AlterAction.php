@@ -5,7 +5,9 @@ namespace ShipMonk\MySqlParser\Ast\Ddl\Alter;
 use ShipMonk\MySqlParser\Ast\Node;
 
 /**
- * One item of the ALTER TABLE action list
+ * One item of the ALTER TABLE action list.
+ * The source text of an action is usually the whole action. The list form `ADD [COLUMN] (column_definition, index, ...)`
+ * gives one action for each item, and the source text of such an action is the item, without ADD.
  *
  * @api
  */
