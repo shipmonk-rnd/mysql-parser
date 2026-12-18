@@ -8,7 +8,9 @@ use ShipMonk\MySqlParser\Ast\Statement\Statement;
 use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
 use ShipMonk\MySqlParser\Lexer\TokenType;
 use ShipMonk\MySqlParser\SqlSyntaxException;
+use function hexdec;
 use function intval;
+use function preg_match;
 
 /**
  * CREATE, ALTER and DROP of the schema objects other than tables and indexes:
@@ -510,7 +512,8 @@ final class SchemaDdlParser
                 $tokens->trySymbol('=');
                 if (!$tokens->tryKeyword('DEFAULT')) {
                     $position = $tokens->getPosition();
-                    $value = intval($this->session->tableDdl->parseNumber(), 0);
+                    $number = $this->session->tableDdl->parseNumber();
+                    $value = preg_match("~^(?:0x|x')([0-9a-f]+)'?$~Di", $number, $matches) === 1 ? hexdec($matches[1]) : intval($number);
                     if ($value !== 0 && $value !== 1) {
                         $tokens->rewind($position);
                         throw $tokens->error('expected 0, 1 or DEFAULT');

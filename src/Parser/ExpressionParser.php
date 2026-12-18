@@ -667,6 +667,9 @@ final class ExpressionParser
         if ($literal !== null) {
             return $literal;
         }
+        if (Keywords::isCharsetIntroducer($token->text)) {
+            throw $tokens->error('expected expression');
+        }
 
         if ($hasParenthesis) {
             $isAdjacent = $next->offset === $token->offset + strlen($token->text);
