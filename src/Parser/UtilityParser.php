@@ -48,8 +48,6 @@ final class UtilityParser
         'LOAD' => StatementKind::Load,
         'IMPORT' => StatementKind::ImportTable,
         'XA' => StatementKind::Transaction,
-        'GRANT' => StatementKind::UserManagement,
-        'REVOKE' => StatementKind::UserManagement,
         'CHANGE' => StatementKind::Replication,
         'PURGE' => StatementKind::Replication,
         'STOP' => StatementKind::Replication,
@@ -256,6 +254,12 @@ final class UtilityParser
             case 'CACHE':
                 return $this->session->tableMaintenance->parseStatement();
 
+            case 'GRANT':
+                return $this->session->accounts->parseGrant();
+
+            case 'REVOKE':
+                return $this->session->accounts->parseRevoke();
+
             case 'SIGNAL':
             case 'RESIGNAL':
                 return $this->session->compound->parseSignal();
@@ -313,17 +317,16 @@ final class UtilityParser
     /**
      * @throws SqlSyntaxException
      */
-    private function parseSet(): GenericStatement
+    private function parseSet(): Statement
     {
         $tokens = $this->tokens;
         $start = $tokens->getPosition();
         $tokens->expectKeyword('SET');
 
-        $isUnchecked = $tokens->isKeyword('PASSWORD')
-            || $tokens->isKeyword('ROLE')
-            || $tokens->isKeywords('DEFAULT', 'ROLE')
-            || $tokens->isKeywords('RESOURCE', 'GROUP');
-        if ($isUnchecked) {
+        if ($tokens->isKeyword('PASSWORD') || $tokens->isKeyword('ROLE') || $tokens->isKeywords('DEFAULT', 'ROLE')) {
+            return $this->session->accounts->parseSet($start);
+        }
+        if ($tokens->isKeywords('RESOURCE', 'GROUP')) {
             $this->skipToStatementEnd();
 
             return $tokens->locate(new GenericStatement(StatementKind::Set, isChecked: false, parts: []), $start);
