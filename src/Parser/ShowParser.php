@@ -181,7 +181,7 @@ final class ShowParser
                 if ($tokens->tryKeyword('CODE')) {
                     $routineType = $keyword === 'PROCEDURE' ? RoutineType::Procedure : RoutineType::Function;
 
-                    return new ShowRoutineCodeStatement($routineType, $this->session->queries->parseQualifiedName('routine name'));
+                    return new ShowRoutineCodeStatement($routineType, $this->session->queries->parseStoredProgramName('routine name'));
                 }
                 $tokens->expectKeyword('STATUS');
                 $objects = $keyword === 'PROCEDURE' ? ShowServerObjects::ProcedureStatus : ShowServerObjects::FunctionStatus;
@@ -317,7 +317,7 @@ final class ShowParser
         $object = $tokens->expectKeywordOf(ShowCreateObject::class);
         $name = $object === ShowCreateObject::Table || $object === ShowCreateObject::View
             ? $this->session->queries->parseTableName()
-            : $this->session->queries->parseQualifiedName('name');
+            : $this->session->queries->parseStoredProgramName('name');
 
         return new ShowCreateStatement($object, $name);
     }

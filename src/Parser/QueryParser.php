@@ -11,7 +11,6 @@ use ShipMonk\MySqlParser\Ast\Expression\Literal;
 use ShipMonk\MySqlParser\Ast\Expression\LiteralType;
 use ShipMonk\MySqlParser\Ast\Expression\Placeholder;
 use ShipMonk\MySqlParser\Ast\Expression\Subquery;
-use ShipMonk\MySqlParser\Ast\QualifiedName;
 use ShipMonk\MySqlParser\Ast\Query\CommonTableExpression;
 use ShipMonk\MySqlParser\Ast\Query\DerivedTable;
 use ShipMonk\MySqlParser\Ast\Query\ExplicitTable;
@@ -57,6 +56,7 @@ use ShipMonk\MySqlParser\Ast\Query\WindowFrameExclusion;
 use ShipMonk\MySqlParser\Ast\Query\WindowFrameUnit;
 use ShipMonk\MySqlParser\Ast\Query\WindowSpecification;
 use ShipMonk\MySqlParser\Ast\Query\WithClause;
+use ShipMonk\MySqlParser\Ast\StoredProgramName;
 use ShipMonk\MySqlParser\Ast\TableName;
 use ShipMonk\MySqlParser\Lexer\TokenType;
 use ShipMonk\MySqlParser\SqlSyntaxException;
@@ -923,12 +923,12 @@ final class QueryParser
      *
      * @throws SqlSyntaxException
      */
-    public function parseQualifiedName(string $what): QualifiedName
+    public function parseStoredProgramName(string $what): StoredProgramName
     {
         $start = $this->tokens->getPosition();
         [$schema, $name] = $this->parseSchemaAndName($what);
 
-        return $this->tokens->locate(new QualifiedName($schema, $name), $start);
+        return $this->tokens->locate(new StoredProgramName($schema, $name), $start);
     }
 
     /**

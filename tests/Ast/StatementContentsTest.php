@@ -21,7 +21,6 @@ use ShipMonk\MySqlParser\Ast\Expression\Placeholder;
 use ShipMonk\MySqlParser\Ast\Expression\SystemVariable;
 use ShipMonk\MySqlParser\Ast\Expression\UserVariable;
 use ShipMonk\MySqlParser\Ast\Node;
-use ShipMonk\MySqlParser\Ast\QualifiedName;
 use ShipMonk\MySqlParser\Ast\Query\SelectItem;
 use ShipMonk\MySqlParser\Ast\Statement\CallStatement;
 use ShipMonk\MySqlParser\Ast\Statement\ExplainForConnectionStatement;
@@ -31,6 +30,7 @@ use ShipMonk\MySqlParser\Ast\Statement\SelectStatement;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
 use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
 use ShipMonk\MySqlParser\Ast\Statement\UpdateStatement;
+use ShipMonk\MySqlParser\Ast\StoredProgramName;
 use ShipMonk\MySqlParser\MySqlParser;
 use function array_map;
 use function array_slice;
@@ -216,7 +216,7 @@ final class StatementContentsTest extends TestCase
 
         self::assertInstanceOf(GenericStatement::class, $statement);
         self::assertSame(StatementKind::CreateFunction, $statement->kind);
-        self::assertSame(['db.f'], array_map(static fn (QualifiedName $name): string => $name->getFullName(), $statement->find(QualifiedName::class)));
+        self::assertSame(['db.f'], array_map(static fn (StoredProgramName $name): string => $name->getFullName(), $statement->find(StoredProgramName::class)));
         self::assertSame(['INT', 'VARCHAR', 'DECIMAL'], array_map(static fn (DataType $type): string => $type->name, $statement->find(DataType::class)));
         self::assertSame(['RETURN a'], array_map(static fn (Statement $body): string => $body->getSql(), $statement->find(GenericStatement::class) === [$statement] ? [] : array_slice($statement->find(Statement::class), 1)));
     }

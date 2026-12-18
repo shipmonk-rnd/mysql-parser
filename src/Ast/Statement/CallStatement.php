@@ -3,7 +3,7 @@
 namespace ShipMonk\MySqlParser\Ast\Statement;
 
 use ShipMonk\MySqlParser\Ast\Expression\Expression;
-use ShipMonk\MySqlParser\Ast\QualifiedName;
+use ShipMonk\MySqlParser\Ast\StoredProgramName;
 
 /**
  * `CALL procedure[([argument, ...])]`
@@ -17,7 +17,7 @@ final class CallStatement extends Statement
      * @param list<Expression> $arguments empty also when the call has no parentheses
      */
     public function __construct(
-        public readonly QualifiedName $procedure,
+        public readonly StoredProgramName $procedure,
         public readonly array $arguments,
     )
     {
@@ -25,7 +25,7 @@ final class CallStatement extends Statement
     }
 
     /**
-     * @return list<QualifiedName|Expression>
+     * @return list<StoredProgramName|Expression>
      */
     public function getChildren(): array
     {

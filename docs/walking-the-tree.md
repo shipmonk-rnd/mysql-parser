@@ -25,7 +25,28 @@ In `SET`, each assignment is a `VariableAssignment` with its target and its valu
 
 Account statements, for example `CREATE USER`, `ALTER USER` and `SET PASSWORD`, keep passwords as written. `Password::$value` holds the decoded text of the string, and `getSql()` of the statement contains the password too. The hash of `IDENTIFIED WITH plugin AS '...'` and the challenge response of `FINISH REGISTRATION` are `AuthenticationString` nodes. Remove these secrets before you write a statement to a log: replace the source range of each `Password` and `AuthenticationString` node, which `find()` gives. A syntax error quotes only the source text, so it does not show more than the statement itself.
 
-`find(TableName::class)` returns every table name and view name of the statement, for example in `FROM`, `JOIN`, `INSERT`, `DELETE`, `REFERENCES` and table definitions. It also returns references to a common table expression, because they look the same. Where the grammar accepts a table or an alias, the result also contains the alias: the targets of a multi-table `DELETE` and the names after `FOR UPDATE OF`. The names of procedures, functions, events and triggers are `QualifiedName` nodes.
+`find(TableName::class)` returns every table name and view name that the AST holds. Examples are the names in `FROM`, `JOIN`, `INSERT`, `DELETE`, `REFERENCES` and table definitions. Some table names are not in the result:
+
+- A statement that the parser recognizes by its leading keywords only has no parts. Examples are `LOAD DATA` and `LOAD XML ... INTO TABLE t`, `HANDLER t` and `FLUSH TABLES t`.
+- The table part of a column reference (`t.a`, `t.*`) is not a `TableName`.
+
+Some names in the result are not table names:
+
+- A reference to a common table expression is a `TableName`, because the parser cannot see a difference.
+- Some places accept a table or an alias. There, the result also contains the alias. These places are the targets of a multi-table `DELETE`, `FOR UPDATE OF` and `FOR SHARE OF`.
+
+In `SHOW COLUMNS FROM t FROM s` and `SHOW INDEX FROM t FROM s`, the `TableName` is `t` without a schema. The statement keeps `s` in `$database`, and the server uses it in place of the schema.
+
+The names of procedures, functions, triggers and events are `StoredProgramName` nodes. MySQL calls these objects stored programs. The AST keeps a `StoredProgramName` in these statements:
+
+- `CALL`
+- `CREATE`, `ALTER` and `DROP` of a procedure, a function, a trigger or an event
+- `SHOW CREATE` and `SHOW ... CODE`
+- `GRANT` and `REVOKE` with `ON PROCEDURE` or `ON FUNCTION`
+
+A function call in an expression, for example `SELECT s.f(1)`, is a `PlainFunctionCall`. It keeps the schema and the name as the strings `$schema` and `$name`.
+
+`TableName` and `StoredProgramName` extend `ObjectName`. `find(ObjectName::class)` returns the nodes of both classes.
 
 For a walk with your own rules, use `getChildren()`. It returns the nodes directly below a node as `list<Node>`. This example finds the aggregates of a query. It does not go into subqueries, and it skips an aggregate with `OVER`, because that is a window function:
 

@@ -59,8 +59,8 @@ use ShipMonk\MySqlParser\Ast\AccountManagement\UserAttributeType;
 use ShipMonk\MySqlParser\Ast\AccountManagement\UserSpecification;
 use ShipMonk\MySqlParser\Ast\AccountName;
 use ShipMonk\MySqlParser\Ast\CurrentUserAccount;
-use ShipMonk\MySqlParser\Ast\QualifiedName;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
+use ShipMonk\MySqlParser\Ast\StoredProgramName;
 use ShipMonk\MySqlParser\Ast\TableName;
 use ShipMonk\MySqlParser\Lexer\TokenType;
 use ShipMonk\MySqlParser\SqlSyntaxException;
@@ -672,7 +672,7 @@ final class AccountParser
             $name = $tokens->expectIdentifierAfterDot();
         }
         $isTable = $objectType === null || $objectType === PrivilegeObjectType::Table;
-        $object = $tokens->locate($isTable ? new TableName($schema, $name) : new QualifiedName($schema, $name), $start);
+        $object = $tokens->locate($isTable ? new TableName($schema, $name) : new StoredProgramName($schema, $name), $start);
 
         return $tokens->locate(new ObjectPrivilegeLevel($object), $start);
     }

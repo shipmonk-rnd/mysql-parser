@@ -358,7 +358,7 @@ final class DmlParser
         $tokens = $this->tokens;
         $start = $tokens->getPosition();
         $tokens->expectKeyword('CALL');
-        $procedure = $this->session->queries->parseQualifiedName('procedure name');
+        $procedure = $this->session->queries->parseStoredProgramName('procedure name');
 
         $arguments = [];
         if ($tokens->trySymbol('(')) {

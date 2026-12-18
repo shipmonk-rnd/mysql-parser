@@ -2,8 +2,7 @@
 
 namespace ShipMonk\MySqlParser\Ast\AccountManagement;
 
-use ShipMonk\MySqlParser\Ast\QualifiedName;
-use ShipMonk\MySqlParser\Ast\TableName;
+use ShipMonk\MySqlParser\Ast\ObjectName;
 
 /**
  * Name of a table or a routine, e.g. `t` or `schema.t`
@@ -14,16 +13,16 @@ final class ObjectPrivilegeLevel extends PrivilegeLevel
 {
 
     /**
-     * @param TableName|QualifiedName $object a TableName when the statement gives no object type or `TABLE`; a QualifiedName for `FUNCTION` and `PROCEDURE`
+     * @param ObjectName $object a TableName when the statement gives no object type or `TABLE`; a StoredProgramName for `FUNCTION` and `PROCEDURE`
      */
     public function __construct(
-        public readonly TableName|QualifiedName $object,
+        public readonly ObjectName $object,
     )
     {
     }
 
     /**
-     * @return list<TableName|QualifiedName>
+     * @return list<ObjectName>
      */
     public function getChildren(): array
     {

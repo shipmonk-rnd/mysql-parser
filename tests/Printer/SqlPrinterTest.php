@@ -30,6 +30,7 @@ use ShipMonk\MySqlParser\Ast\Expression\PlainFunctionCall;
 use ShipMonk\MySqlParser\Ast\Query\QueryExpression;
 use ShipMonk\MySqlParser\Ast\Query\SelectItem;
 use ShipMonk\MySqlParser\Ast\Query\SelectSpecification;
+use ShipMonk\MySqlParser\Ast\Statement\CallStatement;
 use ShipMonk\MySqlParser\Ast\Statement\DeleteStatement;
 use ShipMonk\MySqlParser\Ast\Statement\GenericStatement;
 use ShipMonk\MySqlParser\Ast\Statement\InsertStatement;
@@ -574,6 +575,23 @@ final class SqlPrinterTest extends TestCase
             self::assertSame("ALTER TABLE t\n    ALTER COLUMN a SET DEFAULT {$expected}", $printed);
             self::assertSame($printed, (new SqlPrinter())->print((new MySqlParser())->parseSingleStatement($printed)));
         }
+    }
+
+    public function testPrintsObjectNames(): void
+    {
+        $parser = new MySqlParser();
+        $printer = new SqlPrinter();
+
+        $call = $parser->parseSingleStatement('CALL `order`.`p q`(1)');
+        self::assertInstanceOf(CallStatement::class, $call);
+        self::assertSame('`order`.`p q`', $printer->printObjectName($call->procedure));
+
+        $table = $parser->parseSingleStatement('SELECT * FROM `select`')->find(TableName::class)[0];
+        self::assertSame('`select`', $printer->printObjectName($table));
+
+        $create = $parser->parseSingleStatement('CREATE TABLE s.t (a INT)');
+        self::assertInstanceOf(CreateTableStatement::class, $create);
+        self::assertSame('s.t', $printer->printObjectName($create->table));
     }
 
     public function testPrintsStatementsBuiltFromParsedParts(): void

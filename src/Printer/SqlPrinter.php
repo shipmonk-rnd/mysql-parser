@@ -53,10 +53,10 @@ use ShipMonk\MySqlParser\Ast\Expression\Parenthesized;
 use ShipMonk\MySqlParser\Ast\Expression\UnaryOperation;
 use ShipMonk\MySqlParser\Ast\Expression\UnaryOperator;
 use ShipMonk\MySqlParser\Ast\Node;
+use ShipMonk\MySqlParser\Ast\ObjectName;
 use ShipMonk\MySqlParser\Ast\Statement\InsertStatement;
 use ShipMonk\MySqlParser\Ast\Statement\SelectStatement;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
-use ShipMonk\MySqlParser\Ast\TableName;
 use ShipMonk\MySqlParser\Lexer\Keywords;
 use ShipMonk\MySqlParser\Lexer\Lexer;
 use ShipMonk\MySqlParser\Lexer\Token;
@@ -169,7 +169,7 @@ final class SqlPrinter
             $statement instanceof DropIndexStatement => $this->printDropIndex($statement),
             $statement instanceof DropTableStatement => $this->printDropTable($statement),
             $statement instanceof RenameTableStatement => $this->printRenameTable($statement),
-            $statement instanceof TruncateTableStatement => 'TRUNCATE TABLE ' . $this->printTableName($statement->table),
+            $statement instanceof TruncateTableStatement => 'TRUNCATE TABLE ' . $this->printObjectName($statement->table),
             $statement instanceof SelectStatement => $this->printSource($statement, breakClauses: true),
             $statement instanceof InsertStatement && $statement->query !== null => $this->printSource($statement, breakClauses: true),
             default => $this->printSource($statement, breakClauses: false),
@@ -198,7 +198,10 @@ final class SqlPrinter
         return "'" . str_replace("'", "''", strtr($value, self::STRING_ESCAPES)) . "'";
     }
 
-    public function printTableName(TableName $name): string
+    /**
+     * Name of a table, a view or a stored program, each part quoted like in printName()
+     */
+    public function printObjectName(ObjectName $name): string
     {
         return $name->schema === null
             ? $this->printName($name->name)
@@ -215,14 +218,14 @@ final class SqlPrinter
         if ($statement->ifNotExists) {
             $result .= 'IF NOT EXISTS ';
         }
-        $result .= $this->printTableName($statement->table);
+        $result .= $this->printObjectName($statement->table);
 
         if ($statement->like !== null) {
             if ($statement->elements !== [] || $statement->options !== [] || $statement->partitioning !== null || $statement->query !== null) {
                 throw new LogicException('CREATE TABLE ... LIKE cannot have definitions, options, partitioning or a query.');
             }
 
-            return $result . ' LIKE ' . $this->printTableName($statement->like);
+            return $result . ' LIKE ' . $this->printObjectName($statement->like);
         }
 
         if ($statement->elements !== []) {
@@ -463,7 +466,7 @@ final class SqlPrinter
 
     private function printReference(ReferenceDefinition $reference): string
     {
-        $result = 'REFERENCES ' . $this->printTableName($reference->table);
+        $result = 'REFERENCES ' . $this->printObjectName($reference->table);
 
         if ($reference->columns !== []) {
             $result .= ' (' . $this->printNames($reference->columns) . ')';
@@ -505,7 +508,7 @@ final class SqlPrinter
         return match ($option->valueKind) {
             TableOptionValueKind::None => $option->name,
             TableOptionValueKind::String => $option->name . ' ' . $this->printString($option->value),
-            TableOptionValueKind::TableList => $option->name . ' (' . implode(', ', array_map($this->printTableName(...), $option->tables)) . ')',
+            TableOptionValueKind::TableList => $option->name . ' (' . implode(', ', array_map($this->printObjectName(...), $option->tables)) . ')',
             TableOptionValueKind::Name => $option->name . ' ' . $this->printName($option->value),
             TableOptionValueKind::Number, TableOptionValueKind::Keyword => $option->name . ' ' . $option->value,
         };
@@ -553,7 +556,7 @@ final class SqlPrinter
             $lines[] = $orderBy;
         }
 
-        $result = 'ALTER TABLE ' . $this->printTableName($statement->table);
+        $result = 'ALTER TABLE ' . $this->printObjectName($statement->table);
         if ($lines !== []) {
             $result .= "\n" . $this->indent . implode(",\n" . $this->indent, $lines);
         }
@@ -600,7 +603,7 @@ final class SqlPrinter
             $action instanceof SetColumnVisibility => 'ALTER COLUMN ' . $this->printName($action->name) . ($action->visible ? ' SET VISIBLE' : ' SET INVISIBLE'),
             $action instanceof AlterIndex => 'ALTER INDEX ' . $this->printName($action->name) . ($action->visible ? ' VISIBLE' : ' INVISIBLE'),
             $action instanceof AlterConstraint => 'ALTER ' . ($action->isCheckKeyword ? 'CHECK ' : 'CONSTRAINT ') . $this->printName($action->name) . ($action->enforced ? ' ENFORCED' : ' NOT ENFORCED'),
-            $action instanceof RenameTable => 'RENAME TO ' . $this->printTableName($action->newName),
+            $action instanceof RenameTable => 'RENAME TO ' . $this->printObjectName($action->newName),
             $action instanceof RenameIndex => 'RENAME INDEX ' . $this->printName($action->oldName) . ' TO ' . $this->printName($action->newName),
             $action instanceof RenameColumn => 'RENAME COLUMN ' . $this->printName($action->oldName) . ' TO ' . $this->printName($action->newName),
             $action instanceof ConvertToCharset => 'CONVERT TO CHARACTER SET '
@@ -629,7 +632,7 @@ final class SqlPrinter
         }
 
         $result = 'CREATE ' . $this->printIndexHead($statement->index)
-            . ' ON ' . $this->printTableName($statement->table)
+            . ' ON ' . $this->printObjectName($statement->table)
             . ' ' . $this->printIndexTail($statement->index);
 
         if ($statement->algorithm !== null) {
@@ -644,7 +647,7 @@ final class SqlPrinter
 
     private function printDropIndex(DropIndexStatement $statement): string
     {
-        $result = 'DROP INDEX ' . $this->printName($statement->index) . ' ON ' . $this->printTableName($statement->table);
+        $result = 'DROP INDEX ' . $this->printName($statement->index) . ' ON ' . $this->printObjectName($statement->table);
 
         if ($statement->algorithm !== null) {
             $result .= ' ALGORITHM ' . $statement->algorithm->value;
@@ -666,7 +669,7 @@ final class SqlPrinter
         if ($statement->ifExists) {
             $result .= 'IF EXISTS ';
         }
-        $result .= implode(', ', array_map($this->printTableName(...), $statement->tables));
+        $result .= implode(', ', array_map($this->printObjectName(...), $statement->tables));
 
         if ($statement->behavior !== null) {
             $result .= ' ' . $statement->behavior->value;
@@ -679,7 +682,7 @@ final class SqlPrinter
     {
         $renames = [];
         foreach ($statement->renames as $rename) {
-            $renames[] = $this->printTableName($rename->oldName) . ' TO ' . $this->printTableName($rename->newName);
+            $renames[] = $this->printObjectName($rename->oldName) . ' TO ' . $this->printObjectName($rename->newName);
         }
 
         return 'RENAME TABLE ' . implode(', ', $renames);

@@ -3,28 +3,13 @@
 namespace ShipMonk\MySqlParser\Ast;
 
 /**
- * Name of a table or a view: `name` or `schema.name`
+ * Name of a table or a view.
+ * `find(TableName::class)` also returns references to a common table expression.
+ * It also returns aliases where the grammar accepts a table or an alias.
  *
  * @api
  */
-final class TableName extends Node
+final class TableName extends ObjectName
 {
-
-    public function __construct(
-        public readonly ?string $schema,
-        public readonly string $name,
-    )
-    {
-    }
-
-    public function getChildren(): array
-    {
-        return [];
-    }
-
-    public function getFullName(): string
-    {
-        return $this->schema === null ? $this->name : "{$this->schema}.{$this->name}";
-    }
 
 }

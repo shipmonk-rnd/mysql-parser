@@ -13,11 +13,11 @@ use ShipMonk\MySqlParser\Ast\Ddl\ViewAlgorithm;
 use ShipMonk\MySqlParser\Ast\Ddl\ViewCheckOption;
 use ShipMonk\MySqlParser\Ast\Expression\Expression;
 use ShipMonk\MySqlParser\Ast\Expression\IntervalUnit;
-use ShipMonk\MySqlParser\Ast\QualifiedName;
 use ShipMonk\MySqlParser\Ast\Query\QueryExpression;
 use ShipMonk\MySqlParser\Ast\Statement\GenericStatement;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
 use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
+use ShipMonk\MySqlParser\Ast\StoredProgramName;
 use ShipMonk\MySqlParser\Ast\TableName;
 use ShipMonk\MySqlParser\Lexer\TokenType;
 use ShipMonk\MySqlParser\SqlSyntaxException;
@@ -89,7 +89,7 @@ final class SchemaDdlParser
 
         if ($tokens->tryKeyword('TRIGGER')) {
             $this->session->tableDdl->tryIfNotExists();
-            $parts = [...self::collectDefiner($definer), $this->session->queries->parseQualifiedName('trigger name')];
+            $parts = [...self::collectDefiner($definer), $this->session->queries->parseStoredProgramName('trigger name')];
             $tokens->expectAnyKeyword('BEFORE', 'AFTER');
             $tokens->expectAnyKeyword('INSERT', 'UPDATE', 'DELETE');
             $tokens->expectKeyword('ON');
@@ -105,7 +105,7 @@ final class SchemaDdlParser
 
         if ($tokens->tryKeyword('PROCEDURE')) {
             $this->session->tableDdl->tryIfNotExists();
-            $parts = [...self::collectDefiner($definer), $this->session->queries->parseQualifiedName('procedure name')];
+            $parts = [...self::collectDefiner($definer), $this->session->queries->parseStoredProgramName('procedure name')];
             $tokens->expectSymbol('(');
             if (!$tokens->isSymbol(')')) {
                 do {
@@ -125,7 +125,7 @@ final class SchemaDdlParser
             $isAggregate = $tokens->tryKeyword('AGGREGATE');
             $tokens->next();
             $this->session->tableDdl->tryIfNotExists();
-            $parts = [...self::collectDefiner($definer), $this->session->queries->parseQualifiedName('function name')];
+            $parts = [...self::collectDefiner($definer), $this->session->queries->parseStoredProgramName('function name')];
 
             if (!$hasDefiner && $tokens->tryKeyword('RETURNS')) {
                 // loadable function
@@ -157,7 +157,7 @@ final class SchemaDdlParser
 
         if ($tokens->tryKeyword('EVENT')) {
             $this->session->tableDdl->tryIfNotExists();
-            $parts = [...self::collectDefiner($definer), $this->session->queries->parseQualifiedName('event name')];
+            $parts = [...self::collectDefiner($definer), $this->session->queries->parseStoredProgramName('event name')];
             $tokens->expectKeywords('ON', 'SCHEDULE');
             $parts = [...$parts, ...$this->parseEventSchedule()];
             $this->parseEventOptions();
@@ -229,7 +229,7 @@ final class SchemaDdlParser
         }
 
         if ($tokens->tryKeyword('EVENT')) {
-            $parts = [...self::collectDefiner($definer), $this->session->queries->parseQualifiedName('event name')];
+            $parts = [...self::collectDefiner($definer), $this->session->queries->parseStoredProgramName('event name')];
             $hasSchedule = $tokens->tryKeywords('ON', 'SCHEDULE');
             if ($hasSchedule) {
                 $parts = [...$parts, ...$this->parseEventSchedule()];
@@ -255,7 +255,7 @@ final class SchemaDdlParser
 
         if ($tokens->isAnyKeyword('FUNCTION', 'PROCEDURE')) {
             $kind = $tokens->next()->upper === 'FUNCTION' ? StatementKind::AlterFunction : StatementKind::AlterProcedure;
-            $routine = $this->session->queries->parseQualifiedName('routine name');
+            $routine = $this->session->queries->parseStoredProgramName('routine name');
             $this->parseRoutineCharacteristics(create: false);
 
             return $tokens->locate(new GenericStatement($kind, isChecked: true, parts: [$routine]), $start);
@@ -322,7 +322,7 @@ final class SchemaDdlParser
         };
         if ($kind !== null) {
             $this->session->tableDdl->tryIfExists();
-            $name = $this->session->queries->parseQualifiedName('name');
+            $name = $this->session->queries->parseStoredProgramName('name');
 
             return $tokens->locate(new GenericStatement($kind, isChecked: true, parts: [$name]), $start);
         }
@@ -514,11 +514,11 @@ final class SchemaDdlParser
     /**
      * `[ON COMPLETION [NOT] PRESERVE] [RENAME TO name] [ENABLE | DISABLE [ON SLAVE]] [COMMENT string]`
      *
-     * @return QualifiedName|null the new name of RENAME TO
+     * @return StoredProgramName|null the new name of RENAME TO
      *
      * @throws SqlSyntaxException
      */
-    private function parseEventOptions(bool $renameAllowed = false): ?QualifiedName
+    private function parseEventOptions(bool $renameAllowed = false): ?StoredProgramName
     {
         $tokens = $this->tokens;
         $newName = null;
@@ -528,7 +528,7 @@ final class SchemaDdlParser
             $tokens->expectKeyword('PRESERVE');
         }
         if ($renameAllowed && $tokens->tryKeywords('RENAME', 'TO')) {
-            $newName = $this->session->queries->parseQualifiedName('event name');
+            $newName = $this->session->queries->parseStoredProgramName('event name');
         }
         if (!$tokens->tryKeyword('ENABLE') && $tokens->tryKeyword('DISABLE') && $tokens->tryKeyword('ON')) {
             // MySQL 8.0 does not know the newer word REPLICA here
