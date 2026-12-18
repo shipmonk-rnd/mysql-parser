@@ -67,9 +67,6 @@ try {
 | Views, triggers, stored programs, events, databases, `CALL`, `SET`, `EXPLAIN`, transactions, locks, prepared statements | yes | `GenericStatement` with its kind |
 | `SHOW`, user management, replication, server administration, table maintenance | leading keywords only | `GenericStatement` with `$isChecked === false` |
 
-The AST does not hold every detail yet. Use `getSql()` of the nearest node to read these parts:
-
-
 Other facts:
 
 - The parser reads SQL with the default `sql_mode` of MySQL 8.0. For example, `ANSI_QUOTES` is off.
