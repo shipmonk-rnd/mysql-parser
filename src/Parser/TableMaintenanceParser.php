@@ -2,6 +2,7 @@
 
 namespace ShipMonk\MySqlParser\Parser;
 
+use LogicException;
 use ShipMonk\MySqlParser\Ast\Node;
 use ShipMonk\MySqlParser\Ast\QualifiedName;
 use ShipMonk\MySqlParser\Ast\Statement\AnalyzeTableStatement;
@@ -87,7 +88,7 @@ final class TableMaintenanceParser
 
                 return $tokens->locate(new RepairTableStatement($tables, $noWriteToBinlog, $this->parseOptions(isRepair: true)), $start);
 
-            default:
+            case 'CACHE':
                 $tokens->expectKeyword('INDEX');
                 $parts = $this->parseKeyCacheTables(isLoad: false);
                 $tokens->expectKeyword('IN');
@@ -96,6 +97,9 @@ final class TableMaintenanceParser
                 }
 
                 return $tokens->locate(new GenericStatement(StatementKind::TableMaintenance, isChecked: true, parts: $parts), $start);
+
+            default:
+                throw new LogicException("Unexpected table maintenance keyword {$keyword}");
         }
     }
 
