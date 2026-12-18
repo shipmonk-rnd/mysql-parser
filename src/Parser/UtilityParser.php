@@ -49,12 +49,6 @@ final class UtilityParser
         'LOAD' => StatementKind::Load,
         'IMPORT' => StatementKind::ImportTable,
         'XA' => StatementKind::Transaction,
-        'ANALYZE' => StatementKind::TableMaintenance,
-        'CHECK' => StatementKind::TableMaintenance,
-        'CHECKSUM' => StatementKind::TableMaintenance,
-        'OPTIMIZE' => StatementKind::TableMaintenance,
-        'REPAIR' => StatementKind::TableMaintenance,
-        'CACHE' => StatementKind::TableMaintenance,
         'GRANT' => StatementKind::UserManagement,
         'REVOKE' => StatementKind::UserManagement,
         'CHANGE' => StatementKind::Replication,
@@ -252,6 +246,14 @@ final class UtilityParser
 
                 return $tokens->locate(new GenericStatement(StatementKind::Prepared, isChecked: true, parts: []), $start);
 
+            case 'ANALYZE':
+            case 'CHECK':
+            case 'CHECKSUM':
+            case 'OPTIMIZE':
+            case 'REPAIR':
+            case 'CACHE':
+                return $this->session->tableMaintenance->parseStatement();
+
             case 'SIGNAL':
             case 'RESIGNAL':
                 return $this->session->compound->parseSignal();
@@ -263,6 +265,9 @@ final class UtilityParser
                 if ($keyword === 'GET') {
                     return $this->session->compound->parseGetDiagnostics();
                 }
+                if ($keyword === 'LOAD' && $tokens->isKeyword('INDEX', 1)) {
+                    return $this->session->tableMaintenance->parseLoadIndex();
+                }
 
                 $hasArguments = !$tokens->isType(TokenType::End, 1) && !$tokens->isSymbol(';', 1);
                 if (!$hasArguments && $keyword !== 'SHUTDOWN' && $keyword !== 'RESTART') {
@@ -273,7 +278,6 @@ final class UtilityParser
 
                 $returnsRowset = match ($keyword) {
                     'HANDLER' => $tokens->isKeyword('READ', 2),
-                    'LOAD' => $tokens->isKeyword('INDEX', 1),
                     'XA' => $tokens->isKeyword('RECOVER', 1),
                     default => false,
                 };

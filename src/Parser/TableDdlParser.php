@@ -33,7 +33,6 @@ use ShipMonk\MySqlParser\Ast\Ddl\Alter\OrderBy;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\PartitionAction;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\PartitionOperation;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\PartitionOperationKind;
-use ShipMonk\MySqlParser\Ast\Ddl\Alter\PartitionOperationOption;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameIndex;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameTable;
@@ -1768,42 +1767,18 @@ final class TableDdlParser
                 $noWriteToBinlog = $isBinlogOptionAllowed && $this->tryNoWriteToBinlog();
                 $partitions = $this->parsePartitionNamesOrAll();
 
-                return $tokens->locate(new PartitionOperation($kind, $partitions, $noWriteToBinlog, $this->parsePartitionOperationOptions($kind)), $start);
-        }
-    }
+                $options = match ($kind) {
+                    PartitionOperationKind::Check => $this->session->tableMaintenance->parseOptions(isRepair: false),
+                    PartitionOperationKind::Repair => $this->session->tableMaintenance->parseOptions(isRepair: true),
+                    PartitionOperationKind::Truncate,
+                    PartitionOperationKind::Rebuild,
+                    PartitionOperationKind::Optimize,
+                    PartitionOperationKind::Analyze,
+                    PartitionOperationKind::DiscardTablespace,
+                    PartitionOperationKind::ImportTablespace => [],
+                };
 
-    /**
-     * @return list<PartitionOperationOption>
-     *
-     * @throws SqlSyntaxException
-     */
-    private function parsePartitionOperationOptions(PartitionOperationKind $kind): array
-    {
-        $tokens = $this->tokens;
-        $keywords = match ($kind) {
-            PartitionOperationKind::Check => ['QUICK', 'FAST', 'MEDIUM', 'EXTENDED', 'CHANGED'],
-            PartitionOperationKind::Repair => ['QUICK', 'EXTENDED', 'USE_FRM'],
-            PartitionOperationKind::Truncate,
-            PartitionOperationKind::Rebuild,
-            PartitionOperationKind::Optimize,
-            PartitionOperationKind::Analyze,
-            PartitionOperationKind::DiscardTablespace,
-            PartitionOperationKind::ImportTablespace => [],
-        };
-
-        $options = [];
-        while (true) {
-            if ($kind === PartitionOperationKind::Check && $tokens->tryKeyword('FOR')) {
-                $tokens->expectKeyword('UPGRADE');
-                $options[] = PartitionOperationOption::ForUpgrade;
-                continue;
-            }
-
-            $keyword = $tokens->tryAnyKeyword(...$keywords);
-            if ($keyword === null) {
-                return $options;
-            }
-            $options[] = PartitionOperationOption::from($keyword);
+                return $tokens->locate(new PartitionOperation($kind, $partitions, $noWriteToBinlog, $options), $start);
         }
     }
 
