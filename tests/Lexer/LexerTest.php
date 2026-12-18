@@ -162,6 +162,10 @@ final class LexerTest extends TestCase
         yield 'version comment: version directly followed by a token' => ['1 /*!80000+2*/', ['Integer 1 @0', 'Symbol + @10', 'Integer 2 @11']];
         yield 'version comment: newer version is skipped' => ['1 /*!90000 + 2 */', ['Integer 1 @0']];
         yield 'version comment: empty' => ['1 /*!80000*/', ['Integer 1 @0']];
+        yield 'version comment: current version' => ['1 /*!80040 + 2 */', ['Integer 1 @0', 'Symbol + @11', 'Integer 2 @13']];
+        yield 'version comment: next version is skipped' => ['1 /*!80041 + 2 */', ['Integer 1 @0']];
+        yield 'version comment: sixth digit is a number' => ['1 /*!800000 */', ['Integer 1 @0', 'Integer 0 @10']];
+        yield 'version comment: sixth digit after a newer version' => ['1 /*!999999 */', ['Integer 1 @0']];
         yield 'version comment: four digits are not a version' => ['1 /*!8000 */', ['Integer 1 @0', 'Integer 8000 @5']];
         yield 'version comment: block comment inside' => ['1 /*!80000 + /* x */ 2 */', ['Integer 1 @0', 'Symbol + @11', 'Integer 2 @21']];
         yield 'version comment: block comment inside a skipped one' => ['1 /*!90000 /* x */ + 2 */ + 3', ['Integer 1 @0', 'Symbol + @26', 'Integer 3 @28']];

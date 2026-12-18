@@ -764,6 +764,10 @@ SELECT \
 ;
 SELECT 1 /*!99999 x
 ;
+SELECT 1 /*!800000 + 1 */
+;
+SELECT 1 /*!080040 + 1 */
+;
 SELECT @@ a
 ;
 SELECT 1 INTO @ a

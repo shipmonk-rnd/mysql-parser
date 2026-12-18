@@ -6,13 +6,11 @@ use ShipMonk\MySqlParser\SqlSyntaxException;
 use function array_key_last;
 use function ord;
 use function preg_match;
-use function str_pad;
 use function strlen;
 use function strpos;
 use function strspn;
 use function strtoupper;
 use function substr;
-use const STR_PAD_LEFT;
 
 /**
  * Splits MySQL 8.0 source text to tokens. It follows the server lexer with the default sql_mode:
@@ -24,9 +22,9 @@ final class Lexer
 {
 
     /**
-     * Version of the server as six digits, as the version comments give it
+     * Version of the server as five digits, as the version comments give it
      */
-    public const SERVER_VERSION = '080040';
+    public const SERVER_VERSION = '80040';
 
     private const IDENTIFIER_CHARS = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_$'
         . "\x80\x81\x82\x83\x84\x85\x86\x87\x88\x89\x8a\x8b\x8c\x8d\x8e\x8f\x90\x91\x92\x93\x94\x95\x96\x97\x98\x99\x9a\x9b\x9c\x9d\x9e\x9f"
@@ -146,15 +144,13 @@ final class Lexer
 
                 if ($next === '!') {
                     $position += 3;
-                    $versionLength = strspn($sql, self::DIGITS, $position, 6);
-                    // the server reads a version of exactly 5 or 6 digits
-                    if ($versionLength >= 5) {
-                        $version = str_pad(substr($sql, $position, $versionLength), 6, '0', STR_PAD_LEFT);
-                        if ($version > self::SERVER_VERSION) {
+                    // MySQL 8.0 reads a version of exactly 5 digits; a sixth digit is a part of the SQL text
+                    if (strspn($sql, self::DIGITS, $position, 5) === 5) {
+                        if (substr($sql, $position, 5) > self::SERVER_VERSION) {
                             $position = $this->skipNestedBlockComment($sql, $position, $length);
                             continue;
                         }
-                        $position += $versionLength;
+                        $position += 5;
                     }
                     $inExecutableComment = true;
                     continue;

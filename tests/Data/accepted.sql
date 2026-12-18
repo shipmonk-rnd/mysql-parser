@@ -159,6 +159,8 @@ FROM t
 ;
 SELECT 1 /*!80000 + 1 */ /*!99999 nonsense here */
 ;
+SELECT 1 /*!80040 + 1 */ /*!80041 nonsense */ /*!999999 nonsense */
+;
 SELECT /*! STRAIGHT_JOIN */ a FROM t
 ;
 INSERT INTO t VALUES (1, 'a', DEFAULT, NULL)
