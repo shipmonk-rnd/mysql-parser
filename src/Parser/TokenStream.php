@@ -489,17 +489,6 @@ final class TokenStream
     }
 
     /**
-     * Source text from the token at $startPosition to the last consumed token
-     */
-    public function textFrom(int $startPosition): string
-    {
-        $start = $this->tokens[$startPosition]->offset;
-        $last = $this->tokens[$this->position > $startPosition ? $this->position - 1 : $startPosition];
-
-        return substr($this->source, $start, $last->offset + strlen($last->text) - $start);
-    }
-
-    /**
      * Sets the source range of a node: from a byte offset to the last consumed token.
      */
     public function locateFromOffset(

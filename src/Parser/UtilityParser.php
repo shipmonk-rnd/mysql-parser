@@ -4,7 +4,13 @@ namespace ShipMonk\MySqlParser\Parser;
 
 use LogicException;
 use ShipMonk\MySqlParser\Ast\Expression\Expression;
+use ShipMonk\MySqlParser\Ast\Expression\Identifier;
+use ShipMonk\MySqlParser\Ast\Expression\Literal;
+use ShipMonk\MySqlParser\Ast\Expression\LiteralType;
+use ShipMonk\MySqlParser\Ast\Expression\SystemVariable;
+use ShipMonk\MySqlParser\Ast\Expression\UserVariable;
 use ShipMonk\MySqlParser\Ast\Statement\DeleteStatement;
+use ShipMonk\MySqlParser\Ast\Statement\ExplainForConnectionStatement;
 use ShipMonk\MySqlParser\Ast\Statement\ExplainStatement;
 use ShipMonk\MySqlParser\Ast\Statement\GenericStatement;
 use ShipMonk\MySqlParser\Ast\Statement\InsertStatement;
@@ -14,7 +20,11 @@ use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
 use ShipMonk\MySqlParser\Ast\Statement\UpdateStatement;
 use ShipMonk\MySqlParser\Lexer\TokenType;
 use ShipMonk\MySqlParser\SqlSyntaxException;
+use function implode;
 use function in_array;
+use function ltrim;
+use function strcmp;
+use function strlen;
 use function strtoupper;
 
 /**
@@ -209,22 +219,28 @@ final class UtilityParser
                 $tokens->next();
                 $tokens->expectIdentifier('statement name');
                 $tokens->expectKeyword('FROM');
-                if ($tokens->tryType(TokenType::String) === null && $tokens->tryType(TokenType::UserVariable) === null) {
+                if ($tokens->isType(TokenType::UserVariable)) {
+                    $source = $this->parseUserVariable();
+                } elseif ($tokens->isType(TokenType::String)) {
+                    $sourceStart = $tokens->getPosition();
+                    $source = $tokens->locate(new Literal(LiteralType::String, TokenStream::stringValue($tokens->next())), $sourceStart);
+                } else {
                     throw $tokens->error('expected string or user variable');
                 }
 
-                return $tokens->locate(new GenericStatement(StatementKind::Prepared, isChecked: true, parts: []), $start);
+                return $tokens->locate(new GenericStatement(StatementKind::Prepared, isChecked: true, parts: [$source]), $start);
 
             case 'EXECUTE':
                 $tokens->next();
                 $tokens->expectIdentifier('statement name');
+                $variables = [];
                 if ($tokens->tryKeyword('USING')) {
                     do {
-                        $tokens->expectType(TokenType::UserVariable, 'user variable');
+                        $variables[] = $this->parseUserVariable();
                     } while ($tokens->trySymbol(','));
                 }
 
-                return $tokens->locate(new GenericStatement(StatementKind::Prepared, isChecked: true, parts: []), $start);
+                return $tokens->locate(new GenericStatement(StatementKind::Prepared, isChecked: true, parts: $variables), $start);
 
             case 'DEALLOCATE':
                 $tokens->next();
@@ -314,15 +330,12 @@ final class UtilityParser
             return $tokens->locate(new GenericStatement(StatementKind::Set, isChecked: true, parts: []), $start);
         }
 
-        $values = [];
+        $parts = [];
         do {
-            $value = $this->parseSetItem();
-            if ($value !== null) {
-                $values[] = $value;
-            }
+            $parts = [...$parts, ...$this->parseSetItem()];
         } while ($tokens->trySymbol(','));
 
-        return $tokens->locate(new GenericStatement(StatementKind::Set, isChecked: true, parts: $values), $start);
+        return $tokens->locate(new GenericStatement(StatementKind::Set, isChecked: true, parts: $parts), $start);
     }
 
     /**
@@ -361,11 +374,11 @@ final class UtilityParser
     /**
      * One assignment of a SET statement
      *
-     * @return Expression|null the value, null for a keyword value and for SET NAMES and SET CHARACTER SET
+     * @return list<Expression> the target and the value. A keyword value, SET NAMES and SET CHARACTER SET give no node.
      *
      * @throws SqlSyntaxException
      */
-    private function parseSetItem(): ?Expression
+    private function parseSetItem(): array
     {
         $tokens = $this->tokens;
         $dataTypes = $this->session->dataTypes;
@@ -379,7 +392,7 @@ final class UtilityParser
                 }
             }
 
-            return null;
+            return [];
         }
 
         if ($dataTypes->isCharacterSetKeyword() && !$tokens->isSymbol('=', 1) && !$tokens->isSymbol(':=', 1)) {
@@ -388,35 +401,46 @@ final class UtilityParser
                 $dataTypes->parseCharsetName();
             }
 
-            return null;
+            return [];
         }
 
-        if ($tokens->tryType(TokenType::UserVariable) !== null) {
+        $target = $this->session->expressions->tryParseVariable();
+        if ($target instanceof UserVariable) {
             $this->expectAssignment();
 
-            return $this->session->expressions->parseExpression();
+            return [$target, $this->session->expressions->parseExpression()];
         }
 
-        if ($tokens->tryType(TokenType::SystemVariable) === null) {
+        if ($target === null) {
+            $targetStart = $tokens->getPosition();
             // a scope keyword is not usable as the variable name
-            $tokens->tryAnyKeyword(...self::VARIABLE_SCOPES);
+            $scope = $tokens->isAnyKeyword(...self::VARIABLE_SCOPES) ? $tokens->next()->text : null;
             if ($tokens->isAnyKeyword('NAMES', ...self::VARIABLE_SCOPES)) {
                 throw $tokens->error('expected variable name');
             }
 
             // system variable, variable of a stored program, or NEW.column in a trigger
-            if (!$tokens->tryKeyword('DEFAULT')) {
+            $parts = [];
+            if ($tokens->isKeyword('DEFAULT')) {
+                $parts[] = $tokens->next()->text;
+                if (!$tokens->isSymbol('.')) {
+                    throw $tokens->error("expected '.'");
+                }
+            } else {
                 $name = $tokens->expectIdentifier('variable name');
+                $parts[] = $name;
                 // the server grammar rejects a scope name as the first part of `name.name`, also a quoted one
                 if ($tokens->isSymbol('.') && in_array(strtoupper($name), ['GLOBAL', 'LOCAL', 'SESSION'], true)) {
                     throw $tokens->error('expected variable name');
                 }
-            } elseif (!$tokens->isSymbol('.')) {
-                throw $tokens->error("expected '.'");
             }
             if ($tokens->trySymbol('.')) {
-                $tokens->expectIdentifierAfterDot();
+                $parts[] = $tokens->expectIdentifierAfterDot();
             }
+            $target = $tokens->locate(
+                $scope === null ? new Identifier($parts) : new SystemVariable($scope . '.' . implode('.', $parts)),
+                $targetStart,
+            );
         }
 
         $this->expectAssignment();
@@ -427,10 +451,10 @@ final class UtilityParser
         if ($isKeywordValue) {
             $tokens->next();
 
-            return null;
+            return [$target];
         }
 
-        return $this->session->expressions->parseExpression();
+        return [$target, $this->session->expressions->parseExpression()];
     }
 
     /**
@@ -462,15 +486,14 @@ final class UtilityParser
         }
         if ($tokens->isKeyword('FORMAT') && $tokens->isSymbol('=', 1)) {
             $tokens->skip(2);
-            $format = $tokens->expectIdentifierOrString('format name');
+            $format = strtoupper($tokens->expectIdentifierOrString('format name'));
         }
         $hasOptions = $analyze || $format !== null;
 
         if ($tokens->tryKeyword('FOR')) {
             $tokens->expectKeyword('CONNECTION');
-            $tokens->expectUnsignedInteger('connection id');
 
-            return $tokens->locate(new GenericStatement(StatementKind::Explain, isChecked: true, parts: []), $start);
+            return $tokens->locate(new ExplainForConnectionStatement($analyze, $format, $this->parseConnectionId()), $start);
         }
 
         $isExplainable = $tokens->isAnyKeyword('SELECT', 'WITH', 'TABLE', 'INSERT', 'REPLACE', 'UPDATE', 'DELETE')
@@ -496,12 +519,54 @@ final class UtilityParser
             throw $tokens->error('expected statement');
         }
 
-        $table = $this->session->queries->parseQualifiedName();
-        if ($tokens->tryType(TokenType::String) === null) {
-            $tokens->tryIdentifier();
+        $parts = [$this->session->queries->parseQualifiedName()];
+        // opt_describe_column: a column name, or a string, hexadecimal or bit literal with a pattern
+        if ($tokens->isType(TokenType::String) || $tokens->isType(TokenType::HexLiteral) || $tokens->isType(TokenType::BitLiteral)) {
+            $parts[] = $this->session->queries->parseTextString();
+        } elseif ($tokens->isIdentifier()) {
+            $columnStart = $tokens->getPosition();
+            $parts[] = $tokens->locate(new Identifier([$tokens->expectIdentifier()]), $columnStart);
         }
 
-        return $tokens->locate(new GenericStatement(StatementKind::Describe, isChecked: true, parts: [$table]), $start);
+        return $tokens->locate(new GenericStatement(StatementKind::Describe, isChecked: true, parts: $parts), $start);
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    private function parseUserVariable(): UserVariable
+    {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+        $token = $tokens->expectType(TokenType::UserVariable, 'user variable');
+
+        return $tokens->locate(new UserVariable(ExpressionParser::userVariableName($token)), $start);
+    }
+
+    /**
+     * real_ulong_num: an integer up to 2^64 - 1, or a hexadecimal number
+     *
+     * @throws SqlSyntaxException
+     */
+    private function parseConnectionId(): Literal
+    {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+        $token = $tokens->peek();
+
+        if ($token->type === TokenType::HexLiteral) {
+            $tokens->next();
+
+            return $tokens->locate(new Literal(LiteralType::Hexadecimal, $token->text), $start);
+        }
+
+        $digits = ltrim($tokens->expectUnsignedInteger('connection id'), '0');
+        if (strlen($digits) > 20 || (strlen($digits) === 20 && strcmp($digits, '18446744073709551615') > 0)) {
+            $tokens->rewind($start);
+            throw $tokens->error('connection id out of range');
+        }
+
+        return $tokens->locate(new Literal(LiteralType::Integer, $token->text), $start);
     }
 
 }

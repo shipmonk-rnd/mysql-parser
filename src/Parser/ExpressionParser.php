@@ -580,14 +580,8 @@ final class ExpressionParser
 
             case TokenType::SystemVariable:
                 $tokens->next();
-                $name = str_replace('`', '', substr($token->text, 2));
-                // the component of a structured variable can follow after spaces: @@name . component
-                if ($tokens->isSymbol('.') && $tokens->isIdentifier(1)) {
-                    $tokens->next();
-                    $name .= '.' . $tokens->expectIdentifier();
-                }
 
-                return $tokens->locate(new SystemVariable($name), $start);
+                return $tokens->locate(new SystemVariable($this->readSystemVariableName($token)), $start);
 
             case TokenType::Symbol:
                 switch ($token->text) {
@@ -1931,6 +1925,47 @@ final class ExpressionParser
         }
 
         return $this->parseSignedLiteral();
+    }
+
+    /**
+     * `@name` or `@@[scope.]name[.component]`
+     *
+     * @throws SqlSyntaxException
+     */
+    public function tryParseVariable(): UserVariable|SystemVariable|null
+    {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+        $token = $tokens->peek();
+
+        if ($token->type === TokenType::UserVariable) {
+            $tokens->next();
+
+            return $tokens->locate(new UserVariable(self::userVariableName($token)), $start);
+        }
+        if ($token->type === TokenType::SystemVariable) {
+            $tokens->next();
+
+            return $tokens->locate(new SystemVariable($this->readSystemVariableName($token)), $start);
+        }
+
+        return null;
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    private function readSystemVariableName(Token $token): string
+    {
+        $tokens = $this->tokens;
+        $name = str_replace('`', '', substr($token->text, 2));
+        // the component of a structured variable can follow after spaces: @@name . component
+        if ($tokens->isSymbol('.') && $tokens->isIdentifier(1)) {
+            $tokens->next();
+            $name .= '.' . $tokens->expectIdentifier();
+        }
+
+        return $name;
     }
 
     public static function userVariableName(Token $token): string

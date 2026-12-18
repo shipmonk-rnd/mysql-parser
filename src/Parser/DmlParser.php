@@ -380,13 +380,10 @@ final class DmlParser
         $start = $tokens->getPosition();
         $tokens->expectKeyword('DO');
 
-        $expressions = [];
-        do {
-            $expressions[] = $this->session->expressions->parseExpression();
-            $this->session->queries->tryParseAlias(allowString: true);
-        } while ($tokens->trySymbol(','));
+        // the same list as after SELECT, also with `*`, `t.*` and aliases
+        $items = $this->session->queries->parseSelectItemList();
 
-        return $tokens->locate(new GenericStatement(StatementKind::Do, isChecked: true, parts: $expressions), $start);
+        return $tokens->locate(new GenericStatement(StatementKind::Do, isChecked: true, parts: $items), $start);
     }
 
 }

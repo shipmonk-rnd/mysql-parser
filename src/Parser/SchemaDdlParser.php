@@ -2,6 +2,9 @@
 
 namespace ShipMonk\MySqlParser\Parser;
 
+use ShipMonk\MySqlParser\Ast\Account;
+use ShipMonk\MySqlParser\Ast\AccountName;
+use ShipMonk\MySqlParser\Ast\CurrentUser;
 use ShipMonk\MySqlParser\Ast\DataType;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterViewStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateViewStatement;
@@ -15,11 +18,13 @@ use ShipMonk\MySqlParser\Ast\Query\QueryExpression;
 use ShipMonk\MySqlParser\Ast\Statement\GenericStatement;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
 use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
+use ShipMonk\MySqlParser\Lexer\Token;
 use ShipMonk\MySqlParser\Lexer\TokenType;
 use ShipMonk\MySqlParser\SqlSyntaxException;
 use function hexdec;
 use function intval;
 use function preg_match;
+use function substr;
 
 /**
  * CREATE, ALTER and DROP of the schema objects other than tables and indexes:
@@ -85,7 +90,7 @@ final class SchemaDdlParser
 
         if ($tokens->tryKeyword('TRIGGER')) {
             $this->session->tableDdl->tryIfNotExists();
-            $parts = [$this->session->queries->parseQualifiedName('trigger name')];
+            $parts = [...self::collectDefiner($definer), $this->session->queries->parseQualifiedName('trigger name')];
             $tokens->expectAnyKeyword('BEFORE', 'AFTER');
             $tokens->expectAnyKeyword('INSERT', 'UPDATE', 'DELETE');
             $tokens->expectKeyword('ON');
@@ -101,7 +106,7 @@ final class SchemaDdlParser
 
         if ($tokens->tryKeyword('PROCEDURE')) {
             $this->session->tableDdl->tryIfNotExists();
-            $parts = [$this->session->queries->parseQualifiedName('procedure name')];
+            $parts = [...self::collectDefiner($definer), $this->session->queries->parseQualifiedName('procedure name')];
             $tokens->expectSymbol('(');
             if (!$tokens->isSymbol(')')) {
                 do {
@@ -121,7 +126,7 @@ final class SchemaDdlParser
             $isAggregate = $tokens->tryKeyword('AGGREGATE');
             $tokens->next();
             $this->session->tableDdl->tryIfNotExists();
-            $parts = [$this->session->queries->parseQualifiedName('function name')];
+            $parts = [...self::collectDefiner($definer), $this->session->queries->parseQualifiedName('function name')];
 
             if (!$hasDefiner && $tokens->tryKeyword('RETURNS')) {
                 // loadable function
@@ -153,7 +158,7 @@ final class SchemaDdlParser
 
         if ($tokens->tryKeyword('EVENT')) {
             $this->session->tableDdl->tryIfNotExists();
-            $parts = [$this->session->queries->parseQualifiedName('event name')];
+            $parts = [...self::collectDefiner($definer), $this->session->queries->parseQualifiedName('event name')];
             $tokens->expectKeywords('ON', 'SCHEDULE');
             $parts = [...$parts, ...$this->parseEventSchedule()];
             $this->parseEventOptions();
@@ -221,16 +226,21 @@ final class SchemaDdlParser
         }
 
         if ($tokens->tryKeyword('EVENT')) {
-            $parts = [$this->session->queries->parseQualifiedName('event name')];
-            if ($tokens->tryKeywords('ON', 'SCHEDULE')) {
+            $parts = [...self::collectDefiner($definer), $this->session->queries->parseQualifiedName('event name')];
+            $hasSchedule = $tokens->tryKeywords('ON', 'SCHEDULE');
+            if ($hasSchedule) {
                 $parts = [...$parts, ...$this->parseEventSchedule()];
             }
+            $optionsStart = $tokens->getPosition();
             $newName = $this->parseEventOptions(renameAllowed: true);
             if ($newName !== null) {
                 $parts[] = $newName;
             }
+            $hasOptions = $tokens->getPosition() !== $optionsStart;
             if ($tokens->tryKeyword('DO')) {
                 $parts[] = $this->session->compound->parseBody();
+            } elseif (!$hasSchedule && !$hasOptions) {
+                throw $tokens->error('expected ON SCHEDULE, RENAME, ENABLE, DISABLE, COMMENT or DO');
             }
 
             return $tokens->locate(new GenericStatement(StatementKind::AlterEvent, isChecked: true, parts: $parts), $start);
@@ -360,11 +370,9 @@ final class SchemaDdlParser
     /**
      * user: `name[@host]` or CURRENT_USER[()]
      *
-     * @return string the user as written
-     *
      * @throws SqlSyntaxException
      */
-    public function parseUser(): string
+    public function parseUser(): Account
     {
         $tokens = $this->tokens;
         $start = $tokens->getPosition();
@@ -374,14 +382,32 @@ final class SchemaDdlParser
                 $tokens->expectSymbol(')');
             }
 
-            return $tokens->textFrom($start);
+            return $tokens->locate(new CurrentUser(), $start);
         }
 
-        $tokens->expectIdentifierOrString('user name');
-        // the lexer reads @host as a user variable token
-        $tokens->tryType(TokenType::UserVariable);
+        $user = $tokens->expectIdentifierOrString('user name');
+        $host = null;
+        $hostToken = $tokens->tryType(TokenType::UserVariable);
+        if ($hostToken !== null) {
+            // the lexer reads @host as a user variable token
+            $host = self::hostName($hostToken);
+        } elseif ($tokens->trySymbol('@')) {
+            // `name@` without a host name: the server reads an empty host
+            $host = '';
+        }
 
-        return $tokens->textFrom($start);
+        return $tokens->locate(new AccountName($user, $host), $start);
+    }
+
+    private static function hostName(Token $token): string
+    {
+        $text = substr($token->text, 1);
+
+        return match ($text[0]) {
+            "'", '"' => TokenStream::stringValue(new Token(TokenType::String, $text, '', $token->offset + 1)),
+            '`' => TokenStream::identifierName(new Token(TokenType::QuotedIdentifier, $text, '', $token->offset + 1)),
+            default => $text,
+        };
     }
 
     /**
@@ -484,6 +510,14 @@ final class SchemaDdlParser
         }
 
         return $schedule;
+    }
+
+    /**
+     * @return list<Account>
+     */
+    private static function collectDefiner(?Account $definer): array
+    {
+        return $definer === null ? [] : [$definer];
     }
 
     /**

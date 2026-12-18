@@ -18,6 +18,7 @@ foreach ($statement->find(Placeholder::class) as $placeholder) {
 - An abstract class finds all its subclasses, for example `Expression::class`.
 - `FunctionCall::class` finds every call of a function, see [Function calls](#function-calls).
 - `find()` sees only what the AST holds. In a `GenericStatement`, it searches `$parts`: the expressions, queries, names, data types and statements that the parser read. A statement with `$isChecked === false` has no parts, see [What the parser knows](../README.md#what-the-parser-knows).
+- The content and the order of `GenericStatement::$parts` can change in a new version. Find a part by its class, not by its position.
 
 `find(TableName::class)` returns the tables of `FROM`, `JOIN` and `UPDATE`. It also returns references to a common table expression, because they look the same. The target table of `INSERT`, `DELETE` and table definitions is not in the result, because it is a `QualifiedName`.
 

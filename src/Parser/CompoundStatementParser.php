@@ -3,6 +3,10 @@
 namespace ShipMonk\MySqlParser\Parser;
 
 use ShipMonk\MySqlParser\Ast\Expression\Expression;
+use ShipMonk\MySqlParser\Ast\Expression\Identifier;
+use ShipMonk\MySqlParser\Ast\Expression\Literal;
+use ShipMonk\MySqlParser\Ast\Expression\LiteralType;
+use ShipMonk\MySqlParser\Ast\Expression\UserVariable;
 use ShipMonk\MySqlParser\Ast\Node;
 use ShipMonk\MySqlParser\Ast\Statement\GenericStatement;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
@@ -335,10 +339,7 @@ final class CompoundStatementParser
             do {
                 $tokens->expectAnyKeyword(...self::CONDITION_INFORMATION_ITEMS);
                 $tokens->expectSymbol('=');
-                $value = $this->parseSignalValue();
-                if ($value !== null) {
-                    $values[] = $value;
-                }
+                $values[] = $this->parseSignalValue();
             } while ($tokens->trySymbol(','));
         }
 
@@ -348,22 +349,24 @@ final class CompoundStatementParser
     /**
      * signal_allowed_expr: literal, NULL, variable or identifier
      *
-     * @return Expression|null null for a user or system variable and for NULL
-     *
      * @throws SqlSyntaxException
      */
-    private function parseSignalValue(): ?Expression
+    private function parseSignalValue(): Expression
     {
         $tokens = $this->tokens;
 
-        if ($tokens->tryType(TokenType::UserVariable) !== null || $tokens->tryType(TokenType::SystemVariable) !== null) {
-            return null;
+        $variable = $this->session->expressions->tryParseVariable();
+        if ($variable !== null) {
+            return $variable;
         }
         if ($tokens->isIdentifier() && !$tokens->isType(TokenType::String, 1)) {
             return $this->session->expressions->parseIdentifier(allowJsonOperator: false);
         }
-        if ($tokens->tryKeyword('NULL')) {
-            return null;
+        if ($tokens->isKeyword('NULL')) {
+            $start = $tokens->getPosition();
+            $tokens->next();
+
+            return $tokens->locate(new Literal(LiteralType::Null, 'NULL'), $start);
         }
 
         return $this->session->expressions->parseLiteral();
@@ -385,16 +388,16 @@ final class CompoundStatementParser
         $parts = [];
         $isCondition = $tokens->tryKeyword('CONDITION');
         if ($isCondition) {
-            $number = $this->parseSignalValue();
-            if ($number !== null) {
-                $parts[] = $number;
-            }
+            $parts[] = $this->parseSignalValue();
         }
 
         do {
-            if ($tokens->tryType(TokenType::UserVariable) === null) {
-                $tokens->expectIdentifier('variable');
-            }
+            $targetStart = $tokens->getPosition();
+            $target = $tokens->tryType(TokenType::UserVariable);
+            $parts[] = $tokens->locate(
+                $target !== null ? new UserVariable(ExpressionParser::userVariableName($target)) : new Identifier([$tokens->expectIdentifier('variable')]),
+                $targetStart,
+            );
             $tokens->expectSymbol('=');
             if ($isCondition) {
                 $tokens->expectAnyKeyword('RETURNED_SQLSTATE', ...self::CONDITION_INFORMATION_ITEMS);

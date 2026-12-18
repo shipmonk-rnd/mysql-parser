@@ -53,7 +53,14 @@ enum StatementKind
 
     case Set;
     case Show;
+    /**
+     * EXPLAIN of a statement (ExplainStatement) or of a connection (ExplainForConnectionStatement)
+     */
     case Explain;
+
+    /**
+     * Description of a table: `DESCRIBE t`, a GenericStatement
+     */
     case Describe;
     case Help;
     case Use;

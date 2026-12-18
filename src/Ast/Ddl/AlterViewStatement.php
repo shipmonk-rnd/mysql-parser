@@ -2,6 +2,7 @@
 
 namespace ShipMonk\MySqlParser\Ast\Ddl;
 
+use ShipMonk\MySqlParser\Ast\Account;
 use ShipMonk\MySqlParser\Ast\QualifiedName;
 use ShipMonk\MySqlParser\Ast\Query\QueryExpression;
 use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
@@ -11,16 +12,15 @@ use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
  *
  * @api
  */
-final class AlterViewStatement extends ViewStatement
+final class AlterViewStatement extends ViewDefinitionStatement
 {
 
     /**
-     * @param string|null  $definer user after DEFINER =, as written, e.g. `'app'@'%'` or `CURRENT_USER`
      * @param list<string> $columns names of the view columns; empty when the statement has no column list
      */
     public function __construct(
         ?ViewAlgorithm $algorithm,
-        ?string $definer,
+        ?Account $definer,
         ?SqlSecurity $security,
         QualifiedName $view,
         array $columns,

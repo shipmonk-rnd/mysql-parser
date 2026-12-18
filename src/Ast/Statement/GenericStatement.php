@@ -10,6 +10,9 @@ use ShipMonk\MySqlParser\Ast\Node;
  * expressions, queries, names of tables and routines, data types, and the statements of a stored program body.
  * When $isChecked is false, the parser recognized only the leading keywords, and $parts is empty.
  *
+ * The content and the order of $parts are not a part of the API: a new version can add parts, or give a statement a class of its own.
+ * Find a part with find(), or with getChildren() and instanceof, not by its position.
+ *
  * @api
  */
 final class GenericStatement extends Statement
