@@ -2,6 +2,10 @@ SELECT 1
 ;
 SELECT 1, 'a', "b", 1.5, .5, 1e3, 1.5e-3, 0x1F, X'1F', 0b01, b'01', NULL, TRUE, false
 ;
+SELECT 1e1AND 1, 2e2x, 3e3e3
+;
+SELECT a FROM t WHERE b = 1e1OR c = 2
+;
 SELECT 'it''s', 'a\'b', "say ""hi""", 'a' 'b', N'national', _utf8mb4'x', _binary 0x41, _latin1 b'0'
 ;
 SELECT DATE '2026-01-01', TIME '10:00:00', TIMESTAMP '2026-01-01 10:00:00', {d '2026-01-01'}

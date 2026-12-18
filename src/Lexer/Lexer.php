@@ -527,11 +527,12 @@ final class Lexer
                 return null;
             }
 
-            $exponentDigits = strspn($sql, self::DIGITS, $exponentStart);
-            if ($exponentDigits > 0 && $digits + 1 + $exponentDigits === $wordLength) {
+            // the server ends a float after its exponent digits, thus `1e1x` is `1e1 x`
+            $exponentDigits = strspn($sql, self::DIGITS, $exponentStart, $wordLength - $digits - 1);
+            if ($exponentDigits > 0) {
                 $type = TokenType::Float;
 
-                return $position + $wordLength;
+                return $exponentStart + $exponentDigits;
             }
         }
 

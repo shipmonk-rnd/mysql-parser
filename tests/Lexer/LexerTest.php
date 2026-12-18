@@ -62,6 +62,9 @@ final class LexerTest extends TestCase
         yield 'number: float with an upper-case exponent and a sign' => ['3E+2 3e-02', ['Float 3E+2 @0', 'Float 3e-02 @5']];
         yield 'number: float with a decimal point' => ['3.e2 .3e1 3.5E-1', ['Float 3.e2 @0', 'Float .3e1 @5', 'Float 3.5E-1 @10']];
         yield 'number: float followed by a decimal' => ['3e2.5', ['Float 3e2 @0', 'Decimal .5 @3']];
+        yield 'number: float followed by letters' => ['1e1x 2e2e', ['Float 1e1 @0', 'Word x @3 {X}', 'Float 2e2 @5', 'Word e @8 {E}']];
+        yield 'number: float followed by a keyword' => ['5e1AND', ['Float 5e1 @0', 'Word AND @3']];
+        yield 'number: float followed by a multibyte letter' => ['5e1é', ['Float 5e1 @0', 'Word é @3']];
         yield 'number: exponent without digits is a name' => ['7e', ['Word 7e @0 {7E}']];
         yield 'number: exponent sign without digits' => ['7e+ 1', ['Word 7e @0 {7E}', 'Symbol + @2', 'Integer 1 @4']];
         yield 'number: digits followed by letters are a name' => ['12abc', ['Word 12abc @0 {12ABC}']];
