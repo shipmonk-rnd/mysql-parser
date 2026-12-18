@@ -2,6 +2,8 @@
 
 namespace ShipMonk\MySqlParserTests\Ast;
 
+use LogicException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
@@ -47,6 +49,26 @@ final class NodeFindTest extends TestCase
         $statement = (new MySqlParser())->parseSingleStatement('SELECT a + f(b)');
 
         self::assertSame(['a + f(b)', 'a', 'f(b)', 'b'], self::getTexts($statement->find(Expression::class)));
+    }
+
+    #[DataProvider('provideClassesThatAreNotNodes')]
+    public function testFindRejectsClassThatIsNotNode(string $class): void
+    {
+        $statement = (new MySqlParser())->parseSingleStatement('SELECT a FROM t');
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage("Cannot find {$class}: it is not a node class.");
+
+        $statement->find($class);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function provideClassesThatAreNotNodes(): iterable
+    {
+        yield 'class that is not a node' => [MySqlParser::class];
+        yield 'class that does not exist' => ['ShipMonk\\MySqlParser\\Ast\\Query\\TableName'];
     }
 
     public function testFindInDeeplyNestedSql(): void

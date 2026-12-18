@@ -2,8 +2,10 @@
 
 namespace ShipMonk\MySqlParser\Ast;
 
+use LogicException;
 use function array_pop;
 use function array_reverse;
+use function is_a;
 use function substr;
 use function usort;
 
@@ -48,14 +50,21 @@ abstract class Node
     /**
      * Finds all nodes of a class in this node and below it. The node itself is a part of the search.
      * A node comes before the nodes below it, and the nodes are in the order of the source text.
+     * It throws a LogicException when the class is not Node or a subclass of Node, for example when the class does not exist.
      *
      * @param class-string<T> $class node class; an abstract class finds all its subclasses
      * @return list<T>
      *
      * @template T of Node
+     *
+     * @throws LogicException
      */
     final public function find(string $class): array
     {
+        if (!is_a($class, self::class, true)) {
+            throw new LogicException("Cannot find {$class}: it is not a node class.");
+        }
+
         $found = [];
         $stack = [$this];
 

@@ -16,6 +16,7 @@ foreach ($statement->find(Placeholder::class) as $placeholder) {
 - The nodes are in the order of the source text. A node comes before the nodes below it.
 - The node itself is a part of the search: `$where->find(Identifier::class)` also works when the whole `$where` is one identifier.
 - An abstract class finds all its subclasses, for example `Expression::class`.
+- A class that is not a node class causes a `LogicException`, also a class that does not exist.
 - `FunctionCall::class` finds every call of a function, see [Function calls](#function-calls).
 - `find()` sees only what the AST holds. In a `GenericStatement`, it searches `$parts`: the expressions, queries, names, data types and statements that the parser read. A statement with `$isChecked === false` has no parts, see [What the parser knows](../README.md#what-the-parser-knows).
 - The content and the order of `GenericStatement::$parts` can change in a new version. Find a part by its class, not by its position.
