@@ -247,7 +247,7 @@ final class Lexer
                 && $sql[$position - 2] === '@';
 
             if ($char === '.' && $position + 1 < $length && strspn($sql, self::DIGITS, $position + 1, 1) === 1 && !$this->isIdentifierBefore($tokens, $position)) {
-                $position = $this->readNumberTail($sql, $position, $length, $type);
+                $position = $this->readNumberTail($sql, $position, $position, $length, $type);
                 $previous = new Token($type, substr($sql, $start, $position - $start), '', $start);
                 $tokens[] = $previous;
                 continue;
@@ -472,6 +472,8 @@ final class Lexer
      * @return int|null offset after the number, null when the run is an identifier
      *
      * @param-out TokenType $type
+     *
+     * @throws SqlSyntaxException
      */
     private function readNumber(
         string $sql,
@@ -487,7 +489,7 @@ final class Lexer
         if ($digits === $wordLength) {
             $end = $position + $digits;
             if ($end < $length && $sql[$end] === '.') {
-                return $this->readNumberTail($sql, $end, $length, $type);
+                return $this->readNumberTail($sql, $position, $end, $length, $type);
             }
 
             return $end;
@@ -540,12 +542,15 @@ final class Lexer
     }
 
     /**
-     * Reads the rest of a number from its decimal point.
+     * Reads the rest of a number from its decimal point at $position.
+     * After a decimal point, the server reads `e` as the start of an exponent, thus digits must follow it.
      *
      * @param-out TokenType $type
+     * @throws SqlSyntaxException
      */
     private function readNumberTail(
         string $sql,
+        int $start,
         int $position,
         int $length,
         ?TokenType &$type,
@@ -561,11 +566,12 @@ final class Lexer
                 $exponent++;
             }
             $exponentDigits = strspn($sql, self::DIGITS, $exponent);
-            if ($exponentDigits > 0) {
-                $type = TokenType::Float;
-
-                return $exponent + $exponentDigits;
+            if ($exponentDigits === 0) {
+                throw SqlSyntaxException::create('invalid number', $sql, $start);
             }
+            $type = TokenType::Float;
+
+            return $exponent + $exponentDigits;
         }
 
         return $position;
