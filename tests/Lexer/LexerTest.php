@@ -224,6 +224,11 @@ final class LexerTest extends TestCase
         yield 'whitespace: space, tab, line break, carriage return, form feed and vertical tab' => ["1 \t\n\r\f\x0B2", ['Integer 1 @0', 'Integer 2 @7']];
         yield 'whitespace: no-break space is a name character' => ["a\u{A0}b", ["Word a\u{A0}b @0 {A\u{A0}B}"]];
         yield 'whitespace: multibyte name' => ['čaj', ['Word čaj @0 {čAJ}']];
+        yield 'whitespace: NUL byte at the end' => ["1\0", ['Integer 1 @0']];
+        yield 'whitespace: NUL byte before whitespace and a semicolon' => ["1\0 ;\n", ['Integer 1 @0', 'Symbol ; @3']];
+        yield 'whitespace: NUL byte inside a string' => ["'a\0b'", ["String 'a\0b' @0"]];
+        yield 'whitespace: NUL byte inside a block comment' => ["1 /* \0 */", ['Integer 1 @0']];
+        yield 'whitespace: NUL byte at the end of a line comment' => ["1 # a\0", ['Integer 1 @0']];
         yield 'whitespace: only whitespace' => [" \n\t", []];
         yield 'whitespace: empty text' => ['', []];
         yield 'whitespace: only a comment' => ['/* a */ -- b', []];
@@ -310,6 +315,9 @@ final class LexerTest extends TestCase
         yield 'exponent without digits after a decimal point' => ['SELECT 2.5e', "Syntax error near '2.5e' at line 1, column 8: invalid number."];
         yield 'exponent sign without digits after a decimal point' => ['SELECT .5e+x', "Syntax error near '.5e+x' at line 1, column 8: invalid number."];
         yield 'exponent letter after a decimal point' => ['SELECT 2.ex', "Syntax error near '2.ex' at line 1, column 8: invalid number."];
+        yield 'NUL byte before a token' => ["SELECT\0 1", "Syntax error near '\0 1' at line 1, column 7: unexpected character."];
+        yield 'second NUL byte' => ["SELECT 1\0\0", "Syntax error near '\0\0' at line 1, column 9: unexpected character."];
+        yield 'NUL byte ends a line comment' => ["SELECT 1 # a\0b", "Syntax error near '\0b' at line 1, column 13: unexpected character."];
         yield 'control character' => ["SELECT\x1F1", "Syntax error near '\x1F1' at line 1, column 7: unexpected character."];
         yield 'error position on a later line' => ["SELECT 1\nFROM t\nWHERE 'a", "Syntax error near ''a' at line 3, column 7: unterminated string."];
     }

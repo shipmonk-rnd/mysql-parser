@@ -6,6 +6,7 @@ use ShipMonk\MySqlParser\SqlSyntaxException;
 use function array_key_last;
 use function ord;
 use function preg_match;
+use function strcspn;
 use function strlen;
 use function strpos;
 use function strspn;
@@ -335,7 +336,8 @@ final class Lexer
                 continue;
             }
 
-            if ($char === "\0") {
+            // the server accepts a NUL byte outside strings and comments only when no token follows it
+            if ($char === "\0" && strspn($sql, " \t\n\r\f\v;", $position + 1) === $length - $position - 1) {
                 $position++;
                 continue;
             }
@@ -371,15 +373,21 @@ final class Lexer
         return $third === ' ' || ord($third) < 0x20;
     }
 
+    /**
+     * A NUL byte also ends the comment: the server then reads it as the next character.
+     */
     private function skipLineComment(
         string $sql,
         int $position,
         int $length,
     ): int
     {
-        $end = strpos($sql, "\n", $position);
+        $end = $position + strcspn($sql, "\n\0", $position);
+        if ($end < $length && $sql[$end] === "\n") {
+            return $end + 1;
+        }
 
-        return $end === false ? $length : $end + 1;
+        return $end;
     }
 
     /**
