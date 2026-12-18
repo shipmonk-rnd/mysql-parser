@@ -3,6 +3,7 @@
 namespace ShipMonk\MySqlParser\Printer;
 
 use LogicException;
+use ShipMonk\MySqlParser\Ast\DataType;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddCheck;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddColumns;
@@ -31,7 +32,6 @@ use ShipMonk\MySqlParser\Ast\Ddl\CheckDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\ColumnDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateIndexStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateTableStatement;
-use ShipMonk\MySqlParser\Ast\Ddl\DataType;
 use ShipMonk\MySqlParser\Ast\Ddl\DropIndexStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\DropTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\ForeignKeyDefinition;

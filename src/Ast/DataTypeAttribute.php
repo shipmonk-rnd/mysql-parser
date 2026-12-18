@@ -1,6 +1,6 @@
 <?php declare(strict_types = 1);
 
-namespace ShipMonk\MySqlParser\Ast\Ddl;
+namespace ShipMonk\MySqlParser\Ast;
 
 /**
  * Attribute after a data type

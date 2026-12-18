@@ -2,6 +2,7 @@
 
 namespace ShipMonk\MySqlParser\Ast\Ddl;
 
+use ShipMonk\MySqlParser\Ast\DataType;
 use ShipMonk\MySqlParser\Ast\Expression\Expression;
 
 /**

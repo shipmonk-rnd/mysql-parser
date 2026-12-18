@@ -1,13 +1,15 @@
 <?php declare(strict_types = 1);
 
-namespace ShipMonk\MySqlParser\Ast\Ddl;
+namespace ShipMonk\MySqlParser\Ast;
 
 use ShipMonk\MySqlParser\Ast\Expression\Literal;
-use ShipMonk\MySqlParser\Ast\Node;
 use function array_map;
 use function in_array;
 
 /**
+ * Type of a column, or the target type of CAST and similar functions.
+ * The type `SIGNED` or `UNSIGNED` of CAST has the sign as its name, without the optional word `INTEGER`.
+ *
  * @api
  */
 final class DataType extends Node
@@ -47,7 +49,7 @@ final class DataType extends Node
 
     public function isUnsigned(): bool
     {
-        return in_array(DataTypeAttribute::Unsigned, $this->attributes, true);
+        return $this->name === 'UNSIGNED' || in_array(DataTypeAttribute::Unsigned, $this->attributes, true);
     }
 
 }
