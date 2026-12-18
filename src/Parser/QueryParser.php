@@ -521,7 +521,10 @@ final class QueryParser
             return $tokens->locate(new IntoOutfile($fileName, $charset, $fields, $lines), $start);
         }
 
-        if ($tokens->tryKeyword('DUMPFILE')) {
+        // DUMPFILE is not reserved: without a file name, it is the name of a variable
+        if ($tokens->isKeyword('DUMPFILE') && $tokens->isType(TokenType::String, 1)) {
+            $tokens->next();
+
             return $tokens->locate(new IntoDumpfile($tokens->expectString('file name')), $start);
         }
 
