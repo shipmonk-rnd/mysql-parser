@@ -54,6 +54,7 @@ use ShipMonk\MySqlParser\Ast\AccountName;
 use ShipMonk\MySqlParser\Ast\CurrentUserAccount;
 use ShipMonk\MySqlParser\Ast\Expression\Placeholder;
 use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
+use ShipMonk\MySqlParser\Ast\Statement\VariableAssignment;
 use ShipMonk\MySqlParser\MySqlParser;
 use ShipMonk\MySqlParser\SqlSyntaxException;
 use function array_map;
@@ -237,7 +238,39 @@ final class AccountManagementTest extends TestCase
         self::assertInstanceOf(AlterUserRegistrationStatement::class, $registration);
         self::assertSame('2', $registration->factor);
         self::assertSame(FactorRegistrationAction::FinishRegistration, $registration->action);
-        self::assertSame('x', $registration->challengeResponse);
+        self::assertNotNull($registration->challengeResponse);
+        self::assertSame('x', $registration->challengeResponse->value);
+        self::assertFalse($registration->challengeResponse->isHexadecimal);
+    }
+
+    public function testChallengeResponseKeepsStringAndHexadecimalApart(): void
+    {
+        $parser = new MySqlParser();
+        $responses = [];
+        foreach (["'0x41'", '0x41'] as $value) {
+            $statement = $parser->parseSingleStatement("ALTER USER u 2 FACTOR FINISH REGISTRATION SET CHALLENGE_RESPONSE AS {$value}");
+            self::assertInstanceOf(AlterUserRegistrationStatement::class, $statement);
+            $response = $statement->challengeResponse;
+            self::assertNotNull($response);
+            self::assertSame([$response], $statement->find(AuthenticationString::class));
+            self::assertSame($value, $response->getSql());
+            $responses[] = [$response->value, $response->isHexadecimal];
+        }
+
+        self::assertSame([['0x41', false], ['0x41', true]], $responses);
+    }
+
+    public function testSetOfVariableNamedRoleIsAssignment(): void
+    {
+        $parser = new MySqlParser();
+
+        foreach (['SET role = role + 1', 'SET role := 1', 'SET role.x = 1'] as $sql) {
+            $statement = $parser->parseSingleStatement("CREATE PROCEDURE p(role INT) {$sql}");
+            self::assertCount(1, $statement->find(VariableAssignment::class), $sql);
+            self::assertCount(0, $statement->find(SetRoleStatement::class), $sql);
+        }
+
+        self::assertInstanceOf(SetRoleStatement::class, $parser->parseSingleStatement('SET ROLE role'));
     }
 
     public function testDropRenameAndRoles(): void

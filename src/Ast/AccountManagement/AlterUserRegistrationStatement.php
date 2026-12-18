@@ -15,26 +15,26 @@ final class AlterUserRegistrationStatement extends Statement
 {
 
     /**
-     * @param string      $factor            number of the factor, as written
-     * @param string|null $challengeResponse value of FINISH REGISTRATION: decoded text of a string, source text of a hexadecimal number; null for the other actions
+     * @param string                    $factor            number of the factor, as written
+     * @param AuthenticationString|null $challengeResponse value of FINISH REGISTRATION; null for the other actions
      */
     public function __construct(
         public readonly bool $ifExists,
         public readonly Account $user,
         public readonly string $factor,
         public readonly FactorRegistrationAction $action,
-        public readonly ?string $challengeResponse,
+        public readonly ?AuthenticationString $challengeResponse,
     )
     {
         parent::__construct(StatementKind::UserManagement);
     }
 
     /**
-     * @return list<Account>
+     * @return list<Account|AuthenticationString>
      */
     public function getChildren(): array
     {
-        return [$this->user];
+        return self::collect($this->user, $this->challengeResponse);
     }
 
 }

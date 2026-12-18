@@ -323,7 +323,9 @@ final class UtilityParser
         $start = $tokens->getPosition();
         $tokens->expectKeyword('SET');
 
-        if ($tokens->isKeyword('PASSWORD') || $tokens->isKeyword('ROLE') || $tokens->isKeywords('DEFAULT', 'ROLE')) {
+        // `SET role = ...` assigns a variable named role, as in a stored program
+        $isSetRole = $tokens->isKeyword('ROLE') && !$tokens->isSymbol('=', 1) && !$tokens->isSymbol(':=', 1) && !$tokens->isSymbol('.', 1);
+        if ($tokens->isKeyword('PASSWORD') || $isSetRole || $tokens->isKeywords('DEFAULT', 'ROLE')) {
             return $this->session->accounts->parseSet($start);
         }
         if ($tokens->isKeywords('RESOURCE', 'GROUP')) {

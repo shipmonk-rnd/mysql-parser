@@ -5,7 +5,7 @@ namespace ShipMonk\MySqlParser\Ast\AccountManagement;
 use ShipMonk\MySqlParser\Ast\Node;
 
 /**
- * Hash of `IDENTIFIED WITH plugin AS 'hash'`: a string or a hexadecimal number
+ * Hash of `IDENTIFIED WITH plugin AS 'hash'`, or the challenge response of `FINISH REGISTRATION`: a string or a hexadecimal number
  *
  * @api
  */

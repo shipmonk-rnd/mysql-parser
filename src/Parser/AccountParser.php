@@ -769,9 +769,7 @@ final class AccountParser
         if ($tokens->tryKeyword('WITH')) {
             $plugin = $tokens->expectIdentifierOrString('authentication plugin');
             if ($tokens->tryKeyword('AS')) {
-                $hashStart = $tokens->getPosition();
-                $isHexadecimal = $tokens->isType(TokenType::HexLiteral);
-                $hash = $tokens->locate(new AuthenticationString($this->parseHashText('authentication string'), $isHexadecimal), $hashStart);
+                $hash = $this->parseAuthenticationString('authentication string');
 
                 return $tokens->locate(new Authentication($plugin, $hash), $start);
             }
@@ -895,7 +893,7 @@ final class AccountParser
         } else {
             $tokens->expectKeywords('FINISH', 'REGISTRATION', 'SET', 'CHALLENGE_RESPONSE', 'AS');
             $action = FactorRegistrationAction::FinishRegistration;
-            $challengeResponse = $this->parseHashText('challenge response');
+            $challengeResponse = $this->parseAuthenticationString('challenge response');
         }
 
         return $tokens->locate(new AlterUserRegistrationStatement($ifExists, $user, $factor, $action, $challengeResponse), $start);
@@ -1043,11 +1041,14 @@ final class AccountParser
      *
      * @throws SqlSyntaxException
      */
-    private function parseHashText(string $what): string
+    private function parseAuthenticationString(string $what): AuthenticationString
     {
         $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+        $isHexadecimal = $tokens->isType(TokenType::HexLiteral);
+        $value = $isHexadecimal ? $tokens->next()->text : $tokens->expectString($what);
 
-        return $tokens->isType(TokenType::HexLiteral) ? $tokens->next()->text : $tokens->expectString($what);
+        return $tokens->locate(new AuthenticationString($value, $isHexadecimal), $start);
     }
 
     /**
