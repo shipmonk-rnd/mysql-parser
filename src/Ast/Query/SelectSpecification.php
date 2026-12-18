@@ -18,6 +18,7 @@ final class SelectSpecification extends QueryBody
      * @param list<TableReference>       $from
      * @param list<Expression>           $groupBy
      * @param list<WindowSpecification>  $windows
+     * @param string|null                $optimizerHints text in the `/*+` comment, e.g. `NO_MERGE(t)`; the parser does not check it
      */
     public function __construct(
         public readonly array $options,
@@ -29,6 +30,7 @@ final class SelectSpecification extends QueryBody
         public readonly bool $withRollup,
         public readonly ?Expression $having,
         public readonly array $windows,
+        public readonly ?string $optimizerHints,
     )
     {
     }

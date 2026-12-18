@@ -375,12 +375,12 @@ final class SqlPrinterTest extends TestCase
     {
         $table = new QualifiedName(null, 't');
         $one = new Literal(LiteralType::Integer, '1');
-        $query = new QueryExpression(null, new SelectSpecification([], [new SelectItem($one)], null, [], null, [], false, null, []), [], null, null, []);
+        $query = new QueryExpression(null, new SelectSpecification([], [new SelectItem($one)], null, [], null, [], false, null, [], null), [], null, null, []);
         $column = new IndexPart('a', null, null, null);
 
         yield 'SELECT' => [new SelectStatement($query), 'Cannot print ' . SelectStatement::class . ' that the parser did not create.'];
 
-        yield 'DELETE' => [new DeleteStatement(null, [], [$table], null, [], [], null, [], null), 'Cannot print ' . DeleteStatement::class . ' that the parser did not create.'];
+        yield 'DELETE' => [new DeleteStatement(null, [], [$table], null, [], [], null, [], null, null), 'Cannot print ' . DeleteStatement::class . ' that the parser did not create.'];
 
         yield 'INSERT ... VALUES' => [self::createInsert($table, [[$one]], null), 'Cannot print ' . InsertStatement::class . ' that the parser did not create.'];
 
@@ -539,7 +539,7 @@ final class SqlPrinterTest extends TestCase
         ?QueryExpression $query,
     ): InsertStatement
     {
-        return new InsertStatement(false, [], $table, [], null, $rows, [], $query, null, []);
+        return new InsertStatement(false, [], $table, [], null, $rows, [], $query, null, [], null);
     }
 
     public function testPrintsHandBuiltLiteralWithKeywordOrCharset(): void

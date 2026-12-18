@@ -15,10 +15,11 @@ final class UpdateStatement extends Statement
 {
 
     /**
-     * @param list<DmlOption>                  $options     `LOW_PRIORITY`, `IGNORE`
+     * @param list<DmlOption>                  $options        `LOW_PRIORITY`, `IGNORE`
      * @param non-empty-list<TableReference>   $tables
      * @param non-empty-list<ColumnAssignment> $assignments
      * @param list<OrderByItem>                $orderBy
+     * @param string|null                      $optimizerHints text in the `/*+` comment, e.g. `NO_MERGE(t)`; the parser does not check it
      */
     public function __construct(
         public readonly ?WithClause $with,
@@ -28,6 +29,7 @@ final class UpdateStatement extends Statement
         public readonly ?Expression $where,
         public readonly array $orderBy,
         public readonly ?LimitClause $limit,
+        public readonly ?string $optimizerHints,
     )
     {
         parent::__construct(StatementKind::Update);

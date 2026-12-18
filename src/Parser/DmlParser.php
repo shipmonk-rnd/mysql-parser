@@ -16,7 +16,6 @@ use ShipMonk\MySqlParser\Ast\Statement\SelectStatement;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
 use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
 use ShipMonk\MySqlParser\Ast\Statement\UpdateStatement;
-use ShipMonk\MySqlParser\Lexer\TokenType;
 use ShipMonk\MySqlParser\SqlSyntaxException;
 use function count;
 
@@ -82,7 +81,7 @@ final class DmlParser
         $queries = $this->session->queries;
         $start = $tokens->getPosition();
         $isReplace = $tokens->expectAnyKeyword('INSERT', 'REPLACE') === 'REPLACE';
-        $tokens->tryType(TokenType::OptimizerHint);
+        $optimizerHints = $tokens->tryOptimizerHints();
 
         $options = [];
         $priority = $isReplace
@@ -140,7 +139,7 @@ final class DmlParser
         }
 
         return $tokens->locate(
-            new InsertStatement($isReplace, $options, $table, $partitions, $columns, $rows, $assignments, $query, $rowAlias, $onDuplicateKeyUpdate),
+            new InsertStatement($isReplace, $options, $table, $partitions, $columns, $rows, $assignments, $query, $rowAlias, $onDuplicateKeyUpdate, $optimizerHints),
             $start,
         );
     }
@@ -185,7 +184,7 @@ final class DmlParser
         $tokens = $this->tokens;
         $start ??= $tokens->getPosition();
         $tokens->expectKeyword('UPDATE');
-        $tokens->tryType(TokenType::OptimizerHint);
+        $optimizerHints = $tokens->tryOptimizerHints();
 
         $options = [];
         if ($tokens->tryKeyword('LOW_PRIORITY')) {
@@ -208,7 +207,7 @@ final class DmlParser
 
         $limit = $tokens->isKeyword('LIMIT') ? $this->parseSimpleLimit() : null;
 
-        return $tokens->locate(new UpdateStatement($with, $options, $tables, $assignments, $where, $orderBy, $limit), $start);
+        return $tokens->locate(new UpdateStatement($with, $options, $tables, $assignments, $where, $orderBy, $limit, $optimizerHints), $start);
     }
 
     /**
@@ -223,7 +222,7 @@ final class DmlParser
         $queries = $this->session->queries;
         $start ??= $tokens->getPosition();
         $tokens->expectKeyword('DELETE');
-        $tokens->tryType(TokenType::OptimizerHint);
+        $optimizerHints = $tokens->tryOptimizerHints();
 
         $options = [];
         while (true) {
@@ -247,7 +246,7 @@ final class DmlParser
             $references = $queries->parseTableReferenceList();
             $where = $tokens->tryKeyword('WHERE') ? $this->session->expressions->parseExpression() : null;
 
-            return $tokens->locate(new DeleteStatement($with, $options, $targets, $alias, $partitions, $references, $where, $orderBy, $limit), $start);
+            return $tokens->locate(new DeleteStatement($with, $options, $targets, $alias, $partitions, $references, $where, $orderBy, $limit, $optimizerHints), $start);
         }
 
         $targets = $this->parseDeleteTargets();
@@ -257,7 +256,7 @@ final class DmlParser
             $references = $queries->parseTableReferenceList();
             $where = $tokens->tryKeyword('WHERE') ? $this->session->expressions->parseExpression() : null;
 
-            return $tokens->locate(new DeleteStatement($with, $options, $targets, $alias, $partitions, $references, $where, $orderBy, $limit), $start);
+            return $tokens->locate(new DeleteStatement($with, $options, $targets, $alias, $partitions, $references, $where, $orderBy, $limit, $optimizerHints), $start);
         }
 
         if (count($targets) > 1 || $this->lastTargetHadWildcard) {
@@ -278,7 +277,7 @@ final class DmlParser
 
         $limit = $tokens->isKeyword('LIMIT') ? $this->parseSimpleLimit() : null;
 
-        return $tokens->locate(new DeleteStatement($with, $options, $targets, $alias, $partitions, $references, $where, $orderBy, $limit), $start);
+        return $tokens->locate(new DeleteStatement($with, $options, $targets, $alias, $partitions, $references, $where, $orderBy, $limit, $optimizerHints), $start);
     }
 
     /**
