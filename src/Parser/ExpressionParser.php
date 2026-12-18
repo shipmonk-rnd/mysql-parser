@@ -45,6 +45,7 @@ use ShipMonk\MySqlParser\Ast\Expression\Placeholder;
 use ShipMonk\MySqlParser\Ast\Expression\PlainAggregateFunctionCall;
 use ShipMonk\MySqlParser\Ast\Expression\PlainFunctionCall;
 use ShipMonk\MySqlParser\Ast\Expression\QuantifiedSubquery;
+use ShipMonk\MySqlParser\Ast\Expression\RegexpOperation;
 use ShipMonk\MySqlParser\Ast\Expression\RowExpression;
 use ShipMonk\MySqlParser\Ast\Expression\Subquery;
 use ShipMonk\MySqlParser\Ast\Expression\SubqueryQuantifier;
@@ -426,10 +427,9 @@ final class ExpressionParser
 
             case 'REGEXP':
                 $this->tokens->next();
-                $right = $this->parseBitExpression();
-                $operation = $this->tokens->locate(new BinaryOperation($left, BinaryOperator::Regexp, $right, 'REGEXP'), $start);
+                $pattern = $this->parseBitExpression();
 
-                return $not ? $this->tokens->locate(new UnaryOperation(UnaryOperator::Not, $operation), $start) : $operation;
+                return $this->tokens->locate(new RegexpOperation($left, $not, $pattern), $start);
 
             case 'SOUNDS':
                 $this->tokens->next();

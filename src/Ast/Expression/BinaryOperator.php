@@ -32,11 +32,6 @@ enum BinaryOperator: string
     case LessOrEqual = '<=';
     case Greater = '>';
     case GreaterOrEqual = '>=';
-    /**
-     * `REGEXP` or `RLIKE`
-     */
-    case Regexp = 'REGEXP';
-
     case SoundsLike = 'SOUNDS LIKE';
     case MemberOf = 'MEMBER OF';
     case BitOr = '|';
