@@ -658,7 +658,7 @@ final class QueryParser
                 $tables = [];
                 if ($tokens->tryKeyword('OF')) {
                     do {
-                        $tables[] = $this->parseQualifiedName();
+                        $tables[] = $this->parseQualifiedNameWithOptionalWildcard()[0];
                     } while ($tokens->trySymbol(','));
                 }
                 $lockedRows = null;
@@ -860,6 +860,35 @@ final class QueryParser
         }
 
         throw $tokens->error('expected frame bound');
+    }
+
+    /**
+     * table_ident_opt_wild: `name`, `schema.name`, `name.*` or `schema.name.*`
+     *
+     * @return array{QualifiedName, bool} the name without the wildcard, and true when the wildcard is there
+     *
+     * @throws SqlSyntaxException
+     */
+    public function parseQualifiedNameWithOptionalWildcard(): array
+    {
+        $tokens = $this->tokens;
+        $start = $tokens->getPosition();
+        $name = $tokens->expectIdentifier('table name');
+        $schema = null;
+
+        if ($tokens->isSymbol('.') && !$tokens->isSymbol('*', 1)) {
+            $tokens->next();
+            $schema = $name;
+            $name = $tokens->expectIdentifierAfterDot();
+        }
+
+        $qualifiedName = $tokens->locate(new QualifiedName($schema, $name), $start);
+        $hasWildcard = $tokens->isSymbol('.') && $tokens->isSymbol('*', 1);
+        if ($hasWildcard) {
+            $tokens->skip(2);
+        }
+
+        return [$qualifiedName, $hasWildcard];
     }
 
     /**

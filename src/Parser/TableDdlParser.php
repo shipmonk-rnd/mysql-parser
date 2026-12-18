@@ -764,7 +764,7 @@ final class TableDdlParser
 
                 case 'SRID':
                     $tokens->next();
-                    $srid = $this->parseNumber();
+                    $srid = $this->parseInteger();
                     continue 2;
 
                 case 'CONSTRAINT':
@@ -887,6 +887,22 @@ final class TableDdlParser
             && $token->type !== TokenType::HexLiteral
         ) {
             throw $this->tokens->error('expected number');
+        }
+        $this->tokens->next();
+
+        return $token->text;
+    }
+
+    /**
+     * Integer or hexadecimal number: `10`, `0x0A` or `X'0A'`
+     *
+     * @throws SqlSyntaxException
+     */
+    private function parseInteger(): string
+    {
+        $token = $this->tokens->peek();
+        if ($token->type !== TokenType::Integer && $token->type !== TokenType::HexLiteral) {
+            throw $this->tokens->error('expected integer');
         }
         $this->tokens->next();
 
@@ -1113,7 +1129,7 @@ final class TableDdlParser
         $tokens->expectKeywords('PARTITION', 'BY');
 
         $method = $this->tryParseHashOrKeyPartitioning(emptyColumnsAllowed: true) ?? $this->parseRangeOrListPartitioning();
-        $partitionCount = $tokens->tryKeyword('PARTITIONS') ? $this->parseNumber() : null;
+        $partitionCount = $tokens->tryKeyword('PARTITIONS') ? $this->parseInteger() : null;
 
         $subpartitionMethod = null;
         $subpartitionCount = null;
@@ -1123,7 +1139,7 @@ final class TableDdlParser
             if ($subpartitionMethod === null) {
                 throw $tokens->error('expected KEY');
             }
-            $subpartitionCount = $tokens->tryKeyword('SUBPARTITIONS') ? $this->parseNumber() : null;
+            $subpartitionCount = $tokens->tryKeyword('SUBPARTITIONS') ? $this->parseInteger() : null;
         }
 
         $definitions = $tokens->isSymbol('(') ? $this->parsePartitionDefinitions() : [];
@@ -1148,7 +1164,7 @@ final class TableDdlParser
             $algorithm = null;
             if ($tokens->tryKeyword('ALGORITHM')) {
                 $tokens->expectSymbol('=');
-                $algorithm = $this->parseNumber();
+                $algorithm = $this->parseInteger();
             }
             $tokens->expectSymbol('(');
             $columns = $emptyColumnsAllowed && $tokens->isSymbol(')') ? [] : $this->parseNameList();
@@ -1339,7 +1355,7 @@ final class TableDdlParser
             } elseif ($tokens->isAnyKeyword('NODEGROUP', 'MAX_ROWS', 'MIN_ROWS')) {
                 $name = $tokens->next()->upper;
                 $tokens->trySymbol('=');
-                $option = new TableOption($name, $this->parseNumber(), TableOptionValueKind::Number);
+                $option = new TableOption($name, $this->parseInteger(), TableOptionValueKind::Number);
             } elseif ($tokens->isAnyKeyword('DATA', 'INDEX') && $tokens->isKeyword('DIRECTORY', 1)) {
                 $name = $tokens->next()->upper . ' DIRECTORY';
                 $tokens->next();
@@ -1455,7 +1471,7 @@ final class TableDdlParser
                 if ($tokens->isKeyword('PARTITION')) {
                     $tokens->next();
                     $noWriteToBinlog = $this->tryNoWriteToBinlog();
-                    $partitionCount = $tokens->tryKeyword('PARTITIONS') ? $this->parseNumber() : null;
+                    $partitionCount = $tokens->tryKeyword('PARTITIONS') ? $this->parseInteger() : null;
                     $definitions = $partitionCount === null && $tokens->isSymbol('(') ? $this->parsePartitionDefinitions() : [];
 
                     return $tokens->locate(new AddPartitions($definitions, $partitionCount, $noWriteToBinlog), $start);
@@ -1669,7 +1685,7 @@ final class TableDdlParser
             case 'COALESCE':
                 $noWriteToBinlog = $this->tryNoWriteToBinlog();
 
-                return $tokens->locate(new CoalescePartitions($this->parseNumber(), $noWriteToBinlog), $start);
+                return $tokens->locate(new CoalescePartitions($this->parseInteger(), $noWriteToBinlog), $start);
 
             case 'REORGANIZE':
                 $noWriteToBinlog = $this->tryNoWriteToBinlog();

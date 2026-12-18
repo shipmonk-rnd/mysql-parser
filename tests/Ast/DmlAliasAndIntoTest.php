@@ -167,6 +167,10 @@ final class DmlAliasAndIntoTest extends TestCase
         self::assertSame([], $shareMode->tables);
         self::assertNull($shareMode->lockedRows);
         self::assertSame('LOCK IN SHARE MODE', $shareMode->getSql());
+
+        $wildcard = (new MySqlParser())->parseSingleStatement('SELECT * FROM t FOR UPDATE OF s.t.*, u . *')->find(LockingClause::class)[0];
+        self::assertSame(['s.t', 'u'], array_map(static fn (QualifiedName $table): string => $table->getFullName(), $wildcard->tables));
+        self::assertSame(['s.t', 'u'], array_map(static fn (QualifiedName $table): string => $table->getSql(), $wildcard->tables));
     }
 
     private static function parseDelete(string $sql): DeleteStatement

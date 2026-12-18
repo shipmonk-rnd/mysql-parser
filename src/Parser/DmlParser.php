@@ -294,24 +294,8 @@ final class DmlParser
         $this->lastTargetHadWildcard = false;
 
         do {
-            $start = $tokens->getPosition();
-            $name = $tokens->expectIdentifier('table name');
-            $schema = null;
-
-            if ($tokens->isSymbol('.') && !$tokens->isSymbol('*', 1)) {
-                $tokens->next();
-                $schema = $name;
-                $name = $tokens->expectIdentifierAfterDot();
-            }
-
-            $target = $tokens->locate(new QualifiedName($schema, $name), $start);
-
-            if ($tokens->isSymbol('.') && $tokens->isSymbol('*', 1)) {
-                $tokens->skip(2);
-                $this->lastTargetHadWildcard = true;
-            }
-
-            $targets[] = $target;
+            [$targets[], $hasWildcard] = $this->session->queries->parseQualifiedNameWithOptionalWildcard();
+            $this->lastTargetHadWildcard = $this->lastTargetHadWildcard || $hasWildcard;
         } while ($tokens->trySymbol(','));
 
         return $targets;
