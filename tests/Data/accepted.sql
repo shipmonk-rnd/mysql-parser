@@ -38,6 +38,8 @@ SELECT a FROM t WHERE a BETWEEN 1 AND 10 AND b NOT BETWEEN 'a' AND 'z'
 ;
 SELECT a FROM t WHERE a LIKE 'x%' AND b NOT LIKE '%y' ESCAPE '|' AND c REGEXP '^z' AND d NOT RLIKE 'q' AND e SOUNDS LIKE f
 ;
+SELECT NOT a REGEXP b, ! a REGEXP b, a NOT REGEXP b IS TRUE, a + 1 NOT REGEXP b = 1 FROM t
+;
 SELECT a FROM t WHERE 5 MEMBER OF (a) AND JSON_CONTAINS(b, '1') AND c->'$.x' = 1 AND d->>'$.y' = 'z'
 ;
 SELECT a + b - c * d / e % f DIV g MOD h, a | b & c ^ d << 1 >> 2, -a, +a, ~a, !a, BINARY a FROM t
