@@ -9,7 +9,8 @@ use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterAction;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\ColumnPosition;
-use ShipMonk\MySqlParser\Ast\Ddl\Alter\OtherAction;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\KeywordAction;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\KeywordActionKind;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateIndexStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateTableStatement;
@@ -17,6 +18,7 @@ use ShipMonk\MySqlParser\Ast\Ddl\DuplicateHandling;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexKind;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexPart;
+use ShipMonk\MySqlParser\Ast\Ddl\Partition\HashPartitioning;
 use ShipMonk\MySqlParser\Ast\Ddl\PartitioningClause;
 use ShipMonk\MySqlParser\Ast\Ddl\TableElement;
 use ShipMonk\MySqlParser\Ast\Ddl\TableOption;
@@ -388,7 +390,7 @@ final class SqlPrinterTest extends TestCase
 
         yield 'query of CREATE TABLE' => [self::createTable(query: $query), 'Cannot print ' . QueryExpression::class . ' that the parser did not create.'];
 
-        yield 'partitioning' => [self::createTable(partitioning: new PartitioningClause()), 'Cannot print ' . PartitioningClause::class . ' that the parser did not create.'];
+        yield 'partitioning' => [self::createTable(partitioning: new PartitioningClause(new HashPartitioning(new Literal(LiteralType::Integer, '1'), linear: false), null, null, null, [])), 'Cannot print ' . PartitioningClause::class . ' that the parser did not create.'];
 
         yield 'CREATE TABLE ... LIKE with options' => [
             self::createTable(options: [new TableOption(TableOption::ENGINE, 'InnoDB', TableOptionValueKind::Name)], like: $table),
@@ -409,10 +411,10 @@ final class SqlPrinterTest extends TestCase
 
         yield 'ALTER COLUMN without a change' => [self::createAlterTable(new AlterColumn('a', setDefault: null, dropDefault: false, visible: null)), 'ALTER COLUMN has no change.'];
 
-        yield 'other action' => [self::createAlterTable(new OtherAction('FORCE')), 'Cannot print ' . OtherAction::class . ' that the parser did not create.'];
+        yield 'keyword action' => [self::createAlterTable(new KeywordAction(KeywordActionKind::Force)), 'Cannot print ' . KeywordAction::class . ' that the parser did not create.'];
 
         yield 'set and remove partitioning' => [
-            new AlterTableStatement($table, [], [], null, null, null, new PartitioningClause(), removePartitioning: true),
+            new AlterTableStatement($table, [], [], null, null, null, new PartitioningClause(new HashPartitioning(new Literal(LiteralType::Integer, '1'), linear: false), null, null, null, []), removePartitioning: true),
             'ALTER TABLE cannot set and remove partitioning together.',
         ];
 

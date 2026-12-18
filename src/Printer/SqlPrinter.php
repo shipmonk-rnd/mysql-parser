@@ -23,7 +23,7 @@ use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropForeignKey;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropIndex;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropPrimaryKey;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\ModifyColumn;
-use ShipMonk\MySqlParser\Ast\Ddl\Alter\OtherAction;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\OrderBy;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameIndex;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameTable;
@@ -517,11 +517,11 @@ final class SqlPrinter
             while ($pendingOptions !== [] && $this->isBeforeInSource($pendingOptions[0], $action)) {
                 $lines[] = $this->printTableOption(array_shift($pendingOptions));
             }
-            if ($action instanceof OtherAction && $action->name === 'ORDER BY') {
+            if ($action instanceof OrderBy) {
                 $orderBy = $this->printAlterAction($action);
                 continue;
             }
-            $hasStandaloneAction = $hasStandaloneAction || ($action instanceof OtherAction && $action->isStandalone);
+            $hasStandaloneAction = $hasStandaloneAction || $action->isStandalone();
             $lines[] = $this->printAlterAction($action);
         }
 

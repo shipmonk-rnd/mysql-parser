@@ -12,4 +12,13 @@ use ShipMonk\MySqlParser\Ast\Node;
 abstract class AlterAction extends Node
 {
 
+    /**
+     * The server accepts a standalone action only without other actions and table options.
+     * ALGORITHM, LOCK and VALIDATION must be before it. These are the partition and tablespace actions.
+     */
+    public function isStandalone(): bool
+    {
+        return false;
+    }
+
 }
