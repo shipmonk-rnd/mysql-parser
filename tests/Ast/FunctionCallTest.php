@@ -20,7 +20,9 @@ use ShipMonk\MySqlParser\Ast\Query\SelectSpecification;
 use ShipMonk\MySqlParser\Ast\Statement\SelectStatement;
 use ShipMonk\MySqlParser\MySqlParser;
 use UnitEnum;
+use function array_filter;
 use function array_map;
+use function array_values;
 use function count;
 use function implode;
 use function is_array;
@@ -45,20 +47,20 @@ final class FunctionCallTest extends TestCase
      */
     public static function provideStructures(): iterable
     {
-        yield ['COUNT(*)', "AggregateFunctionCall('COUNT', false, [*], NULL)"];
-        yield ['count(ALL a)', "AggregateFunctionCall('COUNT', false, [a], NULL)"];
-        yield ['COUNT(DISTINCT a, b)', "AggregateFunctionCall('COUNT', true, [a, b], NULL)"];
-        yield ['SUM(DISTINCT a) OVER w', "AggregateFunctionCall('SUM', true, [a], 'w')"];
-        yield ['MAX(a) OVER (w)', "AggregateFunctionCall('MAX', false, [a], (w))"];
-        yield ['JSON_OBJECTAGG(a, b)', "AggregateFunctionCall('JSON_OBJECTAGG', false, [a, b], NULL)"];
+        yield ['COUNT(*)', 'PlainAggregateFunctionCall(AggregateFunction::Count, false, [*], NULL)'];
+        yield ['count(ALL a)', 'PlainAggregateFunctionCall(AggregateFunction::Count, false, [a], NULL)'];
+        yield ['COUNT(DISTINCT a, b)', 'PlainAggregateFunctionCall(AggregateFunction::Count, true, [a, b], NULL)'];
+        yield ['SUM(DISTINCT a) OVER w', "PlainAggregateFunctionCall(AggregateFunction::Sum, true, [a], 'w')"];
+        yield ['MAX(a) OVER (w)', 'PlainAggregateFunctionCall(AggregateFunction::Max, false, [a], (w))'];
+        yield ['JSON_OBJECTAGG(a, b)', 'PlainAggregateFunctionCall(AggregateFunction::JsonObjectAgg, false, [a, b], NULL)'];
 
         yield ['GROUP_CONCAT(a)', "GroupConcatExpression('GROUP_CONCAT', false, [a], NULL, [], NULL)"];
         yield ["GROUP_CONCAT(DISTINCT a, b ORDER BY c DESC, d SEPARATOR ';') OVER w", "GroupConcatExpression('GROUP_CONCAT', true, [a, b], 'w', [c DESC, d], ';')"];
         yield ['GROUP_CONCAT(a SEPARATOR 0x2C)', "GroupConcatExpression('GROUP_CONCAT', false, [a], NULL, [], 0x2C)"];
 
-        yield ['ROW_NUMBER() OVER w', "WindowFunctionCall('ROW_NUMBER', [], NULL, NULL, 'w')"];
-        yield ['LAG(a, 2, b) IGNORE NULLS OVER (w)', "WindowFunctionCall('LAG', [a, 2, b], NULL, NullTreatment::Ignore, (w))"];
-        yield ['NTH_VALUE(a, 2) FROM LAST RESPECT NULLS OVER w', "WindowFunctionCall('NTH_VALUE', [a, 2], NthValueOrigin::Last, NullTreatment::Respect, 'w')"];
+        yield ['ROW_NUMBER() OVER w', "WindowFunctionCall(WindowFunction::RowNumber, [], NULL, NULL, 'w')"];
+        yield ['LAG(a, 2, b) IGNORE NULLS OVER (w)', 'WindowFunctionCall(WindowFunction::Lag, [a, 2, b], NULL, NullTreatment::Ignore, (w))'];
+        yield ['NTH_VALUE(a, 2) FROM LAST RESPECT NULLS OVER w', "WindowFunctionCall(WindowFunction::NthValue, [a, 2], NthValueOrigin::Last, NullTreatment::Respect, 'w')"];
 
         yield ['CAST(a AS CHAR(5) CHARACTER SET latin1)', "CastExpression('CAST', a, DataType('CHAR', ['5'], [], [], 'latin1'), false)"];
         yield ['CAST(a AS unsigned integer ARRAY)', "CastExpression('CAST', a, DataType('UNSIGNED', [], [], [], NULL), true)"];
@@ -93,7 +95,7 @@ final class FunctionCallTest extends TestCase
         yield ['WEIGHT_STRING(a AS CHAR(0x10))', "WeightStringExpression('WEIGHT_STRING', a, DataType('CHAR', ['0x10'], [], [], NULL), NULL)"];
         yield ['WEIGHT_STRING(a, 1, 2, 0x40)', "WeightStringExpression('WEIGHT_STRING', a, NULL, ['1', '2', '0x40'])"];
 
-        yield ['NTH_VALUE(a, 2) FROM FIRST OVER w', "WindowFunctionCall('NTH_VALUE', [a, 2], NthValueOrigin::First, NULL, 'w')"];
+        yield ['NTH_VALUE(a, 2) FROM FIRST OVER w', "WindowFunctionCall(WindowFunction::NthValue, [a, 2], NthValueOrigin::First, NULL, 'w')"];
         yield ["JSON_VALUE(a, '$.x' NULL ON ERROR)", "JsonValueExpression('JSON_VALUE', a, '$.x', NULL, NULL, JsonFallback(JsonFallbackKind::Null, NULL))"];
         yield ["JSON_VALUE(a, '$.x')", "JsonValueExpression('JSON_VALUE', a, '$.x', NULL, NULL, NULL)"];
         yield [
@@ -101,14 +103,20 @@ final class FunctionCallTest extends TestCase
             "JsonValueExpression('JSON_VALUE', a, '$.x', DataType('DATE', [], [], [], NULL), JsonFallback(JsonFallbackKind::Default, '2026-01-01'), JsonFallback(JsonFallbackKind::Error, NULL))",
         ];
 
-        yield ["my_udf(a AS x, b 'y', c)", "PlainFunctionCall('MY_UDF', 'my_udf', [AliasedArgument(a, 'x'), AliasedArgument(b, 'y'), c], NULL)"];
-        yield ['s.My_Func(a)', "PlainFunctionCall('MY_FUNC', 'My_Func', [a], 's')"];
-        yield ['`My Func`(a)', "PlainFunctionCall('MY FUNC', 'My Func', [a], NULL)"];
-        yield ['localtime(3)', "PlainFunctionCall('CURRENT_TIMESTAMP', 'localtime', [3], NULL)"];
-        yield ['utc_date', "PlainFunctionCall('UTC_DATE', 'utc_date', [], NULL)"];
-        yield ['s.f(a)', "PlainFunctionCall('F', 'f', [a], 's')"];
-        yield ['SUBSTRING(a FROM 2 FOR 3)', "PlainFunctionCall('SUBSTRING', 'SUBSTRING', [a, 2, 3], NULL)"];
-        yield ["POSITION('x' IN a)", "PlainFunctionCall('POSITION', 'POSITION', ['x', a], NULL)"];
+        yield ["my_udf(a AS x, b 'y', c)", "PlainFunctionCall('my_udf', [AliasedArgument(a, 'x'), AliasedArgument(b, 'y'), c], NULL)"];
+        yield ['s.My_Func(a)', "PlainFunctionCall('My_Func', [a], 's')"];
+        yield ['schema()', "PlainFunctionCall('schema', [], NULL)"];
+        yield ['Substr(a, 2)', "PlainFunctionCall('Substr', [a, 2], NULL)"];
+        yield ['interval(1, 2)', "PlainFunctionCall('interval', [1, 2], NULL)"];
+        yield ['Default(a)', "PlainFunctionCall('Default', [a], NULL)"];
+        yield ['COUNT (a)', "PlainFunctionCall('COUNT', [a], NULL)"];
+        yield ['s.count(a)', "PlainFunctionCall('count', [a], 's')"];
+        yield ['`My Func`(a)', "PlainFunctionCall('My Func', [a], NULL)"];
+        yield ['localtime(3)', "PlainFunctionCall('localtime', [3], NULL)"];
+        yield ['utc_date', "PlainFunctionCall('utc_date', [], NULL)"];
+        yield ['s.f(a)', "PlainFunctionCall('f', [a], 's')"];
+        yield ['SUBSTRING(a FROM 2 FOR 3)', "PlainFunctionCall('SUBSTRING', [a, 2, 3], NULL)"];
+        yield ["POSITION('x' IN a)", "PlainFunctionCall('POSITION', ['x', a], NULL)"];
     }
 
     public function testEveryCallIsFoundByItsParentClass(): void
@@ -126,6 +134,18 @@ final class FunctionCallTest extends TestCase
             array_map(static fn (FunctionCall $call): string => $call->name, $statement->find(FunctionCall::class)),
         );
         self::assertCount(2, $statement->find(AggregateFunctionCall::class));
+    }
+
+    public function testNameIsWrittenNameInUpperCase(): void
+    {
+        foreach (['localtime(3)' => 'LOCALTIME', 'Substr(a, 2)' => 'SUBSTR', 's.My_Func(a)' => 'MY_FUNC', 'utc_date' => 'UTC_DATE'] as $sql => $name) {
+            $call = self::parseExpression($sql);
+            self::assertInstanceOf(FunctionCall::class, $call);
+            self::assertSame($name, $call->name);
+        }
+
+        $statement = (new MySqlParser())->parseSingleStatement('CREATE TABLE t (a DATETIME(3) DEFAULT LocalTime(3) ON UPDATE Now(3))');
+        self::assertSame(['LOCALTIME', 'NOW'], array_map(static fn (FunctionCall $call): string => $call->name, $statement->find(FunctionCall::class)));
     }
 
     public function testCastToUnsignedIsUnsigned(): void
@@ -180,12 +200,17 @@ final class FunctionCallTest extends TestCase
 
         $class = new ReflectionClass($value);
         $name = $class->getShortName();
-        $properties = $class->getProperties(ReflectionProperty::IS_PUBLIC);
+        $properties = array_values(array_filter(
+            $class->getProperties(ReflectionProperty::IS_PUBLIC),
+            static fn (ReflectionProperty $property): bool => $property->name !== 'name' || !$value instanceof FunctionCall || $value instanceof GroupConcatExpression || !($class->hasProperty('function') || $class->hasProperty('writtenName')),
+        ));
         // the properties of a parent class come first, as in the constructor of most nodes
         usort($properties, static fn (ReflectionProperty $a, ReflectionProperty $b): int => is_subclass_of($b->class, $a->class) ? -1 : (is_subclass_of($a->class, $b->class) ? 1 : 0));
         if (count($properties) < 2 || $name === 'Literal' || $name === 'OrderByItem' || $name === 'WindowSpecification') {
             return $value->getSql();
         }
+
+        usort($properties, static fn (ReflectionProperty $a, ReflectionProperty $b): int => (int) ($b->name === 'function') <=> (int) ($a->name === 'function'));
 
         return $name . '(' . implode(', ', array_map(static fn (ReflectionProperty $property): string => self::describe($property->getValue($value)), $properties)) . ')';
     }

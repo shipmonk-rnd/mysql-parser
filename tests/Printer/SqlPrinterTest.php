@@ -398,7 +398,7 @@ final class SqlPrinterTest extends TestCase
         yield 'duplicate handling without a query' => [self::createTable(duplicateHandling: DuplicateHandling::Ignore), 'CREATE TABLE cannot have duplicate handling without a query.'];
 
         yield 'expression' => [
-            self::createAlterTable(new AlterColumn('a', setDefault: new PlainFunctionCall('NOW', 'NOW', [], null), dropDefault: false, visible: null)),
+            self::createAlterTable(new AlterColumn('a', setDefault: new PlainFunctionCall('NOW', [], null), dropDefault: false, visible: null)),
             'Cannot print ' . PlainFunctionCall::class . ' that the parser did not create.',
         ];
 

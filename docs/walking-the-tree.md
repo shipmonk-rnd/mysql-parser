@@ -48,20 +48,24 @@ printAggregates((new MySqlParser())->parseSingleStatement($sql));
 
 ## Function calls
 
-Every call extends `FunctionCall` and has an upper-case `$name`. The name of the function decides the class:
+Every call extends `FunctionCall`. `$name` is the function name as written, in upper case: `Substr(a, 1)` has the name `SUBSTR`, not `SUBSTRING`. The name of the function decides the class:
 
 | Function | Class |
 |---|---|
-| `COUNT`, `SUM`, `MAX`, `JSON_ARRAYAGG` and the other aggregates | `AggregateFunctionCall` |
-| `GROUP_CONCAT` | `GroupConcatExpression`, a subclass of `AggregateFunctionCall` |
-| `ROW_NUMBER`, `LAG`, `NTH_VALUE` and the other functions that need `OVER` | `WindowFunctionCall` |
+| `COUNT`, `SUM`, `MAX`, `JSON_ARRAYAGG` and the other aggregates | `PlainAggregateFunctionCall` with `$function` |
+| `GROUP_CONCAT` | `GroupConcatExpression` |
+| `ROW_NUMBER`, `LAG`, `NTH_VALUE` and the other functions that need `OVER` | `WindowFunctionCall` with `$function` |
 | `CAST`, `CONVERT(a, type)` | `CastExpression` |
 | `CONVERT(a USING charset)` | `ConvertUsingExpression` |
 | `CHAR`, `EXTRACT`, `GET_FORMAT`, `JSON_VALUE`, `TIMESTAMPADD`, `TIMESTAMPDIFF`, `TRIM`, `WEIGHT_STRING` | `CharExpression`, `ExtractExpression`, ... |
 | all others, also stored and loadable functions | `PlainFunctionCall` |
 
-`PlainFunctionCall::$writtenName` is the name as written, for example `My_Func`.
+Both aggregate classes extend `AggregateFunctionCall`. `PlainFunctionCall::$writtenName` keeps the case of the name, for example `My_Func`.
 
-Forms with the same meaning have the same AST. These words are left out: `ALL` in an aggregate, `INTEGER` after `SIGNED` and `UNSIGNED`, `INTERVAL` after `AT TIME ZONE`. `GET_FORMAT(TIMESTAMP, ...)` is the same as `GET_FORMAT(DATETIME, ...)`. `getSql()` has the exact text.
+A space before `(` or a schema gives a `PlainFunctionCall`, also for `COUNT (a)` and `s.count(a)`: with the default `sql_mode`, the server then calls a stored function. A check like `$call->name === 'NOW'` thus also needs `$call->schema === null`.
+
+`MATCH ... AGAINST` is a `MatchAgainst`, not a call. `a AT TIME ZONE ...` in `CAST` and an aliased argument of a loadable function are not calls either.
+
+Forms with the same meaning have the same AST. These words are left out: `ALL` in an aggregate, `INTEGER` after `SIGNED` and `UNSIGNED`, `INTERVAL` after `AT TIME ZONE`, `FROM` and `FOR` in `SUBSTRING`, `IN` in `POSITION`. `GET_FORMAT(TIMESTAMP, ...)` is the same as `GET_FORMAT(DATETIME, ...)`. `getSql()` has the exact text.
 
 `DataType` is the type of a column and also the target type of `CAST` and `JSON_VALUE`. Thus `find(DataType::class)` in a table definition also returns the types of casts in its expressions. Read `ColumnDefinition::$type` for the types of the columns only.

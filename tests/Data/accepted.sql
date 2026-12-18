@@ -988,3 +988,15 @@ SELECT ST_COLLECT(DISTINCT a) OVER () FROM t
 SELECT f((CAST(a AS DECIMAL)), b) FROM t
 ;
 SELECT JSON_VALUE(a, '$' RETURNING DECIMAL), b FROM t
+;
+SELECT WEIGHT_STRING(a AS CHAR(X'03')) FROM t
+;
+SELECT localtime(3), schema(), Substr(a, 2), interval(1, 2), sql_tsi_day(a) FROM t
+;
+SELECT COUNT (a), sum (a), Group_Concat (a), TRIM (a) FROM t
+;
+SELECT s.count(a), s.My_Func(a) FROM t
+;
+CREATE TABLE t (a DATETIME(3) DEFAULT LocalTime(3) ON UPDATE Now(3))
+;
+INSERT INTO t (a) VALUES (1) ON DUPLICATE KEY UPDATE a = Values(a) + Default(a)

@@ -6,7 +6,7 @@ use ShipMonk\MySqlParser\Ast\Query\OrderByItem;
 use ShipMonk\MySqlParser\Ast\Query\WindowSpecification;
 
 /**
- * `GROUP_CONCAT([DISTINCT] expression, ... [ORDER BY ...] [SEPARATOR string])`
+ * Call of `GROUP_CONCAT([DISTINCT] expression, ... [ORDER BY ...] [SEPARATOR string])`
  *
  * @api
  */
@@ -14,7 +14,7 @@ final class GroupConcatExpression extends AggregateFunctionCall
 {
 
     /**
-     * @param non-empty-list<Expression>      $arguments
+     * @param non-empty-list<Expression>      $arguments the values to join
      * @param list<OrderByItem>               $orderBy
      * @param WindowSpecification|string|null $over      window specification or window name
      */

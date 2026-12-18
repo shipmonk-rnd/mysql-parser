@@ -11,7 +11,7 @@ abstract class FunctionCall extends Expression
 {
 
     /**
-     * @param string $name upper-case function name
+     * @param string $name function name in upper case (ASCII letters only); a synonym keeps its own name, e.g. `SUBSTR`
      */
     public function __construct(
         public readonly string $name,

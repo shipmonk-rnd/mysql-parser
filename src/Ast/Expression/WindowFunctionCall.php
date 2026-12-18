@@ -13,20 +13,19 @@ final class WindowFunctionCall extends FunctionCall
 {
 
     /**
-     * @param string                     $name      upper-case function name
      * @param list<Expression>           $arguments
      * @param NthValueOrigin|null        $origin    FROM clause of NTH_VALUE
      * @param WindowSpecification|string $over      window specification or window name
      */
     public function __construct(
-        string $name,
+        public readonly WindowFunction $function,
         public readonly array $arguments,
         public readonly ?NthValueOrigin $origin,
         public readonly ?NullTreatment $nullTreatment,
         public readonly WindowSpecification|string $over,
     )
     {
-        parent::__construct($name);
+        parent::__construct($function->value);
     }
 
     /**
