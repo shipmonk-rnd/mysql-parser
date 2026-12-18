@@ -39,7 +39,10 @@ use ShipMonk\MySqlParser\Ast\Statement\Statement;
 use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
 use ShipMonk\MySqlParser\MySqlParser;
 use ShipMonk\MySqlParser\Printer\SqlPrinter;
+use function array_map;
 use function array_reverse;
+use function strlen;
+use function substr;
 
 final class SqlPrinterTest extends TestCase
 {
@@ -534,6 +537,25 @@ final class SqlPrinterTest extends TestCase
     ): InsertStatement
     {
         return new InsertStatement(false, [], $table, [], null, $rows, [], $query, null, [], null);
+    }
+
+    public function testWritesColumnDefaultExpressionInParentheses(): void
+    {
+        $parser = new MySqlParser();
+        $select = $parser->parseSingleStatement('SELECT b + 1, -1, (b + 1), NOW()');
+        self::assertInstanceOf(SelectStatement::class, $select);
+        self::assertInstanceOf(SelectSpecification::class, $select->query->body);
+        $values = array_map(static fn (SelectItem $item): Expression => $item->expression, $select->query->body->items);
+
+        self::assertSame(
+            ['(b + 1)', '-1', '(b + 1)', '(NOW())'],
+            array_map(static function (Expression $value) use ($parser): string {
+                $printed = (new SqlPrinter())->print(self::createAlterTable(new SetColumnDefault('a', $value)));
+                self::assertSame($printed, (new SqlPrinter())->print($parser->parseSingleStatement($printed)));
+
+                return substr($printed, strlen("ALTER TABLE t\n    ALTER COLUMN a SET DEFAULT "));
+            }, $values),
+        );
     }
 
     public function testPrintsHandBuiltLiteralWithKeywordOrCharset(): void

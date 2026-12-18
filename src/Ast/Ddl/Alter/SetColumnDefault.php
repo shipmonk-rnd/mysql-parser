@@ -14,7 +14,8 @@ final class SetColumnDefault extends AlterAction
 
     /**
      * @param string     $name  column name
-     * @param Expression $value literal, or Parenthesized for `SET DEFAULT (expression)`
+     * @param Expression $value a literal, a number with a sign (UnaryOperation), or Parenthesized for `SET DEFAULT (expression)`.
+     *                          SqlPrinter writes another expression in parentheses.
      */
     public function __construct(
         public readonly string $name,

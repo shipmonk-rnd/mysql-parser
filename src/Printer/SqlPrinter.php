@@ -49,6 +49,9 @@ use ShipMonk\MySqlParser\Ast\Ddl\TruncateTableStatement;
 use ShipMonk\MySqlParser\Ast\Expression\Expression;
 use ShipMonk\MySqlParser\Ast\Expression\Literal;
 use ShipMonk\MySqlParser\Ast\Expression\LiteralType;
+use ShipMonk\MySqlParser\Ast\Expression\Parenthesized;
+use ShipMonk\MySqlParser\Ast\Expression\UnaryOperation;
+use ShipMonk\MySqlParser\Ast\Expression\UnaryOperator;
 use ShipMonk\MySqlParser\Ast\Node;
 use ShipMonk\MySqlParser\Ast\QualifiedName;
 use ShipMonk\MySqlParser\Ast\Statement\InsertStatement;
@@ -592,7 +595,7 @@ final class SqlPrinter
             $action instanceof DropIndex => 'DROP INDEX ' . $this->printName($action->name),
             $action instanceof DropCheck => 'DROP CHECK ' . $this->printName($action->name),
             $action instanceof DropConstraint => 'DROP CONSTRAINT ' . $this->printName($action->name),
-            $action instanceof SetColumnDefault => 'ALTER COLUMN ' . $this->printName($action->name) . ' SET DEFAULT ' . $this->printExpression($action->value),
+            $action instanceof SetColumnDefault => 'ALTER COLUMN ' . $this->printName($action->name) . ' SET DEFAULT ' . $this->printColumnDefaultValue($action->value),
             $action instanceof DropColumnDefault => 'ALTER COLUMN ' . $this->printName($action->name) . ' DROP DEFAULT',
             $action instanceof SetColumnVisibility => 'ALTER COLUMN ' . $this->printName($action->name) . ($action->visible ? ' SET VISIBLE' : ' SET INVISIBLE'),
             $action instanceof AlterIndex => 'ALTER INDEX ' . $this->printName($action->name) . ($action->visible ? ' VISIBLE' : ' INVISIBLE'),
@@ -701,6 +704,18 @@ final class SqlPrinter
         }
 
         return $this->printFragment($expression);
+    }
+
+    /**
+     * The grammar of SET DEFAULT accepts a literal, a number with a sign, or an expression in parentheses
+     */
+    private function printColumnDefaultValue(Expression $value): string
+    {
+        $isLiteral = $value instanceof Literal
+            || $value instanceof Parenthesized
+            || ($value instanceof UnaryOperation && ($value->operator === UnaryOperator::Minus || $value->operator === UnaryOperator::Plus) && $value->operand instanceof Literal);
+
+        return $isLiteral ? $this->printExpression($value) : '(' . $this->printExpression($value) . ')';
     }
 
     private function printHandBuiltLiteral(Literal $literal): string
