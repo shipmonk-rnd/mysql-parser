@@ -14,7 +14,7 @@ final class LockingClause extends Node
 {
 
     /**
-     * @param list<QualifiedName>   $tables     tables or aliases after OF; empty when the clause locks all tables
+     * @param list<QualifiedName>   $tables     tables or aliases after OF; empty when the clause locks all tables. `t.*` gives the same name as `t`.
      * @param LockedRowsAction|null $lockedRows null when the query waits for the rows that another transaction locked
      */
     public function __construct(
