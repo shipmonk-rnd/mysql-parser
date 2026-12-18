@@ -140,6 +140,7 @@ final class LexerTest extends TestCase
         yield 'comment: double dash and a Windows line break' => ["1 --\r\n2", ['Integer 1 @0', 'Integer 2 @6']];
         yield 'comment: double dash at the end' => ['1 --', ['Integer 1 @0']];
         yield 'comment: double dash and a control character' => ["1 --\x01x\n2", ['Integer 1 @0', 'Integer 2 @7']];
+        yield 'comment: double dash and the delete character' => ["1 --\x7Fx\n2", ['Integer 1 @0', 'Integer 2 @7']];
         yield 'comment: double dash without a space is two minus signs' => ['1 --2', ['Integer 1 @0', 'Symbol - @2', 'Symbol - @3', 'Integer 2 @4']];
         yield 'comment: hash' => ["1 # note\n2", ['Integer 1 @0', 'Integer 2 @9']];
         yield 'comment: hash directly after a token' => ['1#note', ['Integer 1 @0']];

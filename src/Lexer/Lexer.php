@@ -368,9 +368,10 @@ final class Lexer
             return true;
         }
 
-        $third = $sql[$position + 2];
+        // a space or a control character, also DEL
+        $third = ord($sql[$position + 2]);
 
-        return $third === ' ' || ord($third) < 0x20;
+        return $third === 0x20 || $third < 0x20 || $third === 0x7F;
     }
 
     /**
