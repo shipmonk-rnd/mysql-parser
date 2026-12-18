@@ -290,6 +290,9 @@ final class LexerTest extends TestCase
         yield 'odd number of hexadecimal digits' => ["SELECT x'abc'", "Syntax error near 'x'abc'' at line 1, column 8: invalid hexadecimal literal."];
         yield 'letter in a hexadecimal string' => ["SELECT x'zz'", "Syntax error near 'x'zz'' at line 1, column 8: invalid hexadecimal literal."];
         yield 'digit in a bit string' => ["SELECT b'012'", "Syntax error near 'b'012'' at line 1, column 8: invalid bit literal."];
+        yield 'exponent without digits after a decimal point' => ['SELECT 2.5e', "Syntax error near '2.5e' at line 1, column 8: invalid number."];
+        yield 'exponent sign without digits after a decimal point' => ['SELECT .5e+x', "Syntax error near '.5e+x' at line 1, column 8: invalid number."];
+        yield 'exponent letter after a decimal point' => ['SELECT 2.ex', "Syntax error near '2.ex' at line 1, column 8: invalid number."];
         yield 'control character' => ["SELECT\x1F1", "Syntax error near '\x1F1' at line 1, column 7: unexpected character."];
         yield 'error position on a later line' => ["SELECT 1\nFROM t\nWHERE 'a", "Syntax error near ''a' at line 3, column 7: unterminated string."];
     }
