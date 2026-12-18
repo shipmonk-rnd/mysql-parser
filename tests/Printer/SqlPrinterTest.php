@@ -7,10 +7,10 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterAction;
-use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\ColumnPosition;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\KeywordAction;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\KeywordActionKind;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetColumnDefault;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateIndexStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateTableStatement;
@@ -39,7 +39,10 @@ use ShipMonk\MySqlParser\Ast\Statement\Statement;
 use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
 use ShipMonk\MySqlParser\MySqlParser;
 use ShipMonk\MySqlParser\Printer\SqlPrinter;
+use function array_map;
 use function array_reverse;
+use function strlen;
+use function substr;
 
 final class SqlPrinterTest extends TestCase
 {
@@ -110,7 +113,8 @@ final class SqlPrinterTest extends TestCase
             <<<'SQL'
                 ALTER TABLE account
                     ADD COLUMN external_uuid BINARY(16) DEFAULT null COMMENT '(DC2Type:uuid)' AFTER id,
-                    ADD COLUMN (a INT, b INT),
+                    ADD COLUMN a INT,
+                    ADD COLUMN b INT,
                     DROP COLUMN old,
                     DROP INDEX idx,
                     ADD CONSTRAINT FK_1 FOREIGN KEY (a_id) REFERENCES a (id),
@@ -400,23 +404,16 @@ final class SqlPrinterTest extends TestCase
         yield 'duplicate handling without a query' => [self::createTable(duplicateHandling: DuplicateHandling::Ignore), 'CREATE TABLE cannot have duplicate handling without a query.'];
 
         yield 'expression' => [
-            self::createAlterTable(new AlterColumn('a', setDefault: new PlainFunctionCall('NOW', [], null), dropDefault: false, visible: null)),
+            self::createAlterTable(new SetColumnDefault('a', new PlainFunctionCall('NOW', [], null))),
             'Cannot print ' . PlainFunctionCall::class . ' that the parser did not create.',
         ];
 
         yield 'number without a value' => [
-            self::createAlterTable(new AlterColumn('a', setDefault: new Literal(LiteralType::Integer, ''), dropDefault: false, visible: null)),
+            self::createAlterTable(new SetColumnDefault('a', new Literal(LiteralType::Integer, ''))),
             'Cannot print ' . Literal::class . ' without a value.',
         ];
 
-        yield 'ALTER COLUMN without a change' => [self::createAlterTable(new AlterColumn('a', setDefault: null, dropDefault: false, visible: null)), 'ALTER COLUMN has no change.'];
-
         yield 'keyword action' => [self::createAlterTable(new KeywordAction(KeywordActionKind::Force)), 'Cannot print ' . KeywordAction::class . ' that the parser did not create.'];
-
-        yield 'set and remove partitioning' => [
-            new AlterTableStatement($table, [], [], null, null, null, new PartitioningClause(new HashPartitioning(new Literal(LiteralType::Integer, '1'), linear: false), null, null, null, []), removePartitioning: true),
-            'ALTER TABLE cannot set and remove partitioning together.',
-        ];
 
         yield 'CREATE INDEX of a primary key' => [
             new CreateIndexStatement(self::createIndex(IndexKind::PrimaryKey, null, $column), $table, null, null),
@@ -441,7 +438,7 @@ final class SqlPrinterTest extends TestCase
         string $expected,
     ): void
     {
-        $statement = self::createAlterTable(new AlterColumn('a', setDefault: new Literal($type, $value), dropDefault: false, visible: null));
+        $statement = self::createAlterTable(new SetColumnDefault('a', new Literal($type, $value)));
 
         self::assertSame("ALTER TABLE t\n    ALTER COLUMN a SET DEFAULT {$expected}", (new SqlPrinter())->print($statement));
     }
@@ -518,7 +515,7 @@ final class SqlPrinterTest extends TestCase
 
     private static function createAlterTable(AlterAction $action): AlterTableStatement
     {
-        return new AlterTableStatement(new QualifiedName(null, 't'), [$action], [], null, null, null, null, false);
+        return new AlterTableStatement(new QualifiedName(null, 't'), [$action], [], null, null, null, null);
     }
 
     private static function createIndex(
@@ -542,6 +539,25 @@ final class SqlPrinterTest extends TestCase
         return new InsertStatement(false, [], $table, [], null, $rows, [], $query, null, [], null);
     }
 
+    public function testWritesColumnDefaultExpressionInParentheses(): void
+    {
+        $parser = new MySqlParser();
+        $select = $parser->parseSingleStatement('SELECT b + 1, -1, (b + 1), NOW()');
+        self::assertInstanceOf(SelectStatement::class, $select);
+        self::assertInstanceOf(SelectSpecification::class, $select->query->body);
+        $values = array_map(static fn (SelectItem $item): Expression => $item->expression, $select->query->body->items);
+
+        self::assertSame(
+            ['(b + 1)', '-1', '(b + 1)', '(NOW())'],
+            array_map(static function (Expression $value) use ($parser): string {
+                $printed = (new SqlPrinter())->print(self::createAlterTable(new SetColumnDefault('a', $value)));
+                self::assertSame($printed, (new SqlPrinter())->print($parser->parseSingleStatement($printed)));
+
+                return substr($printed, strlen("ALTER TABLE t\n    ALTER COLUMN a SET DEFAULT "));
+            }, $values),
+        );
+    }
+
     public function testPrintsHandBuiltLiteralWithKeywordOrCharset(): void
     {
         $literals = [
@@ -553,7 +569,7 @@ final class SqlPrinterTest extends TestCase
         ];
 
         foreach ($literals as $expected => $literal) {
-            $printed = (new SqlPrinter())->print(self::createAlterTable(new AlterColumn('a', setDefault: $literal, dropDefault: false, visible: null)));
+            $printed = (new SqlPrinter())->print(self::createAlterTable(new SetColumnDefault('a', $literal)));
 
             self::assertSame("ALTER TABLE t\n    ALTER COLUMN a SET DEFAULT {$expected}", $printed);
             self::assertSame($printed, (new SqlPrinter())->print((new MySqlParser())->parseSingleStatement($printed)));
@@ -581,7 +597,6 @@ final class SqlPrinterTest extends TestCase
             $alter->lock,
             $alter->validation,
             $alter->partitioning,
-            $alter->removePartitioning,
         );
 
         self::assertSame(
@@ -622,7 +637,6 @@ final class SqlPrinterTest extends TestCase
             $alter->lock,
             $alter->validation,
             $alter->partitioning,
-            $alter->removePartitioning,
         );
 
         self::assertSame(

@@ -5,7 +5,9 @@ namespace ShipMonk\MySqlParser\Ast\Ddl\Alter;
 use ShipMonk\MySqlParser\Ast\Ddl\ColumnDefinition;
 
 /**
- * `ADD [COLUMN] column_definition [FIRST | AFTER column]`
+ * `ADD [COLUMN] column_definition [FIRST | AFTER column]`.
+ * The list form `ADD [COLUMN] (column_definition, index, ...)` gives one action for each item: AddColumn, AddIndex, AddForeignKey or AddCheck.
+ * The source text of such an action is its item, without ADD.
  *
  * @api
  */

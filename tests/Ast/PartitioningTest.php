@@ -5,6 +5,7 @@ namespace ShipMonk\MySqlParserTests\Ast;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddPartitions;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddPartitionsByCount;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterAction;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\CoalescePartitions;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropPartitions;
@@ -16,6 +17,7 @@ use ShipMonk\MySqlParser\Ast\Ddl\Alter\PartitionOperation;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\PartitionOperationKind;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\PartitionOperationOption;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\ReorganizePartitions;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\ReorganizePartitionsWithoutInto;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\Partition\HashPartitioning;
@@ -156,13 +158,16 @@ final class PartitioningTest extends TestCase
     public function testAddPartitions(): void
     {
         $byCount = self::parseAction('ADD PARTITION LOCAL PARTITIONS 3');
-        self::assertInstanceOf(AddPartitions::class, $byCount);
-        self::assertSame([[], '3', true], [$byCount->definitions, $byCount->partitionCount, $byCount->noWriteToBinlog]);
+        self::assertInstanceOf(AddPartitionsByCount::class, $byCount);
+        self::assertSame(['3', true], [$byCount->count, $byCount->noWriteToBinlog]);
+
+        $bare = self::parseAction('ADD PARTITION');
+        self::assertInstanceOf(AddPartitions::class, $bare);
+        self::assertSame([], $bare->definitions);
 
         $byDefinitions = self::parseAction('ADD PARTITION (PARTITION p0 VALUES IN (1), PARTITION p1 VALUES IN (2))');
         self::assertInstanceOf(AddPartitions::class, $byDefinitions);
         self::assertSame(['p0', 'p1'], self::getNames($byDefinitions->definitions));
-        self::assertNull($byDefinitions->partitionCount);
         self::assertFalse($byDefinitions->noWriteToBinlog);
     }
 
@@ -186,9 +191,9 @@ final class PartitioningTest extends TestCase
         self::assertSame(['p'], self::getNames($reorganize->definitions));
         self::assertFalse($reorganize->noWriteToBinlog);
 
-        $withoutInto = self::parseAction('REORGANIZE PARTITION');
-        self::assertInstanceOf(ReorganizePartitions::class, $withoutInto);
-        self::assertSame([[], []], [$withoutInto->partitions, $withoutInto->definitions]);
+        $withoutInto = self::parseAction('REORGANIZE PARTITION NO_WRITE_TO_BINLOG');
+        self::assertInstanceOf(ReorganizePartitionsWithoutInto::class, $withoutInto);
+        self::assertTrue($withoutInto->noWriteToBinlog);
     }
 
     #[DataProvider('provideExchangeValidations')]

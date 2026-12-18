@@ -6,12 +6,11 @@ use BackedEnum;
 use LogicException;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddCheck;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddColumn;
-use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddColumns;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddForeignKey;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddIndex;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddPartitions;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddPartitionsByCount;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterAction;
-use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterConstraint;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterIndex;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\ChangeColumn;
@@ -20,6 +19,7 @@ use ShipMonk\MySqlParser\Ast\Ddl\Alter\ColumnPosition;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\ConvertToCharset;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropCheck;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropColumn;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropColumnDefault;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropConstraint;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropForeignKey;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropIndex;
@@ -38,6 +38,9 @@ use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameIndex;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameTable;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\ReorganizePartitions;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\ReorganizePartitionsWithoutInto;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetColumnDefault;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetColumnVisibility;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterAlgorithm;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterLock;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
@@ -70,6 +73,7 @@ use ShipMonk\MySqlParser\Ast\Ddl\PartitioningClause;
 use ShipMonk\MySqlParser\Ast\Ddl\ReferenceAction;
 use ShipMonk\MySqlParser\Ast\Ddl\ReferenceDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\ReferenceMatch;
+use ShipMonk\MySqlParser\Ast\Ddl\RemovePartitioning;
 use ShipMonk\MySqlParser\Ast\Ddl\RenameTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\TableElement;
 use ShipMonk\MySqlParser\Ast\Ddl\TableOption;
@@ -1388,7 +1392,6 @@ final class TableDdlParser
         $lock = null;
         $validation = null;
         $partitioning = null;
-        $removePartitioning = false;
         $hasStandaloneAction = false;
         $hasListItem = false;
 
@@ -1428,6 +1431,14 @@ final class TableDdlParser
                     continue;
                 }
 
+                if ($this->isAddListStart()) {
+                    foreach ($this->parseAddList() as $action) {
+                        $actions[] = $action;
+                    }
+                    $hasListItem = true;
+                    continue;
+                }
+
                 $action = $this->parseAlterAction();
                 if ($action->isStandalone()) {
                     if ($hasListItem) {
@@ -1444,15 +1455,56 @@ final class TableDdlParser
         if (!$hasStandaloneAction) {
             if ($tokens->isKeywords('PARTITION', 'BY')) {
                 $partitioning = $this->parsePartitioning();
-            } elseif ($tokens->tryKeywords('REMOVE', 'PARTITIONING')) {
-                $removePartitioning = true;
+            } elseif ($tokens->isKeywords('REMOVE', 'PARTITIONING')) {
+                $removeStart = $tokens->getPosition();
+                $tokens->skip(2);
+                $partitioning = $tokens->locate(new RemovePartitioning(), $removeStart);
             }
         }
 
         return $tokens->locate(
-            new AlterTableStatement($table, $actions, $options, $algorithm, $lock, $validation, $partitioning, $removePartitioning),
+            new AlterTableStatement($table, $actions, $options, $algorithm, $lock, $validation, $partitioning),
             $start,
         );
+    }
+
+    private function isAddListStart(): bool
+    {
+        $tokens = $this->tokens;
+
+        return $tokens->isKeyword('ADD') && ($tokens->isSymbol('(', 1) || ($tokens->isKeyword('COLUMN', 1) && $tokens->isSymbol('(', 2)));
+    }
+
+    /**
+     * `ADD [COLUMN] (column_definition, index, ...)`: one action for each item, as `ADD item, ADD item, ...` gives the same table
+     *
+     * @return non-empty-list<AddColumn|AddIndex|AddForeignKey|AddCheck>
+     *
+     * @throws SqlSyntaxException
+     */
+    private function parseAddList(): array
+    {
+        $tokens = $this->tokens;
+        $tokens->expectKeyword('ADD');
+        $tokens->tryKeyword('COLUMN');
+        $tokens->expectSymbol('(');
+        $elements = $this->parseTableElementList();
+        $tokens->expectSymbol(')');
+
+        $actions = [];
+        foreach ($elements as $element) {
+            $action = match (true) {
+                $element instanceof ColumnDefinition => new AddColumn($element, position: null),
+                $element instanceof IndexDefinition => new AddIndex($element),
+                $element instanceof ForeignKeyDefinition => new AddForeignKey($element),
+                $element instanceof CheckDefinition => new AddCheck($element),
+                default => throw new LogicException('Unknown table element ' . $element::class),
+            };
+            $action->setSource($tokens->source, $element->getStartOffset(), $element->getEndOffset());
+            $actions[] = $action;
+        }
+
+        return $actions;
     }
 
     /**
@@ -1471,10 +1523,12 @@ final class TableDdlParser
                 if ($tokens->isKeyword('PARTITION')) {
                     $tokens->next();
                     $noWriteToBinlog = $this->tryNoWriteToBinlog();
-                    $partitionCount = $tokens->tryKeyword('PARTITIONS') ? $this->parseInteger() : null;
-                    $definitions = $partitionCount === null && $tokens->isSymbol('(') ? $this->parsePartitionDefinitions() : [];
+                    if ($tokens->tryKeyword('PARTITIONS')) {
+                        return $tokens->locate(new AddPartitionsByCount($this->parseInteger(), $noWriteToBinlog), $start);
+                    }
+                    $definitions = $tokens->isSymbol('(') ? $this->parsePartitionDefinitions() : [];
 
-                    return $tokens->locate(new AddPartitions($definitions, $partitionCount, $noWriteToBinlog), $start);
+                    return $tokens->locate(new AddPartitions($definitions, $noWriteToBinlog), $start);
                 }
 
                 $next = $tokens->peek();
@@ -1489,13 +1543,6 @@ final class TableDdlParser
                 }
 
                 $tokens->tryKeyword('COLUMN');
-                if ($tokens->trySymbol('(')) {
-                    $elements = $this->parseTableElementList();
-                    $tokens->expectSymbol(')');
-
-                    return $tokens->locate(new AddColumns($elements), $start);
-                }
-
                 $column = $this->parseColumnDefinition();
 
                 return $tokens->locate(new AddColumn($column, $this->tryColumnPosition()), $start);
@@ -1575,14 +1622,14 @@ final class TableDdlParser
                 if ($tokens->tryKeyword('DROP')) {
                     $tokens->expectKeyword('DEFAULT');
 
-                    return $tokens->locate(new AlterColumn($name, setDefault: null, dropDefault: true, visible: null), $start);
+                    return $tokens->locate(new DropColumnDefault($name), $start);
                 }
                 $tokens->expectKeyword('SET');
                 if ($tokens->tryKeyword('VISIBLE')) {
-                    return $tokens->locate(new AlterColumn($name, setDefault: null, dropDefault: false, visible: true), $start);
+                    return $tokens->locate(new SetColumnVisibility($name, visible: true), $start);
                 }
                 if ($tokens->tryKeyword('INVISIBLE')) {
-                    return $tokens->locate(new AlterColumn($name, setDefault: null, dropDefault: false, visible: false), $start);
+                    return $tokens->locate(new SetColumnVisibility($name, visible: false), $start);
                 }
                 $tokens->expectKeyword('DEFAULT');
                 $defaultStart = $tokens->getPosition();
@@ -1594,7 +1641,7 @@ final class TableDdlParser
                     $default = $this->session->expressions->parseSignedLiteralOrNull();
                 }
 
-                return $tokens->locate(new AlterColumn($name, $default, dropDefault: false, visible: null), $start);
+                return $tokens->locate(new SetColumnDefault($name, $default), $start);
 
             case 'RENAME':
                 $tokens->next();
@@ -1689,15 +1736,13 @@ final class TableDdlParser
 
             case 'REORGANIZE':
                 $noWriteToBinlog = $this->tryNoWriteToBinlog();
-                $partitions = [];
-                $definitions = [];
-                if ($tokens->isIdentifier()) {
-                    $partitions = $this->parseNameList();
-                    $tokens->expectKeyword('INTO');
-                    $definitions = $this->parsePartitionDefinitions();
+                if (!$tokens->isIdentifier()) {
+                    return $tokens->locate(new ReorganizePartitionsWithoutInto($noWriteToBinlog), $start);
                 }
+                $partitions = $this->parseNameList();
+                $tokens->expectKeyword('INTO');
 
-                return $tokens->locate(new ReorganizePartitions($partitions, $definitions, $noWriteToBinlog), $start);
+                return $tokens->locate(new ReorganizePartitions($partitions, $this->parsePartitionDefinitions(), $noWriteToBinlog), $start);
 
             case 'EXCHANGE':
                 $partition = $tokens->expectIdentifier('partition name');

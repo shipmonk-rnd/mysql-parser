@@ -5,7 +5,7 @@ namespace ShipMonk\MySqlParser\Ast\Ddl\Alter;
 use ShipMonk\MySqlParser\Ast\Ddl\Partition\PartitionDefinition;
 
 /**
- * `REORGANIZE PARTITION [NO_WRITE_TO_BINLOG] [name, ... INTO (definitions)]`
+ * `REORGANIZE PARTITION [NO_WRITE_TO_BINLOG] name, ... INTO (definitions)`
  *
  * @api
  */
@@ -13,9 +13,9 @@ final class ReorganizePartitions extends PartitionAction
 {
 
     /**
-     * @param list<string>              $partitions      empty for the form without INTO
-     * @param list<PartitionDefinition> $definitions     empty for the form without INTO
-     * @param bool                      $noWriteToBinlog true for NO_WRITE_TO_BINLOG or LOCAL
+     * @param non-empty-list<string>              $partitions
+     * @param non-empty-list<PartitionDefinition> $definitions
+     * @param bool                                $noWriteToBinlog true for NO_WRITE_TO_BINLOG or LOCAL
      */
     public function __construct(
         public readonly array $partitions,

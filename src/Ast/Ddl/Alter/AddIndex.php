@@ -5,7 +5,7 @@ namespace ShipMonk\MySqlParser\Ast\Ddl\Alter;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexDefinition;
 
 /**
- * `ADD [CONSTRAINT [name]] {INDEX | KEY | UNIQUE | PRIMARY KEY | FULLTEXT | SPATIAL} ...`
+ * `ADD [CONSTRAINT [name]] {INDEX | KEY | UNIQUE | PRIMARY KEY | FULLTEXT | SPATIAL} ...`. An item of the list form `ADD (...)` gives this action too; then its source text is the item, without ADD.
  *
  * @api
  */
