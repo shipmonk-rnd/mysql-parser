@@ -733,6 +733,17 @@ final class MySqlParserTest extends TestCase
         self::assertFalse($columnForeignKey->elements[1]->hasConstraintKeyword);
     }
 
+    public function testLastEnforcementClauseOfColumnCheckWins(): void
+    {
+        $statement = (new MySqlParser())->parseSingleStatement('CREATE TABLE t (d INT CHECK (d > 0) ENFORCED NOT ENFORCED, e INT CHECK (e > 0) NOT ENFORCED ENFORCED)');
+        self::assertInstanceOf(CreateTableStatement::class, $statement);
+
+        self::assertSame(
+            [false, true],
+            array_map(static fn (ColumnDefinition $column): ?bool => $column->checks[0]->enforced, $statement->getColumns()),
+        );
+    }
+
     public function testColumnKeepsPrimaryKeyAndUniqueKey(): void
     {
         $statement = (new MySqlParser())->parseSingleStatement('CREATE TABLE k1 (a INT UNIQUE PRIMARY KEY, b INT UNIQUE KEY KEY, c INT KEY, d INT UNIQUE, e INT)');

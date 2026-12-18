@@ -693,6 +693,8 @@ final class TableDdlParser
                     if ($wasCheck && $tokens->isKeyword('ENFORCED', 1)) {
                         $tokens->skip(2);
                         $checks[] = $this->withEnforcement(array_pop($checks), enforced: false);
+                        // the server accepts more enforcement clauses after a check; the last one wins
+                        $lastWasCheck = true;
                         continue 2;
                     }
                     break 2;
@@ -703,6 +705,7 @@ final class TableDdlParser
                     }
                     $tokens->next();
                     $checks[] = $this->withEnforcement(array_pop($checks), enforced: true);
+                    $lastWasCheck = true;
                     continue 2;
 
                 case 'DEFAULT':
