@@ -15,7 +15,6 @@ use ShipMonk\MySqlParser\Ast\Ddl\Alter\KeywordActionKind;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\OrderBy;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\PartitionOperation;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\PartitionOperationKind;
-use ShipMonk\MySqlParser\Ast\Ddl\Alter\PartitionOperationOption;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\ReorganizePartitions;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\ReorganizePartitionsWithoutInto;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
@@ -35,6 +34,7 @@ use ShipMonk\MySqlParser\Ast\Expression\Expression;
 use ShipMonk\MySqlParser\Ast\Expression\Identifier;
 use ShipMonk\MySqlParser\Ast\Expression\MaxValueKeyword;
 use ShipMonk\MySqlParser\Ast\Query\SortDirection;
+use ShipMonk\MySqlParser\Ast\Statement\TableMaintenanceOption;
 use ShipMonk\MySqlParser\MySqlParser;
 use function array_map;
 
@@ -221,8 +221,8 @@ final class PartitioningTest extends TestCase
     }
 
     /**
-     * @param list<string>|null              $partitions
-     * @param list<PartitionOperationOption> $options
+     * @param list<string>|null            $partitions
+     * @param list<TableMaintenanceOption> $options
      */
     #[DataProvider('provideOperations')]
     public function testPartitionOperation(
@@ -244,7 +244,7 @@ final class PartitioningTest extends TestCase
     }
 
     /**
-     * @return iterable<array{string, PartitionOperationKind, list<string>|null, bool, list<PartitionOperationOption>}>
+     * @return iterable<array{string, PartitionOperationKind, list<string>|null, bool, list<TableMaintenanceOption>}>
      */
     public static function provideOperations(): iterable
     {
@@ -252,8 +252,8 @@ final class PartitioningTest extends TestCase
         yield ['REBUILD PARTITION LOCAL ALL', PartitionOperationKind::Rebuild, null, true, []];
         yield ['OPTIMIZE PARTITION p0', PartitionOperationKind::Optimize, ['p0'], false, []];
         yield ['ANALYZE PARTITION NO_WRITE_TO_BINLOG p0', PartitionOperationKind::Analyze, ['p0'], true, []];
-        yield ['CHECK PARTITION ALL FOR UPGRADE FAST CHANGED', PartitionOperationKind::Check, null, false, [PartitionOperationOption::ForUpgrade, PartitionOperationOption::Fast, PartitionOperationOption::Changed]];
-        yield ['REPAIR PARTITION p0 QUICK USE_FRM', PartitionOperationKind::Repair, ['p0'], false, [PartitionOperationOption::Quick, PartitionOperationOption::UseFrm]];
+        yield ['CHECK PARTITION ALL FOR UPGRADE FAST CHANGED', PartitionOperationKind::Check, null, false, [TableMaintenanceOption::ForUpgrade, TableMaintenanceOption::Fast, TableMaintenanceOption::Changed]];
+        yield ['REPAIR PARTITION p0 QUICK USE_FRM', PartitionOperationKind::Repair, ['p0'], false, [TableMaintenanceOption::Quick, TableMaintenanceOption::UseFrm]];
         yield ['DISCARD PARTITION p0 TABLESPACE', PartitionOperationKind::DiscardTablespace, ['p0'], false, []];
         yield ['IMPORT PARTITION ALL TABLESPACE', PartitionOperationKind::ImportTablespace, null, false, []];
     }

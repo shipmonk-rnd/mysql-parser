@@ -1,13 +1,14 @@
 <?php declare(strict_types = 1);
 
-namespace ShipMonk\MySqlParser\Ast\Ddl\Alter;
+namespace ShipMonk\MySqlParser\Ast\Statement;
 
 /**
- * Option after the partition names. CHECK and REPAIR accept only some of them.
+ * Option of CHECK and REPAIR, for a table and for a partition. CHECK accepts QUICK, FAST, MEDIUM, EXTENDED, CHANGED and FOR UPGRADE.
+ * REPAIR accepts QUICK, EXTENDED and USE_FRM.
  *
  * @api
  */
-enum PartitionOperationOption: string
+enum TableMaintenanceOption: string
 {
 
     case Quick = 'QUICK';

@@ -20,6 +20,8 @@ final class ParserSession
 
     public readonly TableDdlParser $tableDdl;
 
+    public readonly TableMaintenanceParser $tableMaintenance;
+
     public readonly SchemaDdlParser $schemaDdl;
 
     public readonly CompoundStatementParser $compound;
@@ -37,6 +39,7 @@ final class ParserSession
         $this->dataTypes = new DataTypeParser($this);
         $this->dml = new DmlParser($this);
         $this->tableDdl = new TableDdlParser($this);
+        $this->tableMaintenance = new TableMaintenanceParser($this);
         $this->schemaDdl = new SchemaDdlParser($this);
         $this->compound = new CompoundStatementParser($this);
         $this->utility = new UtilityParser($this);
