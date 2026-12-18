@@ -17,7 +17,7 @@ foreach ($statement->find(Placeholder::class) as $placeholder) {
 - The node itself is a part of the search: `$where->find(Identifier::class)` also works when the whole `$where` is one identifier.
 - An abstract class finds all its subclasses, for example `Expression::class`.
 - `FunctionCall::class` finds every call of a function, see [Function calls](#function-calls).
-- `find()` sees only what the AST holds. It returns nothing from a `GenericStatement` and from the parts listed in [What the parser knows](../README.md#what-the-parser-knows).
+- `find()` sees only what the AST holds. It returns nothing from a `GenericStatement`, see [What the parser knows](../README.md#what-the-parser-knows).
 
 `find(TableName::class)` returns the tables of `FROM`, `JOIN` and `UPDATE`. It also returns references to a common table expression, because they look the same. The target table of `INSERT`, `DELETE` and table definitions is not in the result, because it is a `QualifiedName`.
 
