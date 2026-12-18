@@ -28,6 +28,8 @@ final class ParserSession
 
     public readonly UtilityParser $utility;
 
+    public readonly ShowParser $show;
+
     public readonly StatementParser $statements;
 
     public function __construct(
@@ -43,6 +45,7 @@ final class ParserSession
         $this->schemaDdl = new SchemaDdlParser($this);
         $this->compound = new CompoundStatementParser($this);
         $this->utility = new UtilityParser($this);
+        $this->show = new ShowParser($this);
         $this->statements = new StatementParser($this);
     }
 
