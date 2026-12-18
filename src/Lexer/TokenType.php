@@ -47,14 +47,9 @@ enum TokenType
     case Placeholder;
 
     /**
-     * @name, @'name', @`name`
+     * Name directly after `@`: letters, digits, `.`, `_` and `$`, e.g. `a.b` in `@a.b` or `localhost` in `root@localhost`
      */
-    case UserVariable;
-
-    /**
-     * @@name, @@global.name
-     */
-    case SystemVariable;
+    case NameAfterAt;
 
     /**
      * Operator or punctuation

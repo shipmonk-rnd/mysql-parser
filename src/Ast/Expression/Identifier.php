@@ -6,7 +6,8 @@ use function array_key_last;
 use function count;
 
 /**
- * Column reference: column, table.column or schema.table.column
+ * Name of a column (`column`, `table.column` or `schema.table.column`), or another plain name in an expression position:
+ * a variable of a stored program, `NEW.column` in a trigger, or a word value like OFF in SET
  *
  * @api
  */

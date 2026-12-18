@@ -64,7 +64,8 @@ try {
 |---|---|---|
 | `SELECT`, `INSERT`, `REPLACE`, `UPDATE`, `DELETE`, expressions | yes | AST |
 | `CREATE` / `ALTER` / `DROP` / `RENAME` / `TRUNCATE TABLE`, `CREATE` / `DROP INDEX` | yes | AST |
-| Views, triggers, stored programs, events, databases, `CALL`, `SET`, `EXPLAIN`, transactions, locks, prepared statements | yes | `GenericStatement` with its kind |
+| `CREATE` / `ALTER VIEW`, `CALL`, `EXPLAIN` of a statement or a connection | yes | AST |
+| `DROP VIEW`, `DESCRIBE` of a table, triggers, stored programs, events, databases, `SET`, `DO`, transactions, locks, prepared statements | yes | `GenericStatement` with its kind and its parsed parts |
 | `SHOW`, user management, replication, server administration, table maintenance | leading keywords only | `GenericStatement` with `$isChecked === false` |
 
 Other facts:
@@ -125,13 +126,13 @@ Outside of the repository, we compare the parser with the server on the statemen
 
 Most of the 327 statements are of a kind that the parser recognizes by its leading keywords only.
 
-Known difference: the server accepts a space after the `@` of a user variable (`SELECT @ a`), the parser does not.
-
 ## Backward compatibility
 
 The public API is the classes with the `@api` tag: `MySqlParser`, `SqlSyntaxException`, `SqlPrinter` and the classes in `Ast`. All other classes can change in any version.
 
-Before version 1.0, a minor version can change the AST. The parts of the list above get their own nodes and properties.
+Before version 1.0, a minor version can change the AST.
+
+The content and the order of `GenericStatement::$parts` are not a part of the API: a new version can add parts or give a statement a class of its own. Read the parts with `find()`, or with `getChildren()` and `instanceof`, not by their position.
 
 ## Development
 

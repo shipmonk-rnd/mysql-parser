@@ -14,7 +14,7 @@ use function count;
  * - The parser checks these statements against the server grammar: table and index definition, data manipulation,
  *   stored programs, views, events, databases, SET, EXPLAIN, transactions, locks and prepared statements.
  * - The parser accepts the other statements by their leading keywords only: SHOW, user management, replication,
- *   server administration and table maintenance. Their GenericStatement::$isChecked is false.
+ *   server administration and table maintenance. Their GenericStatement::$isChecked is false, and they have no parts.
  * - The `?` and `:name` placeholders are accepted where the server accepts a parameter marker.
  * - Client commands (DELIMITER) are not SQL and are not accepted.
  *

@@ -500,6 +500,53 @@ final class TokenStream
         $node->setSource($this->source, $startOffset, $last->offset + strlen($last->text));
     }
 
+    /**
+     * Is the current token `@` of a user variable or of a host, not the first `@` of `@@`
+     */
+    public function isSingleAt(int $ahead = 0): bool
+    {
+        return $this->isSymbol('@', $ahead) && !$this->isDoubleAt($ahead);
+    }
+
+    /**
+     * Is the current token the first `@` of `@@`, the start of a system variable
+     */
+    public function isDoubleAt(int $ahead = 0): bool
+    {
+        return $this->isSymbol('@', $ahead)
+            && $this->isSymbol('@', $ahead + 1)
+            && $this->peek($ahead + 1)->offset === $this->peek($ahead)->offset + 1;
+    }
+
+    /**
+     * Reads `@` and the name directly after it: plain, or quoted like a string or an identifier.
+     * The name is empty when no name follows directly: the server reads `@ a` as the variable `@` and the alias `a`.
+     *
+     * @throws SqlSyntaxException
+     * @phpstan-impure
+     */
+    public function expectAtAndName(): string
+    {
+        $at = $this->peek();
+        $this->expectSymbol('@');
+        $token = $this->peek();
+        if ($token->offset !== $at->offset + 1) {
+            return '';
+        }
+
+        if ($token->type === TokenType::NameAfterAt) {
+            return $this->next()->text;
+        }
+        if ($token->type === TokenType::String) {
+            return self::stringValue($this->next());
+        }
+        if ($token->type === TokenType::QuotedIdentifier) {
+            return self::identifierName($this->next());
+        }
+
+        return '';
+    }
+
     public static function identifierName(Token $token): string
     {
         if ($token->type === TokenType::QuotedIdentifier) {

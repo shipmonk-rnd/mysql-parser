@@ -11,7 +11,6 @@ use ShipMonk\MySqlParser\Ast\Expression\Literal;
 use ShipMonk\MySqlParser\Ast\Expression\LiteralType;
 use ShipMonk\MySqlParser\Ast\Expression\Placeholder;
 use ShipMonk\MySqlParser\Ast\Expression\Subquery;
-use ShipMonk\MySqlParser\Ast\Expression\UserVariable;
 use ShipMonk\MySqlParser\Ast\QualifiedName;
 use ShipMonk\MySqlParser\Ast\Query\CommonTableExpression;
 use ShipMonk\MySqlParser\Ast\Query\DerivedTable;
@@ -339,18 +338,7 @@ final class QueryParser
             $options[] = $option;
         }
 
-        $items = [];
-        if ($tokens->isSymbol('*')) {
-            $itemStart = $tokens->getPosition();
-            $tokens->next();
-            $asterisk = $tokens->locate(new Asterisk([]), $itemStart);
-            $items[] = $tokens->locate(new SelectItem($asterisk), $itemStart);
-        } else {
-            $items[] = $this->parseSelectItem();
-        }
-        while ($tokens->trySymbol(',')) {
-            $items[] = $this->parseSelectItem();
-        }
+        $items = $this->parseSelectItemList();
 
         // the server reports a misplaced INTO with an error of its own, not as a syntax error
         $into = $tokens->isKeyword('INTO') ? $this->parseInto() : null;
@@ -384,6 +372,32 @@ final class QueryParser
         }
 
         return $tokens->locate(new SelectSpecification($options, $items, $into, $from, $where, $groupBy, $withRollup, $having, $windows, $optimizerHints), $start);
+    }
+
+    /**
+     * select_item_list: `*` can only be the first item
+     *
+     * @return non-empty-list<SelectItem>
+     *
+     * @throws SqlSyntaxException
+     */
+    public function parseSelectItemList(): array
+    {
+        $tokens = $this->tokens;
+        $items = [];
+        if ($tokens->isSymbol('*')) {
+            $itemStart = $tokens->getPosition();
+            $tokens->next();
+            $asterisk = $tokens->locate(new Asterisk([]), $itemStart);
+            $items[] = $tokens->locate(new SelectItem($asterisk), $itemStart);
+        } else {
+            $items[] = $this->parseSelectItem();
+        }
+        while ($tokens->trySymbol(',')) {
+            $items[] = $this->parseSelectItem();
+        }
+
+        return $items;
     }
 
     /**
@@ -531,13 +545,9 @@ final class QueryParser
         $variables = [];
         do {
             $variableStart = $tokens->getPosition();
-            $userVariable = $tokens->tryType(TokenType::UserVariable);
-            $variables[] = $tokens->locate(
-                $userVariable !== null
-                    ? new UserVariable(ExpressionParser::userVariableName($userVariable))
-                    : new Identifier([$tokens->expectIdentifierOrString('variable')]),
-                $variableStart,
-            );
+            $variables[] = $tokens->isSingleAt()
+                ? $this->session->expressions->parseUserVariable()
+                : $tokens->locate(new Identifier([$tokens->expectIdentifierOrString('variable')]), $variableStart);
         } while ($tokens->trySymbol(','));
 
         return $tokens->locate(new IntoVariables($variables), $start);
@@ -622,7 +632,7 @@ final class QueryParser
      *
      * @throws SqlSyntaxException
      */
-    private function parseTextString(): Literal
+    public function parseTextString(): Literal
     {
         $tokens = $this->tokens;
         $start = $tokens->getPosition();

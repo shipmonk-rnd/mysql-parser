@@ -2,7 +2,15 @@
 
 namespace ShipMonk\MySqlParser\Parser;
 
+use ShipMonk\MySqlParser\Ast\Expression\Expression;
+use ShipMonk\MySqlParser\Ast\Expression\Identifier;
+use ShipMonk\MySqlParser\Ast\Expression\Literal;
+use ShipMonk\MySqlParser\Ast\Expression\LiteralType;
+use ShipMonk\MySqlParser\Ast\Node;
+use ShipMonk\MySqlParser\Ast\Statement\DiagnosticsAssignment;
+use ShipMonk\MySqlParser\Ast\Statement\DiagnosticsItem;
 use ShipMonk\MySqlParser\Ast\Statement\GenericStatement;
+use ShipMonk\MySqlParser\Ast\Statement\SignalInformation;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
 use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
 use ShipMonk\MySqlParser\Lexer\TokenType;
@@ -80,27 +88,30 @@ final class CompoundStatementParser
             return $this->session->statements->parseStatement();
         }
 
+        $expressions = $this->session->expressions;
+        $parts = [];
+
         switch ($token->upper) {
             case 'BEGIN':
                 $tokens->next();
-                $this->parseDeclarations();
-                $this->parseStatementList(['END'], allowEmpty: true);
+                $parts = $this->parseDeclarations();
+                $parts = [...$parts, ...$this->parseStatementList(['END'], allowEmpty: true)];
                 $tokens->expectKeyword('END');
                 $this->tryEndLabel($label);
                 break;
 
             case 'IF':
                 $tokens->next();
-                $this->session->expressions->parseExpression();
+                $parts[] = $expressions->parseExpression();
                 $tokens->expectKeyword('THEN');
-                $this->parseStatementList(['ELSEIF', 'ELSE', 'END']);
+                $parts = [...$parts, ...$this->parseStatementList(['ELSEIF', 'ELSE', 'END'])];
                 while ($tokens->tryKeyword('ELSEIF')) {
-                    $this->session->expressions->parseExpression();
+                    $parts[] = $expressions->parseExpression();
                     $tokens->expectKeyword('THEN');
-                    $this->parseStatementList(['ELSEIF', 'ELSE', 'END']);
+                    $parts = [...$parts, ...$this->parseStatementList(['ELSEIF', 'ELSE', 'END'])];
                 }
                 if ($tokens->tryKeyword('ELSE')) {
-                    $this->parseStatementList(['END']);
+                    $parts = [...$parts, ...$this->parseStatementList(['END'])];
                 }
                 $tokens->expectKeywords('END', 'IF');
                 break;
@@ -108,41 +119,41 @@ final class CompoundStatementParser
             case 'CASE':
                 $tokens->next();
                 if (!$tokens->isKeyword('WHEN')) {
-                    $this->session->expressions->parseExpression();
+                    $parts[] = $expressions->parseExpression();
                 }
                 do {
                     $tokens->expectKeyword('WHEN');
-                    $this->session->expressions->parseExpression();
+                    $parts[] = $expressions->parseExpression();
                     $tokens->expectKeyword('THEN');
-                    $this->parseStatementList(['WHEN', 'ELSE', 'END']);
+                    $parts = [...$parts, ...$this->parseStatementList(['WHEN', 'ELSE', 'END'])];
                 } while ($tokens->isKeyword('WHEN'));
                 if ($tokens->tryKeyword('ELSE')) {
-                    $this->parseStatementList(['END']);
+                    $parts = [...$parts, ...$this->parseStatementList(['END'])];
                 }
                 $tokens->expectKeywords('END', 'CASE');
                 break;
 
             case 'LOOP':
                 $tokens->next();
-                $this->parseStatementList(['END']);
+                $parts = $this->parseStatementList(['END']);
                 $tokens->expectKeywords('END', 'LOOP');
                 $this->tryEndLabel($label);
                 break;
 
             case 'REPEAT':
                 $tokens->next();
-                $this->parseStatementList(['UNTIL']);
+                $parts = $this->parseStatementList(['UNTIL']);
                 $tokens->expectKeyword('UNTIL');
-                $this->session->expressions->parseExpression();
+                $parts[] = $expressions->parseExpression();
                 $tokens->expectKeywords('END', 'REPEAT');
                 $this->tryEndLabel($label);
                 break;
 
             case 'WHILE':
                 $tokens->next();
-                $this->session->expressions->parseExpression();
+                $parts[] = $expressions->parseExpression();
                 $tokens->expectKeyword('DO');
-                $this->parseStatementList(['END']);
+                $parts = [...$parts, ...$this->parseStatementList(['END'])];
                 $tokens->expectKeywords('END', 'WHILE');
                 $this->tryEndLabel($label);
                 break;
@@ -155,7 +166,7 @@ final class CompoundStatementParser
 
             case 'RETURN':
                 $tokens->next();
-                $this->session->expressions->parseExpression();
+                $parts[] = $expressions->parseExpression();
                 break;
 
             case 'OPEN':
@@ -182,7 +193,7 @@ final class CompoundStatementParser
                 return $this->session->statements->parseStatement();
         }
 
-        return $tokens->locate(new GenericStatement(StatementKind::Compound, isChecked: true), $start);
+        return $tokens->locate(new GenericStatement(StatementKind::Compound, isChecked: true, parts: $parts), $start);
     }
 
     private function tryEndLabel(?string $label): void
@@ -197,39 +208,44 @@ final class CompoundStatementParser
      *
      * @param non-empty-list<string> $terminators
      * @param bool                   $allowEmpty  only a BEGIN ... END block can be empty
+     * @return list<Statement>
      *
      * @throws SqlSyntaxException
      */
     private function parseStatementList(
         array $terminators,
         bool $allowEmpty = false,
-    ): void
+    ): array
     {
         $tokens = $this->tokens;
-        $count = 0;
+        $statements = [];
 
         while (!$tokens->isAnyKeyword(...$terminators)) {
             if ($tokens->isEnd()) {
                 throw $tokens->error('expected ' . $terminators[0]);
             }
-            $this->parseBodyStatement();
+            $statements[] = $this->parseBodyStatement();
             $tokens->expectSymbol(';');
-            $count++;
         }
 
-        if ($count === 0 && !$allowEmpty) {
+        if ($statements === [] && !$allowEmpty) {
             throw $tokens->error('expected statement');
         }
+
+        return $statements;
     }
 
     /**
      * DECLARE statements at the start of a block
      *
+     * @return list<Node> data types, default values, cursor queries and handler statements
+     *
      * @throws SqlSyntaxException
      */
-    private function parseDeclarations(): void
+    private function parseDeclarations(): array
     {
         $tokens = $this->tokens;
+        $parts = [];
 
         while ($tokens->tryKeyword('DECLARE')) {
             if ($tokens->isAnyKeyword('CONTINUE', 'EXIT') && $tokens->isKeyword('HANDLER', 1)) {
@@ -238,7 +254,7 @@ final class CompoundStatementParser
                 do {
                     $this->parseConditionValue(handler: true);
                 } while ($tokens->trySymbol(','));
-                $this->parseBodyStatement();
+                $parts[] = $this->parseBodyStatement();
             } elseif ($tokens->isKeyword('CONDITION', 1)) {
                 $tokens->expectIdentifier('condition name');
                 $tokens->expectKeywords('CONDITION', 'FOR');
@@ -246,22 +262,24 @@ final class CompoundStatementParser
             } elseif ($tokens->isKeyword('CURSOR', 1)) {
                 $tokens->expectIdentifier('cursor name');
                 $tokens->expectKeywords('CURSOR', 'FOR');
-                $this->session->queries->parseQueryExpression();
+                $parts[] = $this->session->queries->parseQueryExpression();
             } else {
                 do {
                     $tokens->expectIdentifier('variable name');
                 } while ($tokens->trySymbol(','));
-                $this->session->dataTypes->parseDataType();
+                $parts[] = $this->session->dataTypes->parseDataType();
                 if ($tokens->tryKeyword('COLLATE')) {
                     $this->session->dataTypes->parseCollationName();
                 }
                 if ($tokens->tryKeyword('DEFAULT')) {
-                    $this->session->expressions->parseExpression();
+                    $parts[] = $this->session->expressions->parseExpression();
                 }
             }
 
             $tokens->expectSymbol(';');
         }
+
+        return $parts;
     }
 
     /**
@@ -318,15 +336,17 @@ final class CompoundStatementParser
             $tokens->expectIdentifier('condition name');
         }
 
+        $values = [];
         if ($tokens->tryKeyword('SET')) {
             do {
-                $tokens->expectAnyKeyword(...self::CONDITION_INFORMATION_ITEMS);
+                $itemStart = $tokens->getPosition();
+                $item = DiagnosticsItem::from($tokens->expectAnyKeyword(...self::CONDITION_INFORMATION_ITEMS));
                 $tokens->expectSymbol('=');
-                $this->parseSignalValue();
+                $values[] = $tokens->locate(new SignalInformation($item, $this->parseSignalValue()), $itemStart);
             } while ($tokens->trySymbol(','));
         }
 
-        return $tokens->locate(new GenericStatement(StatementKind::Diagnostics, isChecked: true), $start);
+        return $tokens->locate(new GenericStatement(StatementKind::Diagnostics, isChecked: true, parts: $values), $start);
     }
 
     /**
@@ -334,21 +354,25 @@ final class CompoundStatementParser
      *
      * @throws SqlSyntaxException
      */
-    private function parseSignalValue(): void
+    private function parseSignalValue(): Expression
     {
         $tokens = $this->tokens;
 
-        if ($tokens->tryType(TokenType::UserVariable) !== null || $tokens->tryType(TokenType::SystemVariable) !== null) {
-            return;
+        $variable = $this->session->expressions->tryParseVariable();
+        if ($variable !== null) {
+            return $variable;
         }
         if ($tokens->isIdentifier() && !$tokens->isType(TokenType::String, 1)) {
-            $this->session->expressions->parseIdentifier(allowJsonOperator: false);
+            return $this->session->expressions->parseIdentifier(allowJsonOperator: false);
+        }
+        if ($tokens->isKeyword('NULL')) {
+            $start = $tokens->getPosition();
+            $tokens->next();
 
-            return;
+            return $tokens->locate(new Literal(LiteralType::Null, 'NULL'), $start);
         }
-        if (!$tokens->tryKeyword('NULL')) {
-            $this->session->expressions->parseLiteral();
-        }
+
+        return $this->session->expressions->parseLiteral();
     }
 
     /**
@@ -364,24 +388,25 @@ final class CompoundStatementParser
         $tokens->tryAnyKeyword('CURRENT', 'STACKED');
         $tokens->expectKeyword('DIAGNOSTICS');
 
+        $parts = [];
         $isCondition = $tokens->tryKeyword('CONDITION');
         if ($isCondition) {
-            $this->parseSignalValue();
+            $parts[] = $this->parseSignalValue();
         }
 
         do {
-            if ($tokens->tryType(TokenType::UserVariable) === null) {
-                $tokens->expectIdentifier('variable');
-            }
+            $assignmentStart = $tokens->getPosition();
+            $target = $tokens->isSingleAt()
+                ? $this->session->expressions->parseUserVariable()
+                : $tokens->locate(new Identifier([$tokens->expectIdentifier('variable')]), $assignmentStart);
             $tokens->expectSymbol('=');
-            if ($isCondition) {
-                $tokens->expectAnyKeyword('RETURNED_SQLSTATE', ...self::CONDITION_INFORMATION_ITEMS);
-            } else {
-                $tokens->expectAnyKeyword('NUMBER', 'ROW_COUNT');
-            }
+            $item = DiagnosticsItem::from($isCondition
+                ? $tokens->expectAnyKeyword('RETURNED_SQLSTATE', ...self::CONDITION_INFORMATION_ITEMS)
+                : $tokens->expectAnyKeyword('NUMBER', 'ROW_COUNT'));
+            $parts[] = $tokens->locate(new DiagnosticsAssignment($target, $item), $assignmentStart);
         } while ($tokens->trySymbol(','));
 
-        return $tokens->locate(new GenericStatement(StatementKind::Diagnostics, isChecked: true), $start);
+        return $tokens->locate(new GenericStatement(StatementKind::Diagnostics, isChecked: true, parts: $parts), $start);
     }
 
 }

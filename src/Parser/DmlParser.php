@@ -6,6 +6,7 @@ use ShipMonk\MySqlParser\Ast\Expression\Identifier;
 use ShipMonk\MySqlParser\Ast\QualifiedName;
 use ShipMonk\MySqlParser\Ast\Query\LimitClause;
 use ShipMonk\MySqlParser\Ast\Query\WithClause;
+use ShipMonk\MySqlParser\Ast\Statement\CallStatement;
 use ShipMonk\MySqlParser\Ast\Statement\ColumnAssignment;
 use ShipMonk\MySqlParser\Ast\Statement\DeleteStatement;
 use ShipMonk\MySqlParser\Ast\Statement\DmlOption;
@@ -352,21 +353,22 @@ final class DmlParser
     /**
      * @throws SqlSyntaxException
      */
-    public function parseCall(): GenericStatement
+    public function parseCall(): CallStatement
     {
         $tokens = $this->tokens;
         $start = $tokens->getPosition();
         $tokens->expectKeyword('CALL');
-        $this->session->queries->parseQualifiedName('procedure name');
+        $procedure = $this->session->queries->parseQualifiedName('procedure name');
 
+        $arguments = [];
         if ($tokens->trySymbol('(')) {
             if (!$tokens->isSymbol(')')) {
-                $this->session->expressions->parseExpressionList();
+                $arguments = $this->session->expressions->parseExpressionList();
             }
             $tokens->expectSymbol(')');
         }
 
-        return $tokens->locate(new GenericStatement(StatementKind::Call, isChecked: true), $start);
+        return $tokens->locate(new CallStatement($procedure, $arguments), $start);
     }
 
     /**
@@ -378,12 +380,10 @@ final class DmlParser
         $start = $tokens->getPosition();
         $tokens->expectKeyword('DO');
 
-        do {
-            $this->session->expressions->parseExpression();
-            $this->session->queries->tryParseAlias(allowString: true);
-        } while ($tokens->trySymbol(','));
+        // the same list as after SELECT, also with `*`, `t.*` and aliases
+        $items = $this->session->queries->parseSelectItemList();
 
-        return $tokens->locate(new GenericStatement(StatementKind::Do, isChecked: true), $start);
+        return $tokens->locate(new GenericStatement(StatementKind::Do, isChecked: true, parts: $items), $start);
     }
 
 }
