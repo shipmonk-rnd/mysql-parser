@@ -93,7 +93,7 @@ final class StatementParser
             'CREATE' => $this->parseCreate(),
             'ALTER' => $this->parseAlter(),
             'DROP' => $this->parseDrop(),
-            'RENAME' => $tokens->isKeyword('USER', 1) ? $session->utility->parseUnchecked() : $session->tableDdl->parseRenameTable(),
+            'RENAME' => $tokens->isKeyword('USER', 1) ? $session->accounts->parseRenameUser() : $session->tableDdl->parseRenameTable(),
             'TRUNCATE' => $session->tableDdl->parseTruncateTable(),
             default => $session->utility->parseStatement(),
         };

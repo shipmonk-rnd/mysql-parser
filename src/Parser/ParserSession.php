@@ -30,6 +30,8 @@ final class ParserSession
 
     public readonly ShowParser $show;
 
+    public readonly AccountParser $accounts;
+
     public readonly StatementParser $statements;
 
     public function __construct(
@@ -46,6 +48,7 @@ final class ParserSession
         $this->compound = new CompoundStatementParser($this);
         $this->utility = new UtilityParser($this);
         $this->show = new ShowParser($this);
+        $this->accounts = new AccountParser($this);
         $this->statements = new StatementParser($this);
     }
 

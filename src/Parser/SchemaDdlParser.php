@@ -27,7 +27,7 @@ use function preg_match;
 /**
  * CREATE, ALTER and DROP of the schema objects other than tables and indexes:
  * databases, views, triggers, stored routines and events.
- * The statements for the other object types (users, tablespaces, servers, ...) are accepted without a grammar check.
+ * The statements for the other object types (tablespaces, servers, ...) are accepted without a grammar check.
  *
  * @internal
  */
@@ -178,6 +178,10 @@ final class SchemaDdlParser
             return $tokens->locate(new GenericStatement(StatementKind::CreateDatabase, isChecked: true, parts: []), $start);
         }
 
+        if ($tokens->isAnyKeyword('USER', 'ROLE')) {
+            return $this->session->accounts->parseCreate($start);
+        }
+
         $kind = $this->getUncheckedObjectKind();
         if ($kind === null) {
             throw $tokens->error('expected object type');
@@ -269,6 +273,10 @@ final class SchemaDdlParser
             return $this->finishUnchecked(StatementKind::AlterInstance, $start);
         }
 
+        if ($tokens->isKeyword('USER')) {
+            return $this->session->accounts->parseAlterUser($start);
+        }
+
         $kind = $this->getUncheckedObjectKind();
         if ($kind === null) {
             throw $tokens->error('expected object type');
@@ -324,6 +332,10 @@ final class SchemaDdlParser
             return $tokens->locate(new GenericStatement(StatementKind::Prepared, isChecked: true, parts: []), $start);
         }
 
+        if ($tokens->isAnyKeyword('USER', 'ROLE')) {
+            return $this->session->accounts->parseDrop($start);
+        }
+
         $kind = $this->getUncheckedObjectKind();
         if ($kind === null) {
             throw $tokens->error('expected object type');
@@ -344,7 +356,6 @@ final class SchemaDdlParser
         }
 
         return match ($token->upper) {
-            'USER', 'ROLE' => StatementKind::UserManagement,
             'TABLESPACE' => StatementKind::Tablespace,
             'UNDO' => $tokens->isKeyword('TABLESPACE', 1) ? StatementKind::Tablespace : null,
             'LOGFILE' => $tokens->isKeyword('GROUP', 1) ? StatementKind::LogfileGroup : null,

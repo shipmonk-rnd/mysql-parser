@@ -272,7 +272,7 @@ final class MySqlParserTest extends TestCase
         self::assertInstanceOf(GenericStatement::class, $checked);
         self::assertTrue($checked->isChecked);
 
-        $unchecked = $parser->parseSingleStatement('GRANT anything that follows');
+        $unchecked = $parser->parseSingleStatement('FLUSH anything that follows');
         self::assertInstanceOf(GenericStatement::class, $unchecked);
         self::assertFalse($unchecked->isChecked);
     }

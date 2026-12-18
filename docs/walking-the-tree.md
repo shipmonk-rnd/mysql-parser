@@ -23,6 +23,8 @@ foreach ($statement->find(Placeholder::class) as $placeholder) {
 
 In `SET`, each assignment is a `VariableAssignment` with its target and its value. A scope keyword stays in effect for the names after it, as on the server: in `SET GLOBAL a = 1, b = 2`, both targets are a `SystemVariable` with the scope `GLOBAL`. `SystemVariable::$name` is in lower case, without the scope.
 
+Account statements, for example `CREATE USER`, `ALTER USER` and `SET PASSWORD`, keep passwords as written. `Password::$value` holds the decoded text of the string, and `getSql()` of the statement contains the password too. The hash of `IDENTIFIED WITH plugin AS '...'` and the challenge response of `FINISH REGISTRATION` are `AuthenticationString` nodes. Remove these secrets before you write a statement to a log: replace the source range of each `Password` and `AuthenticationString` node, which `find()` gives. A syntax error quotes only the source text, so it does not show more than the statement itself.
+
 `find(TableName::class)` returns the tables of `FROM`, `JOIN` and `UPDATE`. It also returns references to a common table expression, because they look the same. The target table of `INSERT`, `DELETE` and table definitions is not in the result, because it is a `QualifiedName`.
 
 For a walk with your own rules, use `getChildren()`. It returns the nodes directly below a node as `list<Node>`. This example finds the aggregates of a query. It does not go into subqueries, and it skips an aggregate with `OVER`, because that is a window function:
