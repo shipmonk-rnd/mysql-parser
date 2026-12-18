@@ -2,7 +2,16 @@
 
 namespace ShipMonk\MySqlParser\Parser;
 
+use ShipMonk\MySqlParser\Ast\DataType;
+use ShipMonk\MySqlParser\Ast\Ddl\AlterViewStatement;
+use ShipMonk\MySqlParser\Ast\Ddl\CreateViewStatement;
+use ShipMonk\MySqlParser\Ast\Ddl\SqlSecurity;
+use ShipMonk\MySqlParser\Ast\Ddl\ViewAlgorithm;
+use ShipMonk\MySqlParser\Ast\Ddl\ViewCheckOption;
+use ShipMonk\MySqlParser\Ast\Expression\Expression;
 use ShipMonk\MySqlParser\Ast\Expression\IntervalUnit;
+use ShipMonk\MySqlParser\Ast\QualifiedName;
+use ShipMonk\MySqlParser\Ast\Query\QueryExpression;
 use ShipMonk\MySqlParser\Ast\Statement\GenericStatement;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
 use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
@@ -41,29 +50,29 @@ final class SchemaDdlParser
         $tokens->expectKeyword('CREATE');
 
         $orReplace = $tokens->tryKeywords('OR', 'REPLACE');
-        $hasViewPrefix = false;
-        $hasDefiner = false;
 
+        $algorithm = null;
+        $definer = null;
+        $security = null;
         if ($tokens->tryKeyword('ALGORITHM')) {
             $tokens->expectSymbol('=');
-            $tokens->expectAnyKeyword('UNDEFINED', 'MERGE', 'TEMPTABLE');
-            $hasViewPrefix = true;
+            $algorithm = $tokens->expectKeywordOf(ViewAlgorithm::class);
         }
         if ($tokens->tryKeyword('DEFINER')) {
             $tokens->expectSymbol('=');
-            $this->parseUser();
-            $hasDefiner = true;
+            $definer = $this->parseUser();
         }
         if ($tokens->isKeywords('SQL', 'SECURITY')) {
             $tokens->skip(2);
-            $tokens->expectAnyKeyword('DEFINER', 'INVOKER');
-            $hasViewPrefix = true;
+            $security = $tokens->expectKeywordOf(SqlSecurity::class);
         }
+        $hasViewPrefix = $algorithm !== null || $security !== null;
+        $hasDefiner = $definer !== null;
 
         if ($tokens->tryKeyword('VIEW')) {
-            $this->parseViewTail();
+            [$view, $columns, $query, $checkOption] = $this->parseViewTail();
 
-            return $tokens->locate(new GenericStatement(StatementKind::CreateView, isChecked: true), $start);
+            return $tokens->locate(new CreateViewStatement($orReplace, $algorithm, $definer, $security, $view, $columns, $query, $checkOption), $start);
         }
 
         if ($orReplace && $tokens->isKeywords('SPATIAL', 'REFERENCE')) {
@@ -76,43 +85,43 @@ final class SchemaDdlParser
 
         if ($tokens->tryKeyword('TRIGGER')) {
             $this->session->tableDdl->tryIfNotExists();
-            $this->session->queries->parseQualifiedName('trigger name');
+            $parts = [$this->session->queries->parseQualifiedName('trigger name')];
             $tokens->expectAnyKeyword('BEFORE', 'AFTER');
             $tokens->expectAnyKeyword('INSERT', 'UPDATE', 'DELETE');
             $tokens->expectKeyword('ON');
-            $this->session->queries->parseQualifiedName();
+            $parts[] = $this->session->queries->parseQualifiedName();
             $tokens->expectKeywords('FOR', 'EACH', 'ROW');
             if ($tokens->tryAnyKeyword('FOLLOWS', 'PRECEDES') !== null) {
                 $tokens->expectIdentifierOrString('trigger name');
             }
-            $this->session->compound->parseBody();
+            $parts[] = $this->session->compound->parseBody();
 
-            return $tokens->locate(new GenericStatement(StatementKind::CreateTrigger, isChecked: true), $start);
+            return $tokens->locate(new GenericStatement(StatementKind::CreateTrigger, isChecked: true, parts: $parts), $start);
         }
 
         if ($tokens->tryKeyword('PROCEDURE')) {
             $this->session->tableDdl->tryIfNotExists();
-            $this->session->queries->parseQualifiedName('procedure name');
+            $parts = [$this->session->queries->parseQualifiedName('procedure name')];
             $tokens->expectSymbol('(');
             if (!$tokens->isSymbol(')')) {
                 do {
                     $tokens->tryAnyKeyword('IN', 'OUT', 'INOUT');
                     $tokens->expectIdentifier('parameter name');
-                    $this->parseRoutineType();
+                    $parts[] = $this->parseRoutineType();
                 } while ($tokens->trySymbol(','));
             }
             $tokens->expectSymbol(')');
             $this->parseRoutineCharacteristics(create: true);
-            $this->session->compound->parseBody();
+            $parts[] = $this->session->compound->parseBody();
 
-            return $tokens->locate(new GenericStatement(StatementKind::CreateProcedure, isChecked: true), $start);
+            return $tokens->locate(new GenericStatement(StatementKind::CreateProcedure, isChecked: true, parts: $parts), $start);
         }
 
         if ($tokens->isKeyword('FUNCTION') || $tokens->isKeywords('AGGREGATE', 'FUNCTION')) {
             $isAggregate = $tokens->tryKeyword('AGGREGATE');
             $tokens->next();
             $this->session->tableDdl->tryIfNotExists();
-            $this->session->queries->parseQualifiedName('function name');
+            $parts = [$this->session->queries->parseQualifiedName('function name')];
 
             if (!$hasDefiner && $tokens->tryKeyword('RETURNS')) {
                 // loadable function
@@ -120,7 +129,7 @@ final class SchemaDdlParser
                 $tokens->expectKeyword('SONAME');
                 $tokens->expectString('library name');
 
-                return $tokens->locate(new GenericStatement(StatementKind::CreateFunction, isChecked: true), $start);
+                return $tokens->locate(new GenericStatement(StatementKind::CreateFunction, isChecked: true, parts: $parts), $start);
             }
             if ($isAggregate) {
                 throw $tokens->error('expected RETURNS');
@@ -130,28 +139,28 @@ final class SchemaDdlParser
             if (!$tokens->isSymbol(')')) {
                 do {
                     $tokens->expectIdentifier('parameter name');
-                    $this->parseRoutineType();
+                    $parts[] = $this->parseRoutineType();
                 } while ($tokens->trySymbol(','));
             }
             $tokens->expectSymbol(')');
             $tokens->expectKeyword('RETURNS');
-            $this->parseRoutineType();
+            $parts[] = $this->parseRoutineType();
             $this->parseRoutineCharacteristics(create: true);
-            $this->session->compound->parseBody();
+            $parts[] = $this->session->compound->parseBody();
 
-            return $tokens->locate(new GenericStatement(StatementKind::CreateFunction, isChecked: true), $start);
+            return $tokens->locate(new GenericStatement(StatementKind::CreateFunction, isChecked: true, parts: $parts), $start);
         }
 
         if ($tokens->tryKeyword('EVENT')) {
             $this->session->tableDdl->tryIfNotExists();
-            $this->session->queries->parseQualifiedName('event name');
+            $parts = [$this->session->queries->parseQualifiedName('event name')];
             $tokens->expectKeywords('ON', 'SCHEDULE');
-            $this->parseEventSchedule();
+            $parts = [...$parts, ...$this->parseEventSchedule()];
             $this->parseEventOptions();
             $tokens->expectKeyword('DO');
-            $this->session->compound->parseBody();
+            $parts[] = $this->session->compound->parseBody();
 
-            return $tokens->locate(new GenericStatement(StatementKind::CreateEvent, isChecked: true), $start);
+            return $tokens->locate(new GenericStatement(StatementKind::CreateEvent, isChecked: true, parts: $parts), $start);
         }
 
         if ($hasDefiner) {
@@ -163,7 +172,7 @@ final class SchemaDdlParser
             $tokens->expectIdentifier('database name');
             $this->parseDatabaseOptions(alter: false);
 
-            return $tokens->locate(new GenericStatement(StatementKind::CreateDatabase, isChecked: true), $start);
+            return $tokens->locate(new GenericStatement(StatementKind::CreateDatabase, isChecked: true, parts: []), $start);
         }
 
         $kind = $this->getUncheckedObjectKind();
@@ -183,28 +192,28 @@ final class SchemaDdlParser
         $start = $tokens->getPosition();
         $tokens->expectKeyword('ALTER');
 
-        $hasViewPrefix = false;
-        $hasDefiner = false;
+        $algorithm = null;
+        $definer = null;
+        $security = null;
         if ($tokens->tryKeyword('ALGORITHM')) {
             $tokens->expectSymbol('=');
-            $tokens->expectAnyKeyword('UNDEFINED', 'MERGE', 'TEMPTABLE');
-            $hasViewPrefix = true;
+            $algorithm = $tokens->expectKeywordOf(ViewAlgorithm::class);
         }
         if ($tokens->tryKeyword('DEFINER')) {
             $tokens->expectSymbol('=');
-            $this->parseUser();
-            $hasDefiner = true;
+            $definer = $this->parseUser();
         }
         if ($tokens->isKeywords('SQL', 'SECURITY')) {
             $tokens->skip(2);
-            $tokens->expectAnyKeyword('DEFINER', 'INVOKER');
-            $hasViewPrefix = true;
+            $security = $tokens->expectKeywordOf(SqlSecurity::class);
         }
+        $hasViewPrefix = $algorithm !== null || $security !== null;
+        $hasDefiner = $definer !== null;
 
         if ($tokens->tryKeyword('VIEW')) {
-            $this->parseViewTail();
+            [$view, $columns, $query, $checkOption] = $this->parseViewTail();
 
-            return $tokens->locate(new GenericStatement(StatementKind::AlterView, isChecked: true), $start);
+            return $tokens->locate(new AlterViewStatement($algorithm, $definer, $security, $view, $columns, $query, $checkOption), $start);
         }
 
         if ($hasViewPrefix) {
@@ -212,16 +221,19 @@ final class SchemaDdlParser
         }
 
         if ($tokens->tryKeyword('EVENT')) {
-            $this->session->queries->parseQualifiedName('event name');
+            $parts = [$this->session->queries->parseQualifiedName('event name')];
             if ($tokens->tryKeywords('ON', 'SCHEDULE')) {
-                $this->parseEventSchedule();
+                $parts = [...$parts, ...$this->parseEventSchedule()];
             }
-            $this->parseEventOptions(renameAllowed: true);
+            $newName = $this->parseEventOptions(renameAllowed: true);
+            if ($newName !== null) {
+                $parts[] = $newName;
+            }
             if ($tokens->tryKeyword('DO')) {
-                $this->session->compound->parseBody();
+                $parts[] = $this->session->compound->parseBody();
             }
 
-            return $tokens->locate(new GenericStatement(StatementKind::AlterEvent, isChecked: true), $start);
+            return $tokens->locate(new GenericStatement(StatementKind::AlterEvent, isChecked: true, parts: $parts), $start);
         }
 
         if ($hasDefiner) {
@@ -230,10 +242,10 @@ final class SchemaDdlParser
 
         if ($tokens->isAnyKeyword('FUNCTION', 'PROCEDURE')) {
             $kind = $tokens->next()->upper === 'FUNCTION' ? StatementKind::AlterFunction : StatementKind::AlterProcedure;
-            $this->session->queries->parseQualifiedName('routine name');
+            $routine = $this->session->queries->parseQualifiedName('routine name');
             $this->parseRoutineCharacteristics(create: false);
 
-            return $tokens->locate(new GenericStatement($kind, isChecked: true), $start);
+            return $tokens->locate(new GenericStatement($kind, isChecked: true, parts: [$routine]), $start);
         }
 
         if ($tokens->tryKeyword('DATABASE')) {
@@ -242,7 +254,7 @@ final class SchemaDdlParser
             }
             $this->parseDatabaseOptions(alter: true);
 
-            return $tokens->locate(new GenericStatement(StatementKind::AlterDatabase, isChecked: true), $start);
+            return $tokens->locate(new GenericStatement(StatementKind::AlterDatabase, isChecked: true, parts: []), $start);
         }
 
         if ($tokens->isKeyword('INSTANCE')) {
@@ -270,17 +282,18 @@ final class SchemaDdlParser
             $this->session->tableDdl->tryIfExists();
             $tokens->expectIdentifier('database name');
 
-            return $tokens->locate(new GenericStatement(StatementKind::DropDatabase, isChecked: true), $start);
+            return $tokens->locate(new GenericStatement(StatementKind::DropDatabase, isChecked: true, parts: []), $start);
         }
 
         if ($tokens->tryKeyword('VIEW')) {
             $this->session->tableDdl->tryIfExists();
+            $views = [];
             do {
-                $this->session->queries->parseQualifiedName('view name');
+                $views[] = $this->session->queries->parseQualifiedName('view name');
             } while ($tokens->trySymbol(','));
             $tokens->tryAnyKeyword('RESTRICT', 'CASCADE');
 
-            return $tokens->locate(new GenericStatement(StatementKind::DropView, isChecked: true), $start);
+            return $tokens->locate(new GenericStatement(StatementKind::DropView, isChecked: true, parts: $views), $start);
         }
 
         $kind = match ($tokens->tryAnyKeyword('TRIGGER', 'FUNCTION', 'PROCEDURE', 'EVENT')) {
@@ -292,15 +305,15 @@ final class SchemaDdlParser
         };
         if ($kind !== null) {
             $this->session->tableDdl->tryIfExists();
-            $this->session->queries->parseQualifiedName('name');
+            $name = $this->session->queries->parseQualifiedName('name');
 
-            return $tokens->locate(new GenericStatement($kind, isChecked: true), $start);
+            return $tokens->locate(new GenericStatement($kind, isChecked: true, parts: [$name]), $start);
         }
 
         if ($tokens->tryKeyword('PREPARE')) {
             $tokens->expectIdentifier('statement name');
 
-            return $tokens->locate(new GenericStatement(StatementKind::Prepared, isChecked: true), $start);
+            return $tokens->locate(new GenericStatement(StatementKind::Prepared, isChecked: true, parts: []), $start);
         }
 
         $kind = $this->getUncheckedObjectKind();
@@ -341,50 +354,58 @@ final class SchemaDdlParser
     {
         $this->session->utility->skipToStatementEnd();
 
-        return $this->tokens->locate(new GenericStatement($kind, isChecked: false), $start);
+        return $this->tokens->locate(new GenericStatement($kind, isChecked: false, parts: []), $start);
     }
 
     /**
      * user: `name[@host]` or CURRENT_USER[()]
      *
+     * @return string the user as written
+     *
      * @throws SqlSyntaxException
      */
-    public function parseUser(): void
+    public function parseUser(): string
     {
         $tokens = $this->tokens;
+        $start = $tokens->getPosition();
 
         if ($tokens->tryKeyword('CURRENT_USER')) {
             if ($tokens->trySymbol('(')) {
                 $tokens->expectSymbol(')');
             }
 
-            return;
+            return $tokens->textFrom($start);
         }
 
         $tokens->expectIdentifierOrString('user name');
         // the lexer reads @host as a user variable token
         $tokens->tryType(TokenType::UserVariable);
+
+        return $tokens->textFrom($start);
     }
 
     /**
      * `name [(columns)] AS query [WITH [CASCADED | LOCAL] CHECK OPTION]`
      *
+     * @return array{QualifiedName, list<string>, QueryExpression, ViewCheckOption|null}
+     *
      * @throws SqlSyntaxException
      */
-    private function parseViewTail(): void
+    private function parseViewTail(): array
     {
         $tokens = $this->tokens;
-        $this->session->queries->parseQualifiedName('view name');
-        if ($tokens->isSymbol('(')) {
-            $this->session->queries->parseIdentifierList();
-        }
+        $view = $this->session->queries->parseQualifiedName('view name');
+        $columns = $tokens->isSymbol('(') ? $this->session->queries->parseIdentifierList() : [];
         $tokens->expectKeyword('AS');
-        $this->session->queries->parseQueryExpression();
+        $query = $this->session->queries->parseQueryExpression();
 
+        $checkOption = null;
         if ($tokens->tryKeyword('WITH')) {
-            $tokens->tryAnyKeyword('CASCADED', 'LOCAL');
+            $checkOption = $tokens->tryKeywordOf(ViewCheckOption::class) ?? ViewCheckOption::Cascaded;
             $tokens->expectKeywords('CHECK', 'OPTION');
         }
+
+        return [$view, $columns, $query, $checkOption];
     }
 
     /**
@@ -392,12 +413,14 @@ final class SchemaDdlParser
      *
      * @throws SqlSyntaxException
      */
-    private function parseRoutineType(): void
+    private function parseRoutineType(): DataType
     {
-        $this->session->dataTypes->parseDataType();
+        $type = $this->session->dataTypes->parseDataType();
         if ($this->tokens->tryKeyword('COLLATE')) {
             $this->session->dataTypes->parseCollationName();
         }
+
+        return $type;
     }
 
     /**
@@ -435,47 +458,52 @@ final class SchemaDdlParser
     /**
      * `AT timestamp` or `EVERY interval [STARTS timestamp] [ENDS timestamp]`
      *
+     * @return non-empty-list<Expression>
+     *
      * @throws SqlSyntaxException
      */
-    private function parseEventSchedule(): void
+    private function parseEventSchedule(): array
     {
         $tokens = $this->tokens;
         $expressions = $this->session->expressions;
 
         if ($tokens->tryKeyword('AT')) {
-            $expressions->parseExpression();
-
-            return;
+            return [$expressions->parseExpression()];
         }
 
         $tokens->expectKeyword('EVERY');
-        $expressions->parseExpression();
+        $schedule = [$expressions->parseExpression()];
         if ($tokens->tryKeywordOf(IntervalUnit::class) === null) {
             throw $tokens->error('expected interval unit');
         }
         if ($tokens->tryKeyword('STARTS')) {
-            $expressions->parseExpression();
+            $schedule[] = $expressions->parseExpression();
         }
         if ($tokens->tryKeyword('ENDS')) {
-            $expressions->parseExpression();
+            $schedule[] = $expressions->parseExpression();
         }
+
+        return $schedule;
     }
 
     /**
      * `[ON COMPLETION [NOT] PRESERVE] [RENAME TO name] [ENABLE | DISABLE [ON {SLAVE | REPLICA}]] [COMMENT string]`
      *
+     * @return QualifiedName|null the new name of RENAME TO
+     *
      * @throws SqlSyntaxException
      */
-    private function parseEventOptions(bool $renameAllowed = false): void
+    private function parseEventOptions(bool $renameAllowed = false): ?QualifiedName
     {
         $tokens = $this->tokens;
+        $newName = null;
 
         if ($tokens->tryKeywords('ON', 'COMPLETION')) {
             $tokens->tryKeyword('NOT');
             $tokens->expectKeyword('PRESERVE');
         }
         if ($renameAllowed && $tokens->tryKeywords('RENAME', 'TO')) {
-            $this->session->queries->parseQualifiedName('event name');
+            $newName = $this->session->queries->parseQualifiedName('event name');
         }
         if (!$tokens->tryKeyword('ENABLE') && $tokens->tryKeyword('DISABLE') && $tokens->tryKeyword('ON')) {
             $tokens->expectAnyKeyword('SLAVE', 'REPLICA');
@@ -483,6 +511,8 @@ final class SchemaDdlParser
         if ($tokens->tryKeyword('COMMENT')) {
             $tokens->expectString('comment');
         }
+
+        return $newName;
     }
 
     private function isDatabaseOptionStart(): bool

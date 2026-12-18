@@ -390,7 +390,7 @@ final class SqlPrinterTest extends TestCase
 
         yield 'INSERT ... SELECT' => [self::createInsert($table, [], $query), 'Cannot print ' . InsertStatement::class . ' that the parser did not create.'];
 
-        yield 'generic statement' => [new GenericStatement(StatementKind::Show, isChecked: false), 'Cannot print ' . GenericStatement::class . ' that the parser did not create.'];
+        yield 'generic statement' => [new GenericStatement(StatementKind::Show, isChecked: false, parts: []), 'Cannot print ' . GenericStatement::class . ' that the parser did not create.'];
 
         yield 'query of CREATE TABLE' => [self::createTable(query: $query), 'Cannot print ' . QueryExpression::class . ' that the parser did not create.'];
 

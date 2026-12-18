@@ -64,7 +64,8 @@ try {
 |---|---|---|
 | `SELECT`, `INSERT`, `REPLACE`, `UPDATE`, `DELETE`, expressions | yes | AST |
 | `CREATE` / `ALTER` / `DROP` / `RENAME` / `TRUNCATE TABLE`, `CREATE` / `DROP INDEX` | yes | AST |
-| Views, triggers, stored programs, events, databases, `CALL`, `SET`, `EXPLAIN`, transactions, locks, prepared statements | yes | `GenericStatement` with its kind |
+| Views, `CALL`, `EXPLAIN` | yes | AST |
+| Triggers, stored programs, events, databases, `SET`, `DO`, transactions, locks, prepared statements | yes | `GenericStatement` with its kind and its parsed parts |
 | `SHOW`, user management, replication, server administration, table maintenance | leading keywords only | `GenericStatement` with `$isChecked === false` |
 
 Other facts:
