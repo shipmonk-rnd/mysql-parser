@@ -8,6 +8,8 @@ use function substr;
 /**
  * Keywords of MySQL 8.0.40 (INFORMATION_SCHEMA.KEYWORDS).
  * A reserved word is not usable as an identifier unless it is quoted or follows a dot.
+ *
+ * @internal
  */
 final class Keywords
 {

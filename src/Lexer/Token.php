@@ -2,6 +2,9 @@
 
 namespace ShipMonk\MySqlParser\Lexer;
 
+/**
+ * @internal
+ */
 final class Token
 {
 

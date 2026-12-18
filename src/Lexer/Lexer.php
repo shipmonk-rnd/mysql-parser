@@ -18,6 +18,8 @@ use function substr;
  * double quotes delimit strings, backslash is the escape character and || is a logical OR.
  *
  * Client-side extensions: `?` and `:name` placeholders are accepted everywhere a literal can be.
+ *
+ * @internal
  */
 final class Lexer
 {

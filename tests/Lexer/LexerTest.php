@@ -318,6 +318,8 @@ final class LexerTest extends TestCase
         yield 'exponent sign without digits after a decimal point' => ['SELECT .5e+x', "Syntax error near '.5e+x' at line 1, column 8: invalid number."];
         yield 'exponent letter after a decimal point' => ['SELECT 2.ex', "Syntax error near '2.ex' at line 1, column 8: invalid number."];
         yield 'NUL byte before a token' => ["SELECT\0 1", "Syntax error near '\0 1' at line 1, column 7: unexpected character."];
+        yield 'NUL byte before a line comment' => ["SELECT 1\0 -- a", "Syntax error near '\0 -- a' at line 1, column 9: unexpected character."];
+        yield 'NUL byte before a block comment' => ["SELECT 1\0 /* a */", "Syntax error near '\0 /* a */' at line 1, column 9: unexpected character."];
         yield 'second NUL byte' => ["SELECT 1\0\0", "Syntax error near '\0\0' at line 1, column 9: unexpected character."];
         yield 'NUL byte ends a line comment' => ["SELECT 1 # a\0b", "Syntax error near '\0b' at line 1, column 13: unexpected character."];
         yield 'name directly after a positional placeholder' => ['SELECT ?AND 1', "Syntax error near 'AND 1' at line 1, column 9: unexpected character."];
