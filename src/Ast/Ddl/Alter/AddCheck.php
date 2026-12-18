@@ -5,7 +5,7 @@ namespace ShipMonk\MySqlParser\Ast\Ddl\Alter;
 use ShipMonk\MySqlParser\Ast\Ddl\CheckDefinition;
 
 /**
- * `ADD [CONSTRAINT [name]] CHECK (expression) [[NOT] ENFORCED]`
+ * `ADD [CONSTRAINT [name]] CHECK (expression) [[NOT] ENFORCED]`. An item of the list form `ADD (...)` gives this action too.
  *
  * @api
  */

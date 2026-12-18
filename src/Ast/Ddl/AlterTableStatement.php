@@ -14,9 +14,10 @@ final class AlterTableStatement extends Statement
 {
 
     /**
-     * @param list<AlterAction> $actions
-     * @param list<TableOption> $options    table options, e.g. `ENGINE = InnoDB` or `COMMENT = ...`
-     * @param bool|null         $validation true for WITH VALIDATION, false for WITHOUT VALIDATION, null when not given
+     * @param list<AlterAction>                          $actions
+     * @param list<TableOption>                          $options      table options, e.g. `ENGINE = InnoDB` or `COMMENT = ...`
+     * @param bool|null                                  $validation   true for WITH VALIDATION, false for WITHOUT VALIDATION, null when not given
+     * @param PartitioningClause|RemovePartitioning|null $partitioning `PARTITION BY ...` or `REMOVE PARTITIONING` after the actions
      */
     public function __construct(
         public readonly QualifiedName $table,
@@ -25,8 +26,7 @@ final class AlterTableStatement extends Statement
         public readonly ?AlterAlgorithm $algorithm,
         public readonly ?AlterLock $lock,
         public readonly ?bool $validation,
-        public readonly ?PartitioningClause $partitioning,
-        public readonly bool $removePartitioning,
+        public readonly PartitioningClause|RemovePartitioning|null $partitioning,
     )
     {
         parent::__construct(StatementKind::AlterTable);

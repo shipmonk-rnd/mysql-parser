@@ -7,16 +7,15 @@ use PHPUnit\Framework\TestCase;
 use ShipMonk\MySqlParser\Ast\DataTypeAttribute;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddCheck;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddColumn;
-use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddColumns;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddForeignKey;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddIndex;
-use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterConstraint;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterIndex;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\ChangeColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\ConvertToCharset;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropCheck;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropColumn;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropColumnDefault;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropConstraint;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropForeignKey;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropIndex;
@@ -27,6 +26,8 @@ use ShipMonk\MySqlParser\Ast\Ddl\Alter\ModifyColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameIndex;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameTable;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetColumnDefault;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetColumnVisibility;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterAlgorithm;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterLock;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
@@ -359,7 +360,9 @@ final class MySqlParserTest extends TestCase
             [
                 AddColumn::class,
                 AddColumn::class,
-                AddColumns::class,
+                AddColumn::class,
+                AddColumn::class,
+                AddIndex::class,
                 AddIndex::class,
                 AddIndex::class,
                 AddIndex::class,
@@ -376,9 +379,9 @@ final class MySqlParserTest extends TestCase
                 DropForeignKey::class,
                 DropCheck::class,
                 DropConstraint::class,
-                AlterColumn::class,
-                AlterColumn::class,
-                AlterColumn::class,
+                SetColumnDefault::class,
+                DropColumnDefault::class,
+                SetColumnVisibility::class,
                 AlterIndex::class,
                 AlterConstraint::class,
                 RenameColumn::class,
@@ -393,7 +396,9 @@ final class MySqlParserTest extends TestCase
         [
             $addNote,
             $addTotal,
-            $addColumns,
+            $addX,
+            $addY,
+            $addXIndex,
             $addIndex,
             $addUnique,
             $addPrimaryKey,
@@ -443,9 +448,12 @@ final class MySqlParserTest extends TestCase
         self::assertNotNull($addTotal->position);
         self::assertTrue($addTotal->position->isFirst());
 
-        self::assertInstanceOf(AddColumns::class, $addColumns);
-        self::assertCount(3, $addColumns->elements);
-        self::assertSame(['x', 'y'], array_map(static fn (ColumnDefinition $column): string => $column->name, $addColumns->getColumns()));
+        self::assertInstanceOf(AddColumn::class, $addX);
+        self::assertInstanceOf(AddColumn::class, $addY);
+        self::assertInstanceOf(AddIndex::class, $addXIndex);
+        self::assertSame(['x INT', 'y INT', 'INDEX (x)'], [$addX->getSql(), $addY->getSql(), $addXIndex->getSql()]);
+        self::assertSame(['x', 'y'], [$addX->column->name, $addY->column->name]);
+        self::assertNull($addX->position);
 
         self::assertInstanceOf(AddIndex::class, $addIndex);
         self::assertSame(IndexKind::Index, $addIndex->index->kind);
@@ -507,16 +515,13 @@ final class MySqlParserTest extends TestCase
         self::assertInstanceOf(DropConstraint::class, $dropConstraint);
         self::assertSame('con_legacy', $dropConstraint->name);
 
-        self::assertInstanceOf(AlterColumn::class, $setDefault);
-        self::assertNotNull($setDefault->setDefault);
-        self::assertSame('5', $setDefault->setDefault->getSql());
-        self::assertFalse($setDefault->dropDefault);
+        self::assertInstanceOf(SetColumnDefault::class, $setDefault);
+        self::assertSame('5', $setDefault->value->getSql());
 
-        self::assertInstanceOf(AlterColumn::class, $dropDefault);
-        self::assertNull($dropDefault->setDefault);
-        self::assertTrue($dropDefault->dropDefault);
+        self::assertInstanceOf(DropColumnDefault::class, $dropDefault);
+        self::assertNotSame('', $dropDefault->name);
 
-        self::assertInstanceOf(AlterColumn::class, $setInvisible);
+        self::assertInstanceOf(SetColumnVisibility::class, $setInvisible);
         self::assertFalse($setInvisible->visible);
 
         self::assertInstanceOf(AlterIndex::class, $alterIndex);

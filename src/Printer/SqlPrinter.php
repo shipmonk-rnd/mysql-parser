@@ -6,11 +6,9 @@ use LogicException;
 use ShipMonk\MySqlParser\Ast\DataType;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddCheck;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddColumn;
-use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddColumns;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddForeignKey;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddIndex;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterAction;
-use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterConstraint;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterIndex;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\ChangeColumn;
@@ -18,6 +16,7 @@ use ShipMonk\MySqlParser\Ast\Ddl\Alter\ColumnPosition;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\ConvertToCharset;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropCheck;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropColumn;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropColumnDefault;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropConstraint;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropForeignKey;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropIndex;
@@ -27,6 +26,8 @@ use ShipMonk\MySqlParser\Ast\Ddl\Alter\OrderBy;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameIndex;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameTable;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetColumnDefault;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetColumnVisibility;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CheckDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\ColumnDefinition;
@@ -39,6 +40,7 @@ use ShipMonk\MySqlParser\Ast\Ddl\IndexDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexKind;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexPart;
 use ShipMonk\MySqlParser\Ast\Ddl\ReferenceDefinition;
+use ShipMonk\MySqlParser\Ast\Ddl\RemovePartitioning;
 use ShipMonk\MySqlParser\Ast\Ddl\RenameTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\TableElement;
 use ShipMonk\MySqlParser\Ast\Ddl\TableOption;
@@ -553,14 +555,10 @@ final class SqlPrinter
             $result .= "\n" . $this->indent . implode(",\n" . $this->indent, $lines);
         }
 
-        if ($statement->partitioning !== null && $statement->removePartitioning) {
-            throw new LogicException('ALTER TABLE cannot set and remove partitioning together.');
-        }
-
-        if ($statement->partitioning !== null) {
-            $result .= "\n" . $this->printFragment($statement->partitioning);
-        } elseif ($statement->removePartitioning) {
+        if ($statement->partitioning instanceof RemovePartitioning) {
             $result .= "\nREMOVE PARTITIONING";
+        } elseif ($statement->partitioning !== null) {
+            $result .= "\n" . $this->printFragment($statement->partitioning);
         }
 
         return $result;
@@ -583,7 +581,6 @@ final class SqlPrinter
     {
         return match (true) {
             $action instanceof AddColumn => 'ADD COLUMN ' . $this->printColumnDefinition($action->column) . $this->printPosition($action->position),
-            $action instanceof AddColumns => 'ADD COLUMN (' . implode(', ', array_map($this->printTableElement(...), $action->elements)) . ')',
             $action instanceof AddIndex => 'ADD ' . $this->printIndexDefinition($action->index),
             $action instanceof AddForeignKey => 'ADD ' . $this->printForeignKeyDefinition($action->foreignKey),
             $action instanceof AddCheck => 'ADD ' . $this->printCheckDefinition($action->check),
@@ -595,7 +592,9 @@ final class SqlPrinter
             $action instanceof DropIndex => 'DROP INDEX ' . $this->printName($action->name),
             $action instanceof DropCheck => 'DROP CHECK ' . $this->printName($action->name),
             $action instanceof DropConstraint => 'DROP CONSTRAINT ' . $this->printName($action->name),
-            $action instanceof AlterColumn => $this->printAlterColumn($action),
+            $action instanceof SetColumnDefault => 'ALTER COLUMN ' . $this->printName($action->name) . ' SET DEFAULT ' . $this->printExpression($action->value),
+            $action instanceof DropColumnDefault => 'ALTER COLUMN ' . $this->printName($action->name) . ' DROP DEFAULT',
+            $action instanceof SetColumnVisibility => 'ALTER COLUMN ' . $this->printName($action->name) . ($action->visible ? ' SET VISIBLE' : ' SET INVISIBLE'),
             $action instanceof AlterIndex => 'ALTER INDEX ' . $this->printName($action->name) . ($action->visible ? ' VISIBLE' : ' INVISIBLE'),
             $action instanceof AlterConstraint => 'ALTER ' . ($action->isCheckKeyword ? 'CHECK ' : 'CONSTRAINT ') . $this->printName($action->name) . ($action->enforced ? ' ENFORCED' : ' NOT ENFORCED'),
             $action instanceof RenameTable => 'RENAME TO ' . $this->printQualifiedName($action->newName),
@@ -606,24 +605,6 @@ final class SqlPrinter
                 . ($action->collation === null ? '' : ' COLLATE ' . $this->printName($action->collation)),
             default => $this->printFragment($action),
         };
-    }
-
-    private function printAlterColumn(AlterColumn $action): string
-    {
-        $result = 'ALTER COLUMN ' . $this->printName($action->name);
-
-        if ($action->dropDefault) {
-            return $result . ' DROP DEFAULT';
-        }
-        if ($action->setDefault !== null) {
-            return $result . ' SET DEFAULT ' . $this->printExpression($action->setDefault);
-        }
-
-        if ($action->visible === null) {
-            throw new LogicException('ALTER COLUMN has no change.');
-        }
-
-        return $result . ($action->visible ? ' SET VISIBLE' : ' SET INVISIBLE');
     }
 
     private function printPosition(?ColumnPosition $position): string

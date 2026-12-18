@@ -77,7 +77,7 @@ final class NodeFindTest extends TestCase
 
         self::assertSame([$first->table, $first->options[0], $first->actions[0]], $first->getChildren());
 
-        $merged = new AlterTableStatement($first->table, $first->actions, [...$first->options, ...$second->options], null, null, null, null, false);
+        $merged = new AlterTableStatement($first->table, $first->actions, [...$first->options, ...$second->options], null, null, null, null);
         self::assertSame([$first->table, $first->actions[0], $first->options[0], $second->options[0]], $merged->getChildren());
         self::assertSame(['COMMENT', 'ENGINE'], array_map(static fn (TableOption $option): string => $option->name, $merged->find(TableOption::class)));
         self::assertCount(1, $merged->find(AddColumn::class));
