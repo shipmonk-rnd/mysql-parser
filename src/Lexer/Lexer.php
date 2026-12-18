@@ -6,27 +6,28 @@ use ShipMonk\MySqlParser\SqlSyntaxException;
 use function array_key_last;
 use function ord;
 use function preg_match;
-use function str_pad;
+use function strcspn;
 use function strlen;
 use function strpos;
 use function strspn;
 use function strtoupper;
 use function substr;
-use const STR_PAD_LEFT;
 
 /**
  * Splits MySQL 8.0 source text to tokens. It follows the server lexer with the default sql_mode:
  * double quotes delimit strings, backslash is the escape character and || is a logical OR.
  *
  * Client-side extensions: `?` and `:name` placeholders are accepted everywhere a literal can be.
+ *
+ * @internal
  */
 final class Lexer
 {
 
     /**
-     * Version of the server as six digits, as the version comments give it
+     * Version of the server as five digits, as the version comments give it
      */
-    public const SERVER_VERSION = '080040';
+    public const SERVER_VERSION = '80040';
 
     private const IDENTIFIER_CHARS = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_$'
         . "\x80\x81\x82\x83\x84\x85\x86\x87\x88\x89\x8a\x8b\x8c\x8d\x8e\x8f\x90\x91\x92\x93\x94\x95\x96\x97\x98\x99\x9a\x9b\x9c\x9d\x9e\x9f"
@@ -111,11 +112,15 @@ final class Lexer
     ];
 
     /**
+     * @param bool $isFragment the text is a part of a statement, thus a version comment can be open at its end
      * @return list<Token> the last token is always of type End
      *
      * @throws SqlSyntaxException
      */
-    public function tokenize(string $sql): array
+    public function tokenize(
+        string $sql,
+        bool $isFragment = false,
+    ): array
     {
         $tokens = [];
         $length = strlen($sql);
@@ -146,15 +151,13 @@ final class Lexer
 
                 if ($next === '!') {
                     $position += 3;
-                    $versionLength = strspn($sql, self::DIGITS, $position, 6);
-                    // the server reads a version of exactly 5 or 6 digits
-                    if ($versionLength >= 5) {
-                        $version = str_pad(substr($sql, $position, $versionLength), 6, '0', STR_PAD_LEFT);
-                        if ($version > self::SERVER_VERSION) {
+                    // MySQL 8.0 reads a version of exactly 5 digits; a sixth digit is a part of the SQL text
+                    if (strspn($sql, self::DIGITS, $position, 5) === 5) {
+                        if (substr($sql, $position, 5) > self::SERVER_VERSION) {
                             $position = $this->skipNestedBlockComment($sql, $position, $length);
                             continue;
                         }
-                        $position += $versionLength;
+                        $position += 5;
                     }
                     $inExecutableComment = true;
                     continue;
@@ -217,6 +220,10 @@ final class Lexer
             }
 
             if ($char === '?') {
+                // the server rejects a name character directly after a parameter marker, e.g. `?AND`
+                if ($position + 1 < $length && strspn($sql, self::IDENTIFIER_CHARS, $position + 1, 1) === 1) {
+                    throw SqlSyntaxException::create('unexpected character', $sql, $position + 1);
+                }
                 $previous = new Token(TokenType::Placeholder, '?', '', $start);
                 $tokens[] = $previous;
                 $position++;
@@ -247,7 +254,7 @@ final class Lexer
                 && $sql[$position - 2] === '@';
 
             if ($char === '.' && $position + 1 < $length && strspn($sql, self::DIGITS, $position + 1, 1) === 1 && !$this->isIdentifierBefore($tokens, $position)) {
-                $position = $this->readNumberTail($sql, $position, $length, $type);
+                $position = $this->readNumberTail($sql, $position, $position, $length, $type);
                 $previous = new Token($type, substr($sql, $start, $position - $start), '', $start);
                 $tokens[] = $previous;
                 continue;
@@ -270,7 +277,10 @@ final class Lexer
                     if ($next === "'" && $wordLength === 1) {
                         $prefix = $char;
                         if ($prefix === 'x' || $prefix === 'X' || $prefix === 'b' || $prefix === 'B' || $prefix === 'n' || $prefix === 'N') {
-                            $position = $this->skipQuoted($sql, $position + 1, $length, "'", backslashEscapes: true, what: 'string');
+                            // a hexadecimal or bit string ends at the next quote: it has no escapes and no doubled quotes
+                            $position = $prefix === 'n' || $prefix === 'N'
+                                ? $this->skipQuoted($sql, $position + 1, $length, "'", backslashEscapes: true, what: 'string')
+                                : $this->skipToQuote($sql, $position + 1);
                             $text = substr($sql, $start, $position - $start);
                             $type = match ($prefix) {
                                 'x', 'X' => TokenType::HexLiteral,
@@ -332,12 +342,17 @@ final class Lexer
                 continue;
             }
 
-            if ($char === "\0") {
+            // the server accepts a NUL byte outside strings and comments only when no token follows it
+            if ($char === "\0" && strspn($sql, " \t\n\r\f\v;", $position + 1) === $length - $position - 1) {
                 $position++;
                 continue;
             }
 
             throw SqlSyntaxException::create('unexpected character', $sql, $position);
+        }
+
+        if ($inExecutableComment && !$isFragment) {
+            throw SqlSyntaxException::create('unterminated comment', $sql, $length);
         }
 
         $tokens[] = new Token(TokenType::End, '', '', $length);
@@ -359,20 +374,27 @@ final class Lexer
             return true;
         }
 
-        $third = $sql[$position + 2];
+        // a space or a control character, also DEL
+        $third = ord($sql[$position + 2]);
 
-        return $third === ' ' || ord($third) < 0x20;
+        return $third === 0x20 || $third < 0x20 || $third === 0x7F;
     }
 
+    /**
+     * A NUL byte also ends the comment: the server then reads it as the next character.
+     */
     private function skipLineComment(
         string $sql,
         int $position,
         int $length,
     ): int
     {
-        $end = strpos($sql, "\n", $position);
+        $end = $position + strcspn($sql, "\n\0", $position);
+        if ($end < $length && $sql[$end] === "\n") {
+            return $end + 1;
+        }
 
-        return $end === false ? $length : $end + 1;
+        return $end;
     }
 
     /**
@@ -430,6 +452,25 @@ final class Lexer
      *
      * @throws SqlSyntaxException
      */
+    private function skipToQuote(
+        string $sql,
+        int $position,
+    ): int
+    {
+        $end = strpos($sql, "'", $position + 1);
+        if ($end === false) {
+            throw SqlSyntaxException::create('unterminated string', $sql, $position);
+        }
+
+        return $end + 1;
+    }
+
+    /**
+     * @param int $position offset of the opening quote
+     * @return int offset after the closing quote
+     *
+     * @throws SqlSyntaxException
+     */
     private function skipQuoted(
         string $sql,
         int $position,
@@ -472,6 +513,8 @@ final class Lexer
      * @return int|null offset after the number, null when the run is an identifier
      *
      * @param-out TokenType $type
+     *
+     * @throws SqlSyntaxException
      */
     private function readNumber(
         string $sql,
@@ -487,7 +530,7 @@ final class Lexer
         if ($digits === $wordLength) {
             $end = $position + $digits;
             if ($end < $length && $sql[$end] === '.') {
-                return $this->readNumberTail($sql, $end, $length, $type);
+                return $this->readNumberTail($sql, $position, $end, $length, $type);
             }
 
             return $end;
@@ -527,11 +570,12 @@ final class Lexer
                 return null;
             }
 
-            $exponentDigits = strspn($sql, self::DIGITS, $exponentStart);
-            if ($exponentDigits > 0 && $digits + 1 + $exponentDigits === $wordLength) {
+            // the server ends a float after its exponent digits, thus `1e1x` is `1e1 x`
+            $exponentDigits = strspn($sql, self::DIGITS, $exponentStart, $wordLength - $digits - 1);
+            if ($exponentDigits > 0) {
                 $type = TokenType::Float;
 
-                return $position + $wordLength;
+                return $exponentStart + $exponentDigits;
             }
         }
 
@@ -539,12 +583,15 @@ final class Lexer
     }
 
     /**
-     * Reads the rest of a number from its decimal point.
+     * Reads the rest of a number from its decimal point at $position.
+     * After a decimal point, the server reads `e` as the start of an exponent, thus digits must follow it.
      *
      * @param-out TokenType $type
+     * @throws SqlSyntaxException
      */
     private function readNumberTail(
         string $sql,
+        int $start,
         int $position,
         int $length,
         ?TokenType &$type,
@@ -560,11 +607,12 @@ final class Lexer
                 $exponent++;
             }
             $exponentDigits = strspn($sql, self::DIGITS, $exponent);
-            if ($exponentDigits > 0) {
-                $type = TokenType::Float;
-
-                return $exponent + $exponentDigits;
+            if ($exponentDigits === 0) {
+                throw SqlSyntaxException::create('invalid number', $sql, $start);
             }
+            $type = TokenType::Float;
+
+            return $exponent + $exponentDigits;
         }
 
         return $position;

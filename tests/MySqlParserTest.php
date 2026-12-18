@@ -150,11 +150,12 @@ final class MySqlParserTest extends TestCase
         }
     }
 
-    public function testNullByteIsSkipped(): void
+    public function testNullByteIsAcceptedOnlyAtTheEnd(): void
     {
-        $statement = (new MySqlParser())->parseSingleStatement("SELECT\0 1");
+        $statement = (new MySqlParser())->parseSingleStatement("SELECT 1\0;\n");
 
         self::assertSame(StatementKind::Select, $statement->kind);
+        self::assertSyntaxError(static fn (): array => (new MySqlParser())->parse("SELECT\0 1"), 'unexpected character');
     }
 
     public function testSyntaxErrorShortensSourceText(): void

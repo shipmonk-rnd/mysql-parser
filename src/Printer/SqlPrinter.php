@@ -776,15 +776,15 @@ final class SqlPrinter
             return $sql;
         }
 
-        $tokenCount = count($this->tokenize($sql));
+        $tokenCount = count($this->tokenize($sql, isFragment: true));
 
         // a comment end that closes nothing is the tokens `*` and `/`
-        if (count($this->tokenize("/*! {$sql}")) < $tokenCount) {
+        if (count($this->tokenize("/*! {$sql}", isFragment: true)) < $tokenCount) {
             $sql = "/*! {$sql}";
             $tokenCount -= 2;
         }
 
-        return count($this->tokenize("{$sql} */")) === $tokenCount ? "{$sql} */" : $sql;
+        return count($this->tokenize("{$sql} */", isFragment: true)) === $tokenCount ? "{$sql} */" : $sql;
     }
 
     private function hasComment(string $sql): bool
@@ -818,10 +818,13 @@ final class SqlPrinter
     /**
      * @return list<Token>
      */
-    private function tokenize(string $sql): array
+    private function tokenize(
+        string $sql,
+        bool $isFragment = false,
+    ): array
     {
         try {
-            return (new Lexer())->tokenize($sql);
+            return (new Lexer())->tokenize($sql, $isFragment);
         } catch (SqlSyntaxException $e) {
             throw new LogicException('Text of a parsed statement must be valid: ' . $e->getMessage(), previous: $e);
         }
