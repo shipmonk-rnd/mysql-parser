@@ -65,8 +65,10 @@ try {
 | `SELECT`, `INSERT`, `REPLACE`, `UPDATE`, `DELETE`, expressions | yes | AST |
 | `CREATE` / `ALTER` / `DROP` / `RENAME` / `TRUNCATE TABLE`, `CREATE` / `DROP INDEX` | yes | AST |
 | `CREATE` / `ALTER VIEW`, `CALL`, `EXPLAIN` of a statement or a connection | yes | AST |
+| `SHOW`, `ANALYZE` / `CHECK` / `CHECKSUM` / `OPTIMIZE` / `REPAIR TABLE` | yes | AST |
+| `GRANT`, `REVOKE`, `CREATE` / `ALTER` / `DROP` / `RENAME USER`, `CREATE` / `DROP ROLE`, `SET PASSWORD`, `SET ROLE`, `SET DEFAULT ROLE` | yes | AST |
 | `DROP VIEW`, `DESCRIBE` of a table, triggers, stored programs, events, databases, `SET`, `DO`, transactions, locks, prepared statements | yes | `GenericStatement` with its kind and its parsed parts |
-| `SHOW`, user management, replication, server administration, table maintenance | leading keywords only | `GenericStatement` with `$isChecked === false` |
+| Replication, server administration, tablespaces, `LOAD`, `HANDLER`, `XA`, `HELP` and some other statements | leading keywords only | `GenericStatement` with `$isChecked === false` |
 
 Other facts:
 
@@ -122,9 +124,9 @@ Outside of the repository, we compare the parser with the server on the statemen
 |---|---|
 | Compared | 174,405 |
 | The server accepts, the parser rejects | 0 |
-| The server rejects, the parser accepts | 327 (0.19 %) |
+| The server rejects, the parser accepts | 213 (0.12 %) |
 
-Most of the 327 statements are of a kind that the parser recognizes by its leading keywords only.
+144 of the 213 statements are of a kind that the parser recognizes by its leading keywords only.
 
 ## Backward compatibility
 

@@ -12,9 +12,10 @@ use function count;
  * Parser of MySQL 8.0 statements with the default sql_mode.
  *
  * - The parser checks these statements against the server grammar: table and index definition, data manipulation,
- *   stored programs, views, events, databases, SET, EXPLAIN, transactions, locks and prepared statements.
- * - The parser accepts the other statements by their leading keywords only: SHOW, user management, replication,
- *   server administration and table maintenance. Their GenericStatement::$isChecked is false, and they have no parts.
+ *   stored programs, views, events, databases, SET, EXPLAIN, SHOW, table maintenance, accounts and privileges,
+ *   transactions, locks and prepared statements.
+ * - The parser accepts the other statements by their leading keywords only, for example replication, server
+ *   administration and tablespaces. Their GenericStatement::$isChecked is false, and they have no parts.
  * - The `?` and `:name` placeholders are accepted where the server accepts a parameter marker.
  * - Client commands (DELIMITER) are not SQL and are not accepted.
  *
