@@ -2,7 +2,7 @@
 
 namespace ShipMonk\MySqlParser\Ast\Query;
 
-use ShipMonk\MySqlParser\Ast\Ddl\DataType;
+use ShipMonk\MySqlParser\Ast\DataType;
 use ShipMonk\MySqlParser\Ast\Expression\JsonFallback;
 use ShipMonk\MySqlParser\Ast\Expression\Literal;
 
