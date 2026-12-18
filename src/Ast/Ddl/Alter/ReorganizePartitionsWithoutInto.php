@@ -3,11 +3,12 @@
 namespace ShipMonk\MySqlParser\Ast\Ddl\Alter;
 
 /**
- * `REORGANIZE PARTITION [NO_WRITE_TO_BINLOG]` without partition names and INTO
+ * `REORGANIZE PARTITION [NO_WRITE_TO_BINLOG]` without partition names and INTO.
+ * The server accepts it for a table with HASH or KEY partitioning only.
  *
  * @api
  */
-final class ReorganizeAllPartitions extends PartitionAction
+final class ReorganizePartitionsWithoutInto extends PartitionAction
 {
 
     /**

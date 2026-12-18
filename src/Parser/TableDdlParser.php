@@ -37,8 +37,8 @@ use ShipMonk\MySqlParser\Ast\Ddl\Alter\PartitionOperationOption;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameIndex;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameTable;
-use ShipMonk\MySqlParser\Ast\Ddl\Alter\ReorganizeAllPartitions;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\ReorganizePartitions;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\ReorganizePartitionsWithoutInto;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetColumnDefault;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetColumnVisibility;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterAlgorithm;
@@ -1737,7 +1737,7 @@ final class TableDdlParser
             case 'REORGANIZE':
                 $noWriteToBinlog = $this->tryNoWriteToBinlog();
                 if (!$tokens->isIdentifier()) {
-                    return $tokens->locate(new ReorganizeAllPartitions($noWriteToBinlog), $start);
+                    return $tokens->locate(new ReorganizePartitionsWithoutInto($noWriteToBinlog), $start);
                 }
                 $partitions = $this->parseNameList();
                 $tokens->expectKeyword('INTO');

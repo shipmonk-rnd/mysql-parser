@@ -16,8 +16,8 @@ use ShipMonk\MySqlParser\Ast\Ddl\Alter\OrderBy;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\PartitionOperation;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\PartitionOperationKind;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\PartitionOperationOption;
-use ShipMonk\MySqlParser\Ast\Ddl\Alter\ReorganizeAllPartitions;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\ReorganizePartitions;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\ReorganizePartitionsWithoutInto;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\Partition\HashPartitioning;
@@ -192,7 +192,7 @@ final class PartitioningTest extends TestCase
         self::assertFalse($reorganize->noWriteToBinlog);
 
         $withoutInto = self::parseAction('REORGANIZE PARTITION NO_WRITE_TO_BINLOG');
-        self::assertInstanceOf(ReorganizeAllPartitions::class, $withoutInto);
+        self::assertInstanceOf(ReorganizePartitionsWithoutInto::class, $withoutInto);
         self::assertTrue($withoutInto->noWriteToBinlog);
     }
 
