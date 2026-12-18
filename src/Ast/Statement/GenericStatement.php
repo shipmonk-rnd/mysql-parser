@@ -7,7 +7,7 @@ use ShipMonk\MySqlParser\Ast\Node;
 /**
  * Statement without a class of its own. $kind tells what it does.
  * When $isChecked is true, the parser checked the statement against the grammar, and $parts holds the nodes that it parsed:
- * expressions, queries, names of tables and routines, data types, and the statements of a stored program body.
+ * expressions, queries, names of tables and routines, data types, accounts, the assignments of SET, and the statements of a stored program body.
  * When $isChecked is false, the parser recognized only the leading keywords, and $parts is empty.
  *
  * The content and the order of $parts are not a part of the API: a new version can add parts, or give a statement a class of its own.

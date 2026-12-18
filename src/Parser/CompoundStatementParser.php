@@ -8,7 +8,10 @@ use ShipMonk\MySqlParser\Ast\Expression\Literal;
 use ShipMonk\MySqlParser\Ast\Expression\LiteralType;
 use ShipMonk\MySqlParser\Ast\Expression\UserVariable;
 use ShipMonk\MySqlParser\Ast\Node;
+use ShipMonk\MySqlParser\Ast\Statement\DiagnosticsAssignment;
+use ShipMonk\MySqlParser\Ast\Statement\DiagnosticsItem;
 use ShipMonk\MySqlParser\Ast\Statement\GenericStatement;
+use ShipMonk\MySqlParser\Ast\Statement\SignalInformation;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
 use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
 use ShipMonk\MySqlParser\Lexer\TokenType;
@@ -337,9 +340,10 @@ final class CompoundStatementParser
         $values = [];
         if ($tokens->tryKeyword('SET')) {
             do {
-                $tokens->expectAnyKeyword(...self::CONDITION_INFORMATION_ITEMS);
+                $itemStart = $tokens->getPosition();
+                $item = DiagnosticsItem::from($tokens->expectAnyKeyword(...self::CONDITION_INFORMATION_ITEMS));
                 $tokens->expectSymbol('=');
-                $values[] = $this->parseSignalValue();
+                $values[] = $tokens->locate(new SignalInformation($item, $this->parseSignalValue()), $itemStart);
             } while ($tokens->trySymbol(','));
         }
 
@@ -392,18 +396,17 @@ final class CompoundStatementParser
         }
 
         do {
-            $targetStart = $tokens->getPosition();
-            $target = $tokens->tryType(TokenType::UserVariable);
-            $parts[] = $tokens->locate(
-                $target !== null ? new UserVariable(ExpressionParser::userVariableName($target)) : new Identifier([$tokens->expectIdentifier('variable')]),
-                $targetStart,
+            $assignmentStart = $tokens->getPosition();
+            $variable = $tokens->tryType(TokenType::UserVariable);
+            $target = $tokens->locate(
+                $variable !== null ? new UserVariable(ExpressionParser::userVariableName($variable)) : new Identifier([$tokens->expectIdentifier('variable')]),
+                $assignmentStart,
             );
             $tokens->expectSymbol('=');
-            if ($isCondition) {
-                $tokens->expectAnyKeyword('RETURNED_SQLSTATE', ...self::CONDITION_INFORMATION_ITEMS);
-            } else {
-                $tokens->expectAnyKeyword('NUMBER', 'ROW_COUNT');
-            }
+            $item = DiagnosticsItem::from($isCondition
+                ? $tokens->expectAnyKeyword('RETURNED_SQLSTATE', ...self::CONDITION_INFORMATION_ITEMS)
+                : $tokens->expectAnyKeyword('NUMBER', 'ROW_COUNT'));
+            $parts[] = $tokens->locate(new DiagnosticsAssignment($target, $item), $assignmentStart);
         } while ($tokens->trySymbol(','));
 
         return $tokens->locate(new GenericStatement(StatementKind::Diagnostics, isChecked: true, parts: $parts), $start);

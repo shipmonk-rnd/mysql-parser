@@ -7,7 +7,7 @@ namespace ShipMonk\MySqlParser\Ast;
  *
  * @api
  */
-final class CurrentUser extends Account
+final class CurrentUserAccount extends Account
 {
 
     public function getChildren(): array

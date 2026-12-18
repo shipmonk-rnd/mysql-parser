@@ -3,12 +3,13 @@
 namespace ShipMonk\MySqlParser\Parser;
 
 use LogicException;
-use ShipMonk\MySqlParser\Ast\Expression\Expression;
+use ShipMonk\MySqlParser\Ast\Expression\DefaultKeyword;
 use ShipMonk\MySqlParser\Ast\Expression\Identifier;
 use ShipMonk\MySqlParser\Ast\Expression\Literal;
 use ShipMonk\MySqlParser\Ast\Expression\LiteralType;
 use ShipMonk\MySqlParser\Ast\Expression\SystemVariable;
 use ShipMonk\MySqlParser\Ast\Expression\UserVariable;
+use ShipMonk\MySqlParser\Ast\Expression\VariableScope;
 use ShipMonk\MySqlParser\Ast\Statement\DeleteStatement;
 use ShipMonk\MySqlParser\Ast\Statement\ExplainForConnectionStatement;
 use ShipMonk\MySqlParser\Ast\Statement\ExplainStatement;
@@ -18,6 +19,7 @@ use ShipMonk\MySqlParser\Ast\Statement\SelectStatement;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
 use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
 use ShipMonk\MySqlParser\Ast\Statement\UpdateStatement;
+use ShipMonk\MySqlParser\Ast\Statement\VariableAssignment;
 use ShipMonk\MySqlParser\Lexer\TokenType;
 use ShipMonk\MySqlParser\SqlSyntaxException;
 use function implode;
@@ -25,6 +27,7 @@ use function in_array;
 use function ltrim;
 use function strcmp;
 use function strlen;
+use function strtolower;
 use function strtoupper;
 
 /**
@@ -321,18 +324,21 @@ final class UtilityParser
         }
 
         $hasScope = $tokens->isAnyKeyword(...self::VARIABLE_SCOPES);
-        $firstScope = $hasScope ? $tokens->peek()->upper : null;
-
-        if ($tokens->isKeyword('TRANSACTION', $hasScope ? 1 : 0) && ($firstScope === null || $firstScope === 'GLOBAL' || $firstScope === 'SESSION' || $firstScope === 'LOCAL')) {
+        if ($tokens->isKeyword('TRANSACTION', $hasScope ? 1 : 0)) {
             $tokens->skip($hasScope ? 2 : 1);
             $this->parseTransactionCharacteristics();
 
             return $tokens->locate(new GenericStatement(StatementKind::Set, isChecked: true, parts: []), $start);
         }
 
+        // a scope keyword stays in effect for the names without a scope that follow it
+        $scope = null;
         $parts = [];
         do {
-            $parts = [...$parts, ...$this->parseSetItem()];
+            $assignment = $this->parseSetItem($scope);
+            if ($assignment !== null) {
+                $parts[] = $assignment;
+            }
         } while ($tokens->trySymbol(','));
 
         return $tokens->locate(new GenericStatement(StatementKind::Set, isChecked: true, parts: $parts), $start);
@@ -374,14 +380,16 @@ final class UtilityParser
     /**
      * One assignment of a SET statement
      *
-     * @return list<Expression> the target and the value. A keyword value, SET NAMES and SET CHARACTER SET give no node.
+     * @param VariableScope|null $scope scope keyword in effect; the method changes it when the assignment has one
+     * @return VariableAssignment|null null for SET NAMES and SET CHARACTER SET
      *
      * @throws SqlSyntaxException
      */
-    private function parseSetItem(): array
+    private function parseSetItem(?VariableScope &$scope): ?VariableAssignment
     {
         $tokens = $this->tokens;
         $dataTypes = $this->session->dataTypes;
+        $start = $tokens->getPosition();
 
         if ($tokens->isKeyword('NAMES') && !$tokens->isSymbol('=', 1) && !$tokens->isSymbol(':=', 1)) {
             $tokens->next();
@@ -392,7 +400,7 @@ final class UtilityParser
                 }
             }
 
-            return [];
+            return null;
         }
 
         if ($dataTypes->isCharacterSetKeyword() && !$tokens->isSymbol('=', 1) && !$tokens->isSymbol(':=', 1)) {
@@ -401,20 +409,27 @@ final class UtilityParser
                 $dataTypes->parseCharsetName();
             }
 
-            return [];
+            return null;
         }
 
-        $target = $this->session->expressions->tryParseVariable();
+        $target = $this->session->expressions->tryParseVariable(isSetTarget: true);
         if ($target instanceof UserVariable) {
             $this->expectAssignment();
 
-            return [$target, $this->session->expressions->parseExpression()];
+            return $tokens->locate(new VariableAssignment($target, $this->session->expressions->parseExpression()), $start);
         }
 
         if ($target === null) {
             $targetStart = $tokens->getPosition();
             // a scope keyword is not usable as the variable name
-            $scope = $tokens->isAnyKeyword(...self::VARIABLE_SCOPES) ? $tokens->next()->text : null;
+            if ($tokens->isAnyKeyword(...self::VARIABLE_SCOPES)) {
+                $scope = match ($tokens->next()->upper) {
+                    'GLOBAL' => VariableScope::Global,
+                    'PERSIST' => VariableScope::Persist,
+                    'PERSIST_ONLY' => VariableScope::PersistOnly,
+                    default => VariableScope::Session,
+                };
+            }
             if ($tokens->isAnyKeyword('NAMES', ...self::VARIABLE_SCOPES)) {
                 throw $tokens->error('expected variable name');
             }
@@ -438,7 +453,7 @@ final class UtilityParser
                 $parts[] = $tokens->expectIdentifierAfterDot();
             }
             $target = $tokens->locate(
-                $scope === null ? new Identifier($parts) : new SystemVariable($scope . '.' . implode('.', $parts)),
+                $scope === null ? new Identifier($parts) : new SystemVariable($scope, strtolower(implode('.', $parts))),
                 $targetStart,
             );
         }
@@ -449,12 +464,15 @@ final class UtilityParser
         $isKeywordValue = $tokens->isAnyKeyword('DEFAULT', 'ON', 'ALL', 'BINARY', 'ROW', 'SYSTEM')
             && ($tokens->isSymbol(',', 1) || $tokens->isSymbol(';', 1) || $tokens->isType(TokenType::End, 1));
         if ($isKeywordValue) {
-            $tokens->next();
-
-            return [$target];
+            $valueStart = $tokens->getPosition();
+            $keyword = $tokens->next()->upper;
+            // the server reads the other keywords as a string
+            $value = $tokens->locate($keyword === 'DEFAULT' ? new DefaultKeyword() : new Literal(LiteralType::String, $keyword), $valueStart);
+        } else {
+            $value = $this->session->expressions->parseExpression();
         }
 
-        return [$target, $this->session->expressions->parseExpression()];
+        return $tokens->locate(new VariableAssignment($target, $value), $start);
     }
 
     /**

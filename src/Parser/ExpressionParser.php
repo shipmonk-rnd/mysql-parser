@@ -58,6 +58,7 @@ use ShipMonk\MySqlParser\Ast\Expression\TruthValue;
 use ShipMonk\MySqlParser\Ast\Expression\UnaryOperation;
 use ShipMonk\MySqlParser\Ast\Expression\UnaryOperator;
 use ShipMonk\MySqlParser\Ast\Expression\UserVariable;
+use ShipMonk\MySqlParser\Ast\Expression\VariableScope;
 use ShipMonk\MySqlParser\Ast\Expression\WeightStringExpression;
 use ShipMonk\MySqlParser\Ast\Expression\WindowFunction;
 use ShipMonk\MySqlParser\Ast\Expression\WindowFunctionCall;
@@ -66,13 +67,19 @@ use ShipMonk\MySqlParser\Lexer\Keywords;
 use ShipMonk\MySqlParser\Lexer\Token;
 use ShipMonk\MySqlParser\Lexer\TokenType;
 use ShipMonk\MySqlParser\SqlSyntaxException;
+use function array_column;
+use function array_shift;
 use function assert;
 use function count;
+use function implode;
+use function preg_match_all;
 use function str_replace;
 use function strlen;
 use function strtolower;
 use function strtoupper;
 use function substr;
+use const PREG_SET_ORDER;
+use const PREG_UNMATCHED_AS_NULL;
 
 /**
  * Expressions (expr, bool_pri, predicate, bit_expr and simple_expr of the server grammar).
@@ -222,6 +229,26 @@ final class ExpressionParser
         'CURTIME' => true,
         'NOW' => true,
         'SYSDATE' => true,
+    ];
+
+    /**
+     * Scope prefixes of `@@scope.name` in an expression
+     */
+    private const VARIABLE_SCOPES = [
+        'global' => VariableScope::Global,
+        'session' => VariableScope::Session,
+        'local' => VariableScope::Session,
+    ];
+
+    /**
+     * Scope prefixes of `@@scope.name` and scope keywords in the target of SET
+     */
+    private const SET_VARIABLE_SCOPES = [
+        'global' => VariableScope::Global,
+        'session' => VariableScope::Session,
+        'local' => VariableScope::Session,
+        'persist' => VariableScope::Persist,
+        'persist_only' => VariableScope::PersistOnly,
     ];
 
     private readonly TokenStream $tokens;
@@ -579,9 +606,7 @@ final class ExpressionParser
                 return $variable;
 
             case TokenType::SystemVariable:
-                $tokens->next();
-
-                return $tokens->locate(new SystemVariable($this->readSystemVariableName($token)), $start);
+                return $this->readSystemVariable($start, isSetTarget: false);
 
             case TokenType::Symbol:
                 switch ($token->text) {
@@ -1930,9 +1955,11 @@ final class ExpressionParser
     /**
      * `@name` or `@@[scope.]name[.component]`
      *
+     * @param bool $isSetTarget PERSIST and PERSIST_ONLY are scopes only in the target of SET
+     *
      * @throws SqlSyntaxException
      */
-    public function tryParseVariable(): UserVariable|SystemVariable|null
+    public function tryParseVariable(bool $isSetTarget = false): UserVariable|SystemVariable|null
     {
         $tokens = $this->tokens;
         $start = $tokens->getPosition();
@@ -1944,39 +1971,60 @@ final class ExpressionParser
             return $tokens->locate(new UserVariable(self::userVariableName($token)), $start);
         }
         if ($token->type === TokenType::SystemVariable) {
-            $tokens->next();
-
-            return $tokens->locate(new SystemVariable($this->readSystemVariableName($token)), $start);
+            return $this->readSystemVariable($start, $isSetTarget);
         }
 
         return null;
     }
 
     /**
+     * `@@[scope.]name[.component]`. Spaces can be around each dot.
+     *
      * @throws SqlSyntaxException
      */
-    private function readSystemVariableName(Token $token): string
+    private function readSystemVariable(
+        int $start,
+        bool $isSetTarget,
+    ): SystemVariable
     {
         $tokens = $this->tokens;
-        $name = str_replace('`', '', substr($token->text, 2));
-        // the component of a structured variable can follow after spaces: @@name . component
-        if ($tokens->isSymbol('.') && $tokens->isIdentifier(1)) {
+        $token = $tokens->next();
+
+        /** @var list<array{string, bool}> $parts name and whether it is quoted */
+        $parts = [];
+        preg_match_all('~`((?:[^`]|``)+)`|([^.`]+)~', substr($token->text, 2), $matches, PREG_SET_ORDER | PREG_UNMATCHED_AS_NULL);
+        foreach ($matches as $match) {
+            $parts[] = $match[2] !== null ? [$match[2], false] : [str_replace('``', '`', (string) $match[1]), true];
+        }
+        while (count($parts) < 3 && $tokens->isSymbol('.') && $tokens->isIdentifier(1)) {
             $tokens->next();
-            $name .= '.' . $tokens->expectIdentifier();
+            $parts[] = [$tokens->expectIdentifierAfterDot(), false];
         }
 
-        return $name;
+        $scopes = $isSetTarget ? self::SET_VARIABLE_SCOPES : self::VARIABLE_SCOPES;
+        [$firstName, $firstQuoted] = $parts[0] ?? ['', false];
+        $first = strtolower($firstName);
+        $scope = null;
+        if (count($parts) > 1 && $firstQuoted && isset(self::VARIABLE_SCOPES[$first])) {
+            // the server rejects GLOBAL, SESSION and LOCAL as the first part of a name, also a quoted one
+            throw $tokens->error('expected variable name');
+        }
+        if (count($parts) > 1 && !$firstQuoted && isset($scopes[$first])) {
+            $scope = $scopes[$first];
+            array_shift($parts);
+        }
+        if (count($parts) > 2) {
+            throw $tokens->error('expected variable name');
+        }
+
+        $name = strtolower(implode('.', array_column($parts, 0)));
+
+        return $tokens->locate(new SystemVariable($scope, $name), $start);
     }
 
     public static function userVariableName(Token $token): string
     {
-        $name = substr($token->text, 1);
-        $quote = $name[0];
-        if ($quote === '`' || $quote === "'" || $quote === '"') {
-            return str_replace($quote . $quote, $quote, substr($name, 1, -1));
-        }
-
-        return $name;
+        return TokenStream::nameAfterAt($token);
     }
 
 }

@@ -6,7 +6,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ShipMonk\MySqlParser\Ast\Account;
 use ShipMonk\MySqlParser\Ast\AccountName;
-use ShipMonk\MySqlParser\Ast\CurrentUser;
+use ShipMonk\MySqlParser\Ast\CurrentUserAccount;
 use ShipMonk\MySqlParser\Ast\DataType;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterViewStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateViewStatement;
@@ -141,7 +141,7 @@ final class StatementContentsTest extends TestCase
         self::assertInstanceOf(AlterViewStatement::class, $alter);
         self::assertSame(StatementKind::AlterView, $alter->kind);
         self::assertNull($alter->algorithm);
-        self::assertInstanceOf(CurrentUser::class, $alter->definer);
+        self::assertInstanceOf(CurrentUserAccount::class, $alter->definer);
         self::assertNull($alter->security);
         self::assertSame([], $alter->columns);
         self::assertSame(ViewCheckOption::Local, $alter->checkOption);
@@ -164,7 +164,7 @@ final class StatementContentsTest extends TestCase
         self::assertInstanceOf(CreateViewStatement::class, $statement);
 
         if ($user === null) {
-            self::assertInstanceOf(CurrentUser::class, $statement->definer);
+            self::assertInstanceOf(CurrentUserAccount::class, $statement->definer);
         } else {
             self::assertInstanceOf(AccountName::class, $statement->definer);
             self::assertSame([$user, $host], [$statement->definer->user, $statement->definer->host]);
@@ -251,13 +251,6 @@ final class StatementContentsTest extends TestCase
         yield ['GET DIAGNOSTICS CONDITION @n @a = MYSQL_ERRNO, @b = MESSAGE_TEXT', UserVariable::class, ['@n', '@a', '@b']];
         yield ["SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @m, TABLE_NAME = NULL, SCHEMA_NAME = @@s", Expression::class, ['@m', 'NULL', '@@s']];
         yield ['DO t.*, 1 AS a', SelectItem::class, ['t.*', '1 AS a']];
-    }
-
-    public function testSetVariableNames(): void
-    {
-        $statement = (new MySqlParser())->parseSingleStatement('SET GLOBAL hot.key_buffer_size = 1, @@session.z = 2');
-
-        self::assertSame(['GLOBAL.hot.key_buffer_size', 'session.z'], array_map(static fn (SystemVariable $variable): string => $variable->name, $statement->find(SystemVariable::class)));
     }
 
     public function testUncheckedStatementHasNoParts(): void

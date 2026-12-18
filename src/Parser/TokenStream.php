@@ -500,6 +500,20 @@ final class TokenStream
         $node->setSource($this->source, $startOffset, $last->offset + strlen($last->text));
     }
 
+    /**
+     * Name after `@` of a user variable or of a host: plain, or quoted like a string or an identifier
+     */
+    public static function nameAfterAt(Token $token): string
+    {
+        $text = substr($token->text, 1);
+
+        return match ($text[0] ?? '') {
+            "'", '"' => self::stringValue(new Token(TokenType::String, $text, '', $token->offset + 1)),
+            '`' => self::identifierName(new Token(TokenType::QuotedIdentifier, $text, '', $token->offset + 1)),
+            default => $text,
+        };
+    }
+
     public static function identifierName(Token $token): string
     {
         if ($token->type === TokenType::QuotedIdentifier) {

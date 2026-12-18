@@ -13,7 +13,7 @@ final class ExplainForConnectionStatement extends Statement
 {
 
     /**
-     * @param string|null $format     upper-case name after FORMAT =, e.g. `TREE`
+     * @param string|null $format     upper-case name after FORMAT =, e.g. `TREE`. The server rejects an unknown name with an error of its own.
      * @param Literal     $connection integer or hexadecimal connection id
      */
     public function __construct(

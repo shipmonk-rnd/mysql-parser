@@ -4,7 +4,7 @@ namespace ShipMonk\MySqlParser\Parser;
 
 use ShipMonk\MySqlParser\Ast\Account;
 use ShipMonk\MySqlParser\Ast\AccountName;
-use ShipMonk\MySqlParser\Ast\CurrentUser;
+use ShipMonk\MySqlParser\Ast\CurrentUserAccount;
 use ShipMonk\MySqlParser\Ast\DataType;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterViewStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateViewStatement;
@@ -18,13 +18,11 @@ use ShipMonk\MySqlParser\Ast\Query\QueryExpression;
 use ShipMonk\MySqlParser\Ast\Statement\GenericStatement;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
 use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
-use ShipMonk\MySqlParser\Lexer\Token;
 use ShipMonk\MySqlParser\Lexer\TokenType;
 use ShipMonk\MySqlParser\SqlSyntaxException;
 use function hexdec;
 use function intval;
 use function preg_match;
-use function substr;
 
 /**
  * CREATE, ALTER and DROP of the schema objects other than tables and indexes:
@@ -382,7 +380,7 @@ final class SchemaDdlParser
                 $tokens->expectSymbol(')');
             }
 
-            return $tokens->locate(new CurrentUser(), $start);
+            return $tokens->locate(new CurrentUserAccount(), $start);
         }
 
         $user = $tokens->expectIdentifierOrString('user name');
@@ -390,24 +388,13 @@ final class SchemaDdlParser
         $hostToken = $tokens->tryType(TokenType::UserVariable);
         if ($hostToken !== null) {
             // the lexer reads @host as a user variable token
-            $host = self::hostName($hostToken);
+            $host = TokenStream::nameAfterAt($hostToken);
         } elseif ($tokens->trySymbol('@')) {
             // `name@` without a host name: the server reads an empty host
             $host = '';
         }
 
         return $tokens->locate(new AccountName($user, $host), $start);
-    }
-
-    private static function hostName(Token $token): string
-    {
-        $text = substr($token->text, 1);
-
-        return match ($text[0]) {
-            "'", '"' => TokenStream::stringValue(new Token(TokenType::String, $text, '', $token->offset + 1)),
-            '`' => TokenStream::identifierName(new Token(TokenType::QuotedIdentifier, $text, '', $token->offset + 1)),
-            default => $text,
-        };
     }
 
     /**
@@ -521,7 +508,7 @@ final class SchemaDdlParser
     }
 
     /**
-     * `[ON COMPLETION [NOT] PRESERVE] [RENAME TO name] [ENABLE | DISABLE [ON {SLAVE | REPLICA}]] [COMMENT string]`
+     * `[ON COMPLETION [NOT] PRESERVE] [RENAME TO name] [ENABLE | DISABLE [ON SLAVE]] [COMMENT string]`
      *
      * @return QualifiedName|null the new name of RENAME TO
      *
@@ -540,7 +527,8 @@ final class SchemaDdlParser
             $newName = $this->session->queries->parseQualifiedName('event name');
         }
         if (!$tokens->tryKeyword('ENABLE') && $tokens->tryKeyword('DISABLE') && $tokens->tryKeyword('ON')) {
-            $tokens->expectAnyKeyword('SLAVE', 'REPLICA');
+            // MySQL 8.0 does not know the newer word REPLICA here
+            $tokens->expectKeyword('SLAVE');
         }
         if ($tokens->tryKeyword('COMMENT')) {
             $tokens->expectString('comment');
