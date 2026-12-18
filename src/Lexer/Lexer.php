@@ -270,7 +270,10 @@ final class Lexer
                     if ($next === "'" && $wordLength === 1) {
                         $prefix = $char;
                         if ($prefix === 'x' || $prefix === 'X' || $prefix === 'b' || $prefix === 'B' || $prefix === 'n' || $prefix === 'N') {
-                            $position = $this->skipQuoted($sql, $position + 1, $length, "'", backslashEscapes: true, what: 'string');
+                            // a hexadecimal or bit string ends at the next quote: it has no escapes and no doubled quotes
+                            $position = $prefix === 'n' || $prefix === 'N'
+                                ? $this->skipQuoted($sql, $position + 1, $length, "'", backslashEscapes: true, what: 'string')
+                                : $this->skipToQuote($sql, $position + 1, $length);
                             $text = substr($sql, $start, $position - $start);
                             $type = match ($prefix) {
                                 'x', 'X' => TokenType::HexLiteral,
@@ -422,6 +425,26 @@ final class Lexer
         }
 
         return $position;
+    }
+
+    /**
+     * @param int $position offset of the opening quote
+     * @return int offset after the closing quote
+     *
+     * @throws SqlSyntaxException
+     */
+    private function skipToQuote(
+        string $sql,
+        int $position,
+        int $length,
+    ): int
+    {
+        $end = strpos($sql, "'", $position + 1);
+        if ($end === false) {
+            throw SqlSyntaxException::create('unterminated string', $sql, $position);
+        }
+
+        return $end + 1;
     }
 
     /**

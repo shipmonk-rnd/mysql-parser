@@ -82,6 +82,8 @@ final class LexerTest extends TestCase
         yield 'number: bit prefix with a digit that is not a bit' => ['0b12', ['Word 0b12 @0 {0B12}']];
         yield 'number: quoted hexadecimal' => ["x'4a' X''", ["HexLiteral x'4a' @0", "HexLiteral X'' @6"]];
         yield 'number: quoted bit' => ["b'10' B''", ["BitLiteral b'10' @0", "BitLiteral B'' @6"]];
+        yield 'number: quoted hexadecimal ends at the next quote' => ["x'4a''4b'", ["HexLiteral x'4a' @0", "String '4b' @5"]];
+        yield 'number: quoted bit ends at the next quote' => ["b'1''0'", ["BitLiteral b'1' @0", "String '0' @4"]];
         yield 'number: hexadecimal followed by letters' => ["x'4a'kg", ["HexLiteral x'4a' @0", 'Word kg @5 {KG}']];
         yield 'number: minus signs are symbols' => ['6-3 6--3', ['Integer 6 @0', 'Symbol - @1', 'Integer 3 @2', 'Integer 6 @4', 'Symbol - @5', 'Symbol - @6', 'Integer 3 @7']];
         yield 'number: number-like name after a dot' => ['t.2e1', ['Word t @0 {}', 'Symbol . @1', 'Word 2e1 @2 {}']];
@@ -287,6 +289,8 @@ final class LexerTest extends TestCase
         yield 'unterminated comment' => ['SELECT 1 /* a', 'Syntax error end of input at line 1, column 14: unterminated comment.'];
         yield 'unterminated skipped version comment' => ['SELECT 1 /*!90000 a', 'Syntax error end of input at line 1, column 20: unterminated comment.'];
         yield 'unterminated optimizer hint' => ['SELECT /*+ a', 'Syntax error end of input at line 1, column 13: unterminated comment.'];
+        yield 'unterminated quoted hexadecimal' => ["SELECT x'4a", "Syntax error near ''4a' at line 1, column 9: unterminated string."];
+        yield 'backslash in a quoted hexadecimal' => ["SELECT x'4\\a'", "Syntax error near 'x'4\\a'' at line 1, column 8: invalid hexadecimal literal."];
         yield 'odd number of hexadecimal digits' => ["SELECT x'abc'", "Syntax error near 'x'abc'' at line 1, column 8: invalid hexadecimal literal."];
         yield 'letter in a hexadecimal string' => ["SELECT x'zz'", "Syntax error near 'x'zz'' at line 1, column 8: invalid hexadecimal literal."];
         yield 'digit in a bit string' => ["SELECT b'012'", "Syntax error near 'b'012'' at line 1, column 8: invalid bit literal."];
