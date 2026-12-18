@@ -2,7 +2,7 @@
 
 namespace ShipMonk\MySqlParser\Ast\Ddl\Alter;
 
-use ShipMonk\MySqlParser\Ast\QualifiedName;
+use ShipMonk\MySqlParser\Ast\TableName;
 
 /**
  * `RENAME [TO | AS | =] new_name`
@@ -13,13 +13,13 @@ final class RenameTable extends AlterAction
 {
 
     public function __construct(
-        public readonly QualifiedName $newName,
+        public readonly TableName $newName,
     )
     {
     }
 
     /**
-     * @return list<QualifiedName>
+     * @return list<TableName>
      */
     public function getChildren(): array
     {

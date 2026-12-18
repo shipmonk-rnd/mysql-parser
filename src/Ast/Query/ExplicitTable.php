@@ -2,7 +2,7 @@
 
 namespace ShipMonk\MySqlParser\Ast\Query;
 
-use ShipMonk\MySqlParser\Ast\QualifiedName;
+use ShipMonk\MySqlParser\Ast\TableName;
 
 /**
  * `TABLE name`
@@ -13,13 +13,13 @@ final class ExplicitTable extends QueryBody
 {
 
     public function __construct(
-        public readonly QualifiedName $table,
+        public readonly TableName $table,
     )
     {
     }
 
     /**
-     * @return list<QualifiedName>
+     * @return list<TableName>
      */
     public function getChildren(): array
     {

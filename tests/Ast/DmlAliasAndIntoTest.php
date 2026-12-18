@@ -7,7 +7,6 @@ use ShipMonk\MySqlParser\Ast\Expression\Identifier;
 use ShipMonk\MySqlParser\Ast\Expression\Literal;
 use ShipMonk\MySqlParser\Ast\Expression\LiteralType;
 use ShipMonk\MySqlParser\Ast\Expression\UserVariable;
-use ShipMonk\MySqlParser\Ast\QualifiedName;
 use ShipMonk\MySqlParser\Ast\Query\IntoClause;
 use ShipMonk\MySqlParser\Ast\Query\IntoDumpfile;
 use ShipMonk\MySqlParser\Ast\Query\IntoOutfile;
@@ -18,6 +17,7 @@ use ShipMonk\MySqlParser\Ast\Query\LockStrength;
 use ShipMonk\MySqlParser\Ast\Statement\DeleteStatement;
 use ShipMonk\MySqlParser\Ast\Statement\InsertStatement;
 use ShipMonk\MySqlParser\Ast\Statement\SelectStatement;
+use ShipMonk\MySqlParser\Ast\TableName;
 use ShipMonk\MySqlParser\MySqlParser;
 use function array_map;
 
@@ -155,7 +155,7 @@ final class DmlAliasAndIntoTest extends TestCase
         [$update, $share] = $statement->query->locking;
 
         self::assertSame(LockStrength::Update, $update->strength);
-        self::assertSame(['t', 's.u'], array_map(static fn (QualifiedName $table): string => $table->getFullName(), $update->tables));
+        self::assertSame(['t', 's.u'], array_map(static fn (TableName $table): string => $table->getFullName(), $update->tables));
         self::assertSame(LockedRowsAction::SkipLocked, $update->lockedRows);
         self::assertSame('FOR UPDATE OF t, s.u SKIP LOCKED', $update->getSql());
 
@@ -169,8 +169,8 @@ final class DmlAliasAndIntoTest extends TestCase
         self::assertSame('LOCK IN SHARE MODE', $shareMode->getSql());
 
         $wildcard = (new MySqlParser())->parseSingleStatement('SELECT * FROM t FOR UPDATE OF s.t.*, u . *')->find(LockingClause::class)[0];
-        self::assertSame(['s.t', 'u'], array_map(static fn (QualifiedName $table): string => $table->getFullName(), $wildcard->tables));
-        self::assertSame(['s.t', 'u'], array_map(static fn (QualifiedName $table): string => $table->getSql(), $wildcard->tables));
+        self::assertSame(['s.t', 'u'], array_map(static fn (TableName $table): string => $table->getFullName(), $wildcard->tables));
+        self::assertSame(['s.t', 'u'], array_map(static fn (TableName $table): string => $table->getSql(), $wildcard->tables));
     }
 
     private static function parseDelete(string $sql): DeleteStatement

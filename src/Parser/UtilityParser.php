@@ -191,7 +191,7 @@ final class UtilityParser
                 $tokens->expectAnyKeyword('TABLES', 'TABLE');
                 $tables = [];
                 do {
-                    $tables[] = $this->session->queries->parseQualifiedName();
+                    $tables[] = $this->session->queries->parseTableName();
                     $this->session->queries->tryParseAlias(allowString: false);
                     if ($tokens->tryKeyword('READ')) {
                         $tokens->tryKeyword('LOCAL');
@@ -548,7 +548,7 @@ final class UtilityParser
             throw $tokens->error('expected statement');
         }
 
-        $parts = [$this->session->queries->parseQualifiedName()];
+        $parts = [$this->session->queries->parseTableName()];
         // opt_describe_column: a column name, or a string, hexadecimal or bit literal with a pattern
         if ($tokens->isType(TokenType::String) || $tokens->isType(TokenType::HexLiteral) || $tokens->isType(TokenType::BitLiteral)) {
             $parts[] = $this->session->queries->parseTextString();

@@ -16,6 +16,7 @@ foreach ($statement->find(Placeholder::class) as $placeholder) {
 - The nodes are in the order of the source text. A node comes before the nodes below it.
 - The node itself is a part of the search: `$where->find(Identifier::class)` also works when the whole `$where` is one identifier.
 - An abstract class finds all its subclasses, for example `Expression::class`.
+- A class that is not a node class causes a `LogicException`, also a class that does not exist.
 - `FunctionCall::class` finds every call of a function, see [Function calls](#function-calls).
 - `find()` sees only what the AST holds. In a `GenericStatement`, it searches `$parts`: the expressions, queries, names, data types and statements that the parser read. A statement with `$isChecked === false` has no parts, see [What the parser knows](../README.md#what-the-parser-knows).
 - The content and the order of `GenericStatement::$parts` can change in a new version. Find a part by its class, not by its position.
@@ -25,7 +26,28 @@ In `SET`, each assignment is a `VariableAssignment` with its target and its valu
 
 Account statements, for example `CREATE USER`, `ALTER USER` and `SET PASSWORD`, keep passwords as written. `Password::$value` holds the decoded text of the string, and `getSql()` of the statement contains the password too. The hash of `IDENTIFIED WITH plugin AS '...'` and the challenge response of `FINISH REGISTRATION` are `AuthenticationString` nodes. Remove these secrets before you write a statement to a log: replace the source range of each `Password` and `AuthenticationString` node, which `find()` gives. A syntax error quotes only the source text, so it does not show more than the statement itself.
 
-`find(TableName::class)` returns the tables of `FROM`, `JOIN` and `UPDATE`. It also returns references to a common table expression, because they look the same. The target table of `INSERT`, `DELETE` and table definitions is not in the result, because it is a `QualifiedName`.
+`find(TableName::class)` returns every table name and view name that the AST holds. Examples are the names in `FROM`, `JOIN`, `INSERT`, `DELETE`, `REFERENCES` and table definitions. Some table names are not in the result:
+
+- A statement that the parser recognizes by its leading keywords only has no parts. Examples are `LOAD DATA` and `LOAD XML ... INTO TABLE t`, `HANDLER t` and `FLUSH TABLES t`.
+- The table part of a column reference (`t.a`, `t.*`) is not a `TableName`.
+
+Some names in the result are not table names:
+
+- A reference to a common table expression is a `TableName`, because the parser cannot see a difference.
+- Some places accept a table or an alias. There, the result also contains the alias. These places are the targets of a multi-table `DELETE`, `FOR UPDATE OF` and `FOR SHARE OF`.
+
+In `SHOW COLUMNS FROM t FROM s` and `SHOW INDEX FROM t FROM s`, the `TableName` is `t` without a schema. The statement keeps `s` in `$database`, and the server uses it in place of the schema.
+
+The names of procedures, functions, triggers and events are `StoredProgramName` nodes. MySQL calls these objects stored programs. The AST keeps a `StoredProgramName` in these statements:
+
+- `CALL`
+- `CREATE`, `ALTER` and `DROP` of a procedure, a function, a trigger or an event
+- `SHOW CREATE` and `SHOW ... CODE`
+- `GRANT` and `REVOKE` with `ON PROCEDURE` or `ON FUNCTION`
+
+A function call in an expression, for example `SELECT s.f(1)`, is a `PlainFunctionCall`. It keeps the schema and the name as the strings `$schema` and `$name`.
+
+`TableName` and `StoredProgramName` extend `ObjectName`. `find(ObjectName::class)` returns the nodes of both classes.
 
 For a walk with your own rules, use `getChildren()`. It returns the nodes directly below a node as `list<Node>`. This example finds the aggregates of a query. It does not go into subqueries, and it skips an aggregate with `OVER`, because that is a window function:
 

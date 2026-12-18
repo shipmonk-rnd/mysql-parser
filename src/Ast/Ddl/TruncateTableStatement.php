@@ -2,9 +2,9 @@
 
 namespace ShipMonk\MySqlParser\Ast\Ddl;
 
-use ShipMonk\MySqlParser\Ast\QualifiedName;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
 use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
+use ShipMonk\MySqlParser\Ast\TableName;
 
 /**
  * @api
@@ -13,14 +13,14 @@ final class TruncateTableStatement extends Statement
 {
 
     public function __construct(
-        public readonly QualifiedName $table,
+        public readonly TableName $table,
     )
     {
         parent::__construct(StatementKind::TruncateTable);
     }
 
     /**
-     * @return list<QualifiedName>
+     * @return list<TableName>
      */
     public function getChildren(): array
     {

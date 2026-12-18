@@ -2,7 +2,7 @@
 
 namespace ShipMonk\MySqlParser\Ast\Statement;
 
-use ShipMonk\MySqlParser\Ast\QualifiedName;
+use ShipMonk\MySqlParser\Ast\TableName;
 
 /**
  * `CHECKSUM TABLE table, ... [QUICK | EXTENDED]`
@@ -13,8 +13,8 @@ final class ChecksumTableStatement extends TableMaintenanceStatement
 {
 
     /**
-     * @param non-empty-list<QualifiedName> $tables
-     * @param ChecksumMethod|null           $method null when not given
+     * @param non-empty-list<TableName> $tables
+     * @param ChecksumMethod|null       $method null when not given
      */
     public function __construct(
         array $tables,

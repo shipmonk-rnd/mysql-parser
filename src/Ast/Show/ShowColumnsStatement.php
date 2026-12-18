@@ -2,7 +2,7 @@
 
 namespace ShipMonk\MySqlParser\Ast\Show;
 
-use ShipMonk\MySqlParser\Ast\QualifiedName;
+use ShipMonk\MySqlParser\Ast\TableName;
 
 /**
  * `SHOW [EXTENDED] [FULL] {COLUMNS | FIELDS} {FROM | IN} table [{FROM | IN} database] [LIKE ... | WHERE ...]`
@@ -18,7 +18,7 @@ final class ShowColumnsStatement extends ShowStatement
     public function __construct(
         public readonly bool $extended,
         public readonly bool $full,
-        public readonly QualifiedName $table,
+        public readonly TableName $table,
         public readonly ?string $database,
         public readonly ?ShowFilter $filter,
     )
@@ -27,7 +27,7 @@ final class ShowColumnsStatement extends ShowStatement
     }
 
     /**
-     * @return list<QualifiedName|ShowFilter>
+     * @return list<TableName|ShowFilter>
      */
     public function getChildren(): array
     {
