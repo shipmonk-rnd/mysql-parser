@@ -257,7 +257,11 @@ final class ShowParser
                 return new ShowDiagnosticsStatement($type, $this->tryParseLimit());
 
             case 'COUNT':
-                $tokens->next();
+                $count = $tokens->next();
+                // COUNT is a keyword only when `(` follows it directly
+                if ($tokens->peek()->offset !== $count->offset + strlen($count->text)) {
+                    throw $tokens->error("expected '(' directly after COUNT");
+                }
                 $tokens->expectSymbol('(');
                 $tokens->expectSymbol('*');
                 $tokens->expectSymbol(')');
