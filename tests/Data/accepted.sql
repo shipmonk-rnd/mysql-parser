@@ -74,6 +74,12 @@ SELECT a COLLATE utf8mb4_bin, `my db`.`my func`(a, b), db.f(), my_function(a AS 
 ;
 SELECT @user_var, @`quoted var`, @'string var', @a := 1, @@sql_mode, @@global.max_connections, @@session.autocommit, @@local.sort_buffer_size, @@`sql_mode`
 ;
+SELECT @ a, @ 'b', @a. c, @1.5, @.a, @é, @, @"d" FROM t
+;
+SELECT @ := 1
+;
+SELECT @@global.'a', @@session."b".c, @@persist, @@global.local, @@a.local
+;
 SELECT a FROM t1 JOIN t2 ON t1.id = t2.id INNER JOIN t3 USING (id) CROSS JOIN t4 STRAIGHT_JOIN t5 ON 1 LEFT JOIN t6 ON t6.a = t1.a LEFT OUTER JOIN t7 USING (a, b) RIGHT JOIN t8 ON TRUE NATURAL JOIN t9 NATURAL LEFT OUTER JOIN t10 NATURAL RIGHT JOIN t11
 ;
 SELECT a FROM t1 JOIN t2 JOIN t3 ON t2.id = t3.id ON t1.id = t2.id
@@ -876,6 +882,8 @@ CREATE DEFINER = CURRENT_USER() PROCEDURE p() SELECT 1
 CREATE DEFINER = root@ VIEW v AS SELECT 1
 ;
 CREATE DEFINER = 'a\'b'@'h' VIEW v AS SELECT 1
+;
+CREATE DEFINER = root@1.2.3.4 VIEW v AS SELECT 1
 ;
 CREATE DEFINER = `r`@`h` PROCEDURE p() SELECT 1
 ;

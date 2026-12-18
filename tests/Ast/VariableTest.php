@@ -64,6 +64,25 @@ final class VariableTest extends TestCase
         self::assertSame(['@@persist.x', '@@SESSION.y', '@@z', '@@a b', '@@hot.key_buffer_size'], array_map(self::describe(...), $variables));
     }
 
+    public function testNameDirectlyAfterAt(): void
+    {
+        // the server reads only the characters directly after `@` as the name: `@ a` is the variable `@` with the alias `a`
+        $statement = (new MySqlParser())->parseSingleStatement("SELECT @ a, @ 'b', @a. c, @1.5, @.a, @ FROM t");
+
+        self::assertSame(
+            ['@', '@', '@a.', '@1.5', '@.a', '@'],
+            array_map(static fn (UserVariable $variable): string => $variable->getSql(), $statement->find(UserVariable::class)),
+        );
+        self::assertSame(['', '', 'a.', '1.5', '.a', ''], array_map(static fn (UserVariable $variable): string => $variable->name, $statement->find(UserVariable::class)));
+    }
+
+    public function testNameAfterScopeOfSystemVariable(): void
+    {
+        $variables = (new MySqlParser())->parseSingleStatement("SELECT @@global.'a', @@session.\"b\".c, @@persist, @@global.local, @@a.local")->find(SystemVariable::class);
+
+        self::assertSame(['@@GLOBAL.a', '@@SESSION.b.c', '@@persist', '@@GLOBAL.local', '@@a.local'], array_map(self::describe(...), $variables));
+    }
+
     public function testUserVariableNameIsDecoded(): void
     {
         $variables = (new MySqlParser())->parseSingleStatement("SET @'x\\'y' = 1, @\"a\"\"b\" = 2, @`c``d` = 3")->find(UserVariable::class);

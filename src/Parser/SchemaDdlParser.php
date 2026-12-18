@@ -384,15 +384,7 @@ final class SchemaDdlParser
         }
 
         $user = $tokens->expectIdentifierOrString('user name');
-        $host = null;
-        $hostToken = $tokens->tryType(TokenType::UserVariable);
-        if ($hostToken !== null) {
-            // the lexer reads @host as a user variable token
-            $host = TokenStream::nameAfterAt($hostToken);
-        } elseif ($tokens->trySymbol('@')) {
-            // `name@` without a host name: the server reads an empty host
-            $host = '';
-        }
+        $host = $tokens->isSymbol('@') ? $tokens->expectAtAndName() : null;
 
         return $tokens->locate(new AccountName($user, $host), $start);
     }

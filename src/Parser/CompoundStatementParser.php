@@ -6,7 +6,6 @@ use ShipMonk\MySqlParser\Ast\Expression\Expression;
 use ShipMonk\MySqlParser\Ast\Expression\Identifier;
 use ShipMonk\MySqlParser\Ast\Expression\Literal;
 use ShipMonk\MySqlParser\Ast\Expression\LiteralType;
-use ShipMonk\MySqlParser\Ast\Expression\UserVariable;
 use ShipMonk\MySqlParser\Ast\Node;
 use ShipMonk\MySqlParser\Ast\Statement\DiagnosticsAssignment;
 use ShipMonk\MySqlParser\Ast\Statement\DiagnosticsItem;
@@ -397,11 +396,9 @@ final class CompoundStatementParser
 
         do {
             $assignmentStart = $tokens->getPosition();
-            $variable = $tokens->tryType(TokenType::UserVariable);
-            $target = $tokens->locate(
-                $variable !== null ? new UserVariable(ExpressionParser::userVariableName($variable)) : new Identifier([$tokens->expectIdentifier('variable')]),
-                $assignmentStart,
-            );
+            $target = $tokens->isSingleAt()
+                ? $this->session->expressions->parseUserVariable()
+                : $tokens->locate(new Identifier([$tokens->expectIdentifier('variable')]), $assignmentStart);
             $tokens->expectSymbol('=');
             $item = DiagnosticsItem::from($isCondition
                 ? $tokens->expectAnyKeyword('RETURNED_SQLSTATE', ...self::CONDITION_INFORMATION_ITEMS)

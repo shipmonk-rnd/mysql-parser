@@ -546,6 +546,10 @@ EXECUTE stmt USING 1
 ;
 EXECUTE s USING @@a
 ;
+EXECUTE s USING @a , @ b
+;
+CREATE DEFINER = root@@localhost VIEW v AS SELECT 1
+;
 EXECUTE s USING 1
 ;
 DEALLOCATE stmt
@@ -756,6 +760,28 @@ SELECT 1 /*!99999 x
 ;
 SELECT @@ a
 ;
+SELECT 1 INTO @ a
+;
+SELECT @a . b
+;
+SELECT @ a.b
+;
+SELECT @'a'.b
+;
+SELECT @a@b
+;
+SELECT @@/*c*/global.a
+;
+SELECT @@'a'
+;
+SELECT @@global
+;
+SELECT @@select
+;
+SELECT @@global.local.a
+;
+SELECT @@global.'a'.'b'
+;
 SELECT @@`global`.sort_buffer_size
 ;
 SELECT @@hot.key_buffer_size.z
@@ -775,6 +801,10 @@ SET DEFAULT = 1
 SET @@`global`.sort_buffer_size = 1
 ;
 SET @@hot.key_buffer_size.z = 1
+;
+SET @@global.'a' = 1
+;
+SET @@global = 1
 ;
 SET PERSIST TRANSACTION READ WRITE, a = 1
 ;

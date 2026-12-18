@@ -222,8 +222,8 @@ final class UtilityParser
                 $tokens->next();
                 $tokens->expectIdentifier('statement name');
                 $tokens->expectKeyword('FROM');
-                if ($tokens->isType(TokenType::UserVariable)) {
-                    $source = $this->parseUserVariable();
+                if ($tokens->isSingleAt()) {
+                    $source = $this->session->expressions->parseUserVariable();
                 } elseif ($tokens->isType(TokenType::String)) {
                     $sourceStart = $tokens->getPosition();
                     $source = $tokens->locate(new Literal(LiteralType::String, TokenStream::stringValue($tokens->next())), $sourceStart);
@@ -239,7 +239,7 @@ final class UtilityParser
                 $variables = [];
                 if ($tokens->tryKeyword('USING')) {
                     do {
-                        $variables[] = $this->parseUserVariable();
+                        $variables[] = $this->session->expressions->parseUserVariable();
                     } while ($tokens->trySymbol(','));
                 }
 
@@ -547,18 +547,6 @@ final class UtilityParser
         }
 
         return $tokens->locate(new GenericStatement(StatementKind::Describe, isChecked: true, parts: $parts), $start);
-    }
-
-    /**
-     * @throws SqlSyntaxException
-     */
-    private function parseUserVariable(): UserVariable
-    {
-        $tokens = $this->tokens;
-        $start = $tokens->getPosition();
-        $token = $tokens->expectType(TokenType::UserVariable, 'user variable');
-
-        return $tokens->locate(new UserVariable(ExpressionParser::userVariableName($token)), $start);
     }
 
     /**

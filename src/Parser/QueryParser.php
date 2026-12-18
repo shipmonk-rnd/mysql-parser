@@ -11,7 +11,6 @@ use ShipMonk\MySqlParser\Ast\Expression\Literal;
 use ShipMonk\MySqlParser\Ast\Expression\LiteralType;
 use ShipMonk\MySqlParser\Ast\Expression\Placeholder;
 use ShipMonk\MySqlParser\Ast\Expression\Subquery;
-use ShipMonk\MySqlParser\Ast\Expression\UserVariable;
 use ShipMonk\MySqlParser\Ast\QualifiedName;
 use ShipMonk\MySqlParser\Ast\Query\CommonTableExpression;
 use ShipMonk\MySqlParser\Ast\Query\DerivedTable;
@@ -546,13 +545,9 @@ final class QueryParser
         $variables = [];
         do {
             $variableStart = $tokens->getPosition();
-            $userVariable = $tokens->tryType(TokenType::UserVariable);
-            $variables[] = $tokens->locate(
-                $userVariable !== null
-                    ? new UserVariable(ExpressionParser::userVariableName($userVariable))
-                    : new Identifier([$tokens->expectIdentifierOrString('variable')]),
-                $variableStart,
-            );
+            $variables[] = $tokens->isSingleAt()
+                ? $this->session->expressions->parseUserVariable()
+                : $tokens->locate(new Identifier([$tokens->expectIdentifierOrString('variable')]), $variableStart);
         } while ($tokens->trySymbol(','));
 
         return $tokens->locate(new IntoVariables($variables), $start);

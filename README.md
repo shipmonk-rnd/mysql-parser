@@ -126,8 +126,6 @@ Outside of the repository, we compare the parser with the server on the statemen
 
 Most of the 327 statements are of a kind that the parser recognizes by its leading keywords only.
 
-Known difference: the server accepts a space after the `@` of a user variable (`SELECT @ a`), the parser does not.
-
 ## Backward compatibility
 
 The public API is the classes with the `@api` tag: `MySqlParser`, `SqlSyntaxException`, `SqlPrinter` and the classes in `Ast`. All other classes can change in any version.

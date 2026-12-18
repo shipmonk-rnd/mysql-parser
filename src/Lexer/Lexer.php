@@ -34,6 +34,11 @@ final class Lexer
         . "\xc0\xc1\xc2\xc3\xc4\xc5\xc6\xc7\xc8\xc9\xca\xcb\xcc\xcd\xce\xcf\xd0\xd1\xd2\xd3\xd4\xd5\xd6\xd7\xd8\xd9\xda\xdb\xdc\xdd\xde\xdf"
         . "\xe0\xe1\xe2\xe3\xe4\xe5\xe6\xe7\xe8\xe9\xea\xeb\xec\xed\xee\xef\xf0\xf1\xf2\xf3\xf4\xf5\xf6\xf7\xf8\xf9\xfa\xfb\xfc\xfd\xfe\xff";
 
+    /**
+     * Characters of a name directly after `@`: the identifier characters and the dot
+     */
+    private const NAME_AFTER_AT_CHARS = self::IDENTIFIER_CHARS . '.';
+
     private const DIGITS = '0123456789';
 
     private const HEX_DIGITS = '0123456789abcdefABCDEF';
@@ -190,13 +195,25 @@ final class Lexer
             }
 
             if ($char === '@') {
-                $token = $this->readVariable($sql, $position, $length);
-                if ($token !== null) {
-                    $previous = $token;
-                    $tokens[] = $token;
-                    $position += strlen($token->text);
-                    continue;
+                // The server reads `@` alone. After `@@` comes the name of a system variable. After `@` and a quote comes a quoted name.
+                // Otherwise the characters directly after `@` are a name, also when they are digits or dots: `@1.5`, `@a.b`.
+                $previous = new Token(TokenType::Symbol, '@', '@', $start);
+                $tokens[] = $previous;
+                $position++;
+                $next = $position < $length ? $sql[$position] : '';
+                if ($next === '@') {
+                    $previous = new Token(TokenType::Symbol, '@', '@', $position);
+                    $tokens[] = $previous;
+                    $position++;
+                } elseif ($next !== "'" && $next !== '"' && $next !== '`') {
+                    $nameLength = strspn($sql, self::NAME_AFTER_AT_CHARS, $position);
+                    if ($nameLength > 0) {
+                        $previous = new Token(TokenType::NameAfterAt, substr($sql, $position, $nameLength), '', $position);
+                        $tokens[] = $previous;
+                        $position += $nameLength;
+                    }
                 }
+                continue;
             }
 
             if ($char === '?') {
@@ -221,6 +238,13 @@ final class Lexer
                 && $previous->type === TokenType::Symbol
                 && $previous->text === '.'
                 && $previous->offset === $position - 1;
+            // the name of a system variable directly after `@@` is a word, also when it starts with a digit
+            $afterAtAt = $previous !== null
+                && $previous->type === TokenType::Symbol
+                && $previous->text === '@'
+                && $previous->offset === $position - 1
+                && $position >= 2
+                && $sql[$position - 2] === '@';
 
             if ($char === '.' && $position + 1 < $length && strspn($sql, self::DIGITS, $position + 1, 1) === 1 && !$this->isIdentifierBefore($tokens, $position)) {
                 $position = $this->readNumberTail($sql, $position, $length, $type);
@@ -242,7 +266,7 @@ final class Lexer
                 $word = substr($sql, $position, $wordLength);
                 $next = $position + $wordLength < $length ? $sql[$position + $wordLength] : '';
 
-                if (!$afterDot) {
+                if (!$afterDot && !$afterAtAt) {
                     if ($next === "'" && $wordLength === 1) {
                         $prefix = $char;
                         if ($prefix === 'x' || $prefix === 'X' || $prefix === 'b' || $prefix === 'B' || $prefix === 'n' || $prefix === 'N') {
@@ -439,40 +463,6 @@ final class Lexer
         }
 
         throw SqlSyntaxException::create("unterminated {$what}", $sql, $start);
-    }
-
-    /**
-     * @throws SqlSyntaxException
-     */
-    private function readVariable(
-        string $sql,
-        int $position,
-        int $length,
-    ): ?Token
-    {
-        $start = $position;
-
-        if ($position + 1 < $length && $sql[$position + 1] === '@') {
-            if (preg_match('~\G@@(?:`[^`]+`|[a-zA-Z0-9_$]+)(?:\.(?:`[^`]+`|[a-zA-Z0-9_$]+)){0,2}~', $sql, $match, 0, $position) === 1) {
-                return new Token(TokenType::SystemVariable, $match[0], '', $start);
-            }
-
-            return null;
-        }
-
-        $next = $position + 1 < $length ? $sql[$position + 1] : '';
-
-        if ($next === "'" || $next === '"' || $next === '`') {
-            $end = $this->skipQuoted($sql, $position + 1, $length, $next, backslashEscapes: $next !== '`', what: 'variable name');
-
-            return new Token(TokenType::UserVariable, substr($sql, $start, $end - $start), '', $start);
-        }
-
-        if (preg_match('~\G@[a-zA-Z0-9_.$\x80-\xff]+~', $sql, $match, 0, $position) === 1) {
-            return new Token(TokenType::UserVariable, $match[0], '', $start);
-        }
-
-        return null;
     }
 
     /**
