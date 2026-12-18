@@ -264,6 +264,13 @@ final class LexerTest extends TestCase
         yield 'name: quoted name before a dot' => ['`s`.select', ['QuotedIdentifier `s` @0', 'Symbol . @3', 'Word select @4 {}']];
     }
 
+    public function testFragmentCanEndInsideVersionComment(): void
+    {
+        $tokens = (new Lexer())->tokenize('1 /*!80000 + 2', isFragment: true);
+
+        self::assertSame(['Integer 1 @0', 'Symbol + @11', 'Integer 2 @13', 'End  @14'], array_map(self::describe(...), $tokens));
+    }
+
     #[DataProvider('provideErrors')]
     public function testError(
         string $sql,

@@ -109,11 +109,15 @@ final class Lexer
     ];
 
     /**
+     * @param bool $isFragment the text is a part of a statement, thus a version comment can be open at its end
      * @return list<Token> the last token is always of type End
      *
      * @throws SqlSyntaxException
      */
-    public function tokenize(string $sql): array
+    public function tokenize(
+        string $sql,
+        bool $isFragment = false,
+    ): array
     {
         $tokens = [];
         $length = strlen($sql);
@@ -269,7 +273,7 @@ final class Lexer
                             // a hexadecimal or bit string ends at the next quote: it has no escapes and no doubled quotes
                             $position = $prefix === 'n' || $prefix === 'N'
                                 ? $this->skipQuoted($sql, $position + 1, $length, "'", backslashEscapes: true, what: 'string')
-                                : $this->skipToQuote($sql, $position + 1, $length);
+                                : $this->skipToQuote($sql, $position + 1);
                             $text = substr($sql, $start, $position - $start);
                             $type = match ($prefix) {
                                 'x', 'X' => TokenType::HexLiteral,
@@ -339,7 +343,7 @@ final class Lexer
             throw SqlSyntaxException::create('unexpected character', $sql, $position);
         }
 
-        if ($inExecutableComment) {
+        if ($inExecutableComment && !$isFragment) {
             throw SqlSyntaxException::create('unterminated comment', $sql, $length);
         }
 
@@ -436,7 +440,6 @@ final class Lexer
     private function skipToQuote(
         string $sql,
         int $position,
-        int $length,
     ): int
     {
         $end = strpos($sql, "'", $position + 1);
