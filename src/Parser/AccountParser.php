@@ -61,6 +61,7 @@ use ShipMonk\MySqlParser\Ast\AccountName;
 use ShipMonk\MySqlParser\Ast\CurrentUserAccount;
 use ShipMonk\MySqlParser\Ast\QualifiedName;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
+use ShipMonk\MySqlParser\Ast\TableName;
 use ShipMonk\MySqlParser\Lexer\TokenType;
 use ShipMonk\MySqlParser\SqlSyntaxException;
 use function array_column;
@@ -180,7 +181,7 @@ final class AccountParser
         $privileges ??= $this->toPrivileges($items);
         $tokens->expectKeyword('ON');
         $objectType = $this->parsePrivilegeObjectType($privileges);
-        $level = $this->parsePrivilegeLevel();
+        $level = $this->parsePrivilegeLevel($objectType);
         $tokens->expectKeyword('TO');
         $to = $this->parseUserList();
         $withGrantOption = $tokens->tryKeywords('WITH', 'GRANT', 'OPTION');
@@ -226,7 +227,7 @@ final class AccountParser
         $privileges ??= $this->toPrivileges($items);
         $tokens->expectKeyword('ON');
         $objectType = $this->parsePrivilegeObjectType($privileges);
-        $level = $this->parsePrivilegeLevel();
+        $level = $this->parsePrivilegeLevel($objectType);
         [$from, $ignoreUnknownUser] = $this->parseRevokeFrom();
 
         return $tokens->locate(new RevokePrivilegesStatement($ifExists, $privileges, $objectType, $level, $from, $ignoreUnknownUser), $start);
@@ -647,7 +648,7 @@ final class AccountParser
      *
      * @throws SqlSyntaxException
      */
-    private function parsePrivilegeLevel(): PrivilegeLevel
+    private function parsePrivilegeLevel(?PrivilegeObjectType $objectType): PrivilegeLevel
     {
         $tokens = $this->tokens;
         $start = $tokens->getPosition();
@@ -662,15 +663,16 @@ final class AccountParser
         }
 
         $name = $tokens->expectIdentifier('schema or object name');
-        if (!$tokens->trySymbol('.')) {
-            $object = $tokens->locate(new QualifiedName(null, $name), $start);
-
-            return $tokens->locate(new ObjectPrivilegeLevel($object), $start);
+        $schema = null;
+        if ($tokens->trySymbol('.')) {
+            if ($tokens->trySymbol('*')) {
+                return $tokens->locate(new SchemaPrivilegeLevel($name), $start);
+            }
+            $schema = $name;
+            $name = $tokens->expectIdentifierAfterDot();
         }
-        if ($tokens->trySymbol('*')) {
-            return $tokens->locate(new SchemaPrivilegeLevel($name), $start);
-        }
-        $object = $tokens->locate(new QualifiedName($name, $tokens->expectIdentifierAfterDot()), $start);
+        $isTable = $objectType === null || $objectType === PrivilegeObjectType::Table;
+        $object = $tokens->locate($isTable ? new TableName($schema, $name) : new QualifiedName($schema, $name), $start);
 
         return $tokens->locate(new ObjectPrivilegeLevel($object), $start);
     }

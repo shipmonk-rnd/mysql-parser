@@ -3,7 +3,6 @@
 namespace ShipMonk\MySqlParserTests\Ast;
 
 use PHPUnit\Framework\TestCase;
-use ShipMonk\MySqlParser\Ast\QualifiedName;
 use ShipMonk\MySqlParser\Ast\Statement\AnalyzeTableStatement;
 use ShipMonk\MySqlParser\Ast\Statement\ChecksumMethod;
 use ShipMonk\MySqlParser\Ast\Statement\ChecksumTableStatement;
@@ -17,6 +16,7 @@ use ShipMonk\MySqlParser\Ast\Statement\TableMaintenanceOption;
 use ShipMonk\MySqlParser\Ast\Statement\TableMaintenanceStatement;
 use ShipMonk\MySqlParser\Ast\Statement\UpdateHistogram;
 use ShipMonk\MySqlParser\Ast\Statement\UpdateHistogramUsingData;
+use ShipMonk\MySqlParser\Ast\TableName;
 use ShipMonk\MySqlParser\MySqlParser;
 use ShipMonk\MySqlParser\SqlSyntaxException;
 use function array_map;
@@ -110,14 +110,14 @@ final class TableMaintenanceTest extends TestCase
         self::assertTrue($cache->isChecked);
         self::assertSame(StatementKind::TableMaintenance, $cache->kind);
         self::assertTrue($cache->returnsRowset());
-        self::assertSame(['t', 's.u'], array_map(static fn (QualifiedName $name): string => $name->getFullName(), $cache->find(QualifiedName::class)));
+        self::assertSame(['t', 's.u'], array_map(static fn (TableName $name): string => $name->getFullName(), $cache->find(TableName::class)));
 
         $load = $parser->parseSingleStatement('LOAD INDEX INTO CACHE t PARTITION (ALL) IGNORE LEAVES');
         self::assertInstanceOf(GenericStatement::class, $load);
         self::assertTrue($load->isChecked);
         self::assertSame(StatementKind::Load, $load->kind);
         self::assertTrue($load->returnsRowset());
-        self::assertCount(1, $load->find(QualifiedName::class));
+        self::assertCount(1, $load->find(TableName::class));
     }
 
     public function testTooManyBucketsAreRejected(): void
@@ -133,7 +133,7 @@ final class TableMaintenanceTest extends TestCase
      */
     private static function tableNames(TableMaintenanceStatement $statement): array
     {
-        return array_map(static fn (QualifiedName $name): string => $name->getFullName(), $statement->tables);
+        return array_map(static fn (TableName $name): string => $name->getFullName(), $statement->tables);
     }
 
 }

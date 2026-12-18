@@ -35,6 +35,7 @@ use ShipMonk\MySqlParser\Ast\Query\LineOptions;
 use ShipMonk\MySqlParser\Ast\Query\LockedRowsAction;
 use ShipMonk\MySqlParser\Ast\Query\LockingClause;
 use ShipMonk\MySqlParser\Ast\Query\LockStrength;
+use ShipMonk\MySqlParser\Ast\Query\NamedTable;
 use ShipMonk\MySqlParser\Ast\Query\OrderByItem;
 use ShipMonk\MySqlParser\Ast\Query\ParenthesizedQuery;
 use ShipMonk\MySqlParser\Ast\Query\ParenthesizedTableReference;
@@ -47,7 +48,6 @@ use ShipMonk\MySqlParser\Ast\Query\SetOperation;
 use ShipMonk\MySqlParser\Ast\Query\SetOperator;
 use ShipMonk\MySqlParser\Ast\Query\SetQuantifier;
 use ShipMonk\MySqlParser\Ast\Query\SortDirection;
-use ShipMonk\MySqlParser\Ast\Query\TableName;
 use ShipMonk\MySqlParser\Ast\Query\TableReference;
 use ShipMonk\MySqlParser\Ast\Query\TableValueConstructor;
 use ShipMonk\MySqlParser\Ast\Query\WindowFrame;
@@ -57,6 +57,7 @@ use ShipMonk\MySqlParser\Ast\Query\WindowFrameExclusion;
 use ShipMonk\MySqlParser\Ast\Query\WindowFrameUnit;
 use ShipMonk\MySqlParser\Ast\Query\WindowSpecification;
 use ShipMonk\MySqlParser\Ast\Query\WithClause;
+use ShipMonk\MySqlParser\Ast\TableName;
 use ShipMonk\MySqlParser\Lexer\TokenType;
 use ShipMonk\MySqlParser\SqlSyntaxException;
 use function substr;
@@ -277,7 +278,7 @@ final class QueryParser
         }
 
         if ($tokens->tryKeyword('TABLE')) {
-            return $tokens->locate(new ExplicitTable($this->parseQualifiedName()), $start);
+            return $tokens->locate(new ExplicitTable($this->parseTableName()), $start);
         }
 
         throw $tokens->error('expected SELECT');
@@ -671,7 +672,7 @@ final class QueryParser
                 $tables = [];
                 if ($tokens->tryKeyword('OF')) {
                     do {
-                        $tables[] = $this->parseQualifiedNameWithOptionalWildcard()[0];
+                        $tables[] = $this->parseTableNameWithOptionalWildcard()[0];
                     } while ($tokens->trySymbol(','));
                 }
                 $lockedRows = null;
@@ -878,11 +879,11 @@ final class QueryParser
     /**
      * table_ident_opt_wild: `name`, `schema.name`, `name.*` or `schema.name.*`
      *
-     * @return array{QualifiedName, bool} the name without the wildcard, and true when the wildcard is there
+     * @return array{TableName, bool} the name without the wildcard, and true when the wildcard is there
      *
      * @throws SqlSyntaxException
      */
-    public function parseQualifiedNameWithOptionalWildcard(): array
+    public function parseTableNameWithOptionalWildcard(): array
     {
         $tokens = $this->tokens;
         $start = $tokens->getPosition();
@@ -895,31 +896,56 @@ final class QueryParser
             $name = $tokens->expectIdentifierAfterDot();
         }
 
-        $qualifiedName = $tokens->locate(new QualifiedName($schema, $name), $start);
+        $tableName = $tokens->locate(new TableName($schema, $name), $start);
         $hasWildcard = $tokens->isSymbol('.') && $tokens->isSymbol('*', 1);
         if ($hasWildcard) {
             $tokens->skip(2);
         }
 
-        return [$qualifiedName, $hasWildcard];
+        return [$tableName, $hasWildcard];
     }
 
     /**
-     * table_ident: `name` or `schema.name`
+     * table_ident: `name` or `schema.name` of a table or a view
      *
      * @throws SqlSyntaxException
      */
-    public function parseQualifiedName(string $what = 'table name'): QualifiedName
+    public function parseTableName(string $what = 'table name'): TableName
+    {
+        $start = $this->tokens->getPosition();
+        [$schema, $name] = $this->parseSchemaAndName($what);
+
+        return $this->tokens->locate(new TableName($schema, $name), $start);
+    }
+
+    /**
+     * sp_name: `name` or `schema.name` of a routine, an event or a trigger
+     *
+     * @throws SqlSyntaxException
+     */
+    public function parseQualifiedName(string $what): QualifiedName
+    {
+        $start = $this->tokens->getPosition();
+        [$schema, $name] = $this->parseSchemaAndName($what);
+
+        return $this->tokens->locate(new QualifiedName($schema, $name), $start);
+    }
+
+    /**
+     * @return array{string|null, string}
+     *
+     * @throws SqlSyntaxException
+     */
+    private function parseSchemaAndName(string $what): array
     {
         $tokens = $this->tokens;
-        $start = $tokens->getPosition();
         $name = $tokens->expectIdentifier($what);
 
         if ($tokens->trySymbol('.')) {
-            return $tokens->locate(new QualifiedName($name, $tokens->expectIdentifierAfterDot()), $start);
+            return [$name, $tokens->expectIdentifierAfterDot()];
         }
 
-        return $tokens->locate(new QualifiedName(schema: null, name: $name), $start);
+        return [null, $name];
     }
 
     /**
@@ -1086,7 +1112,7 @@ final class QueryParser
             return $this->parseJsonTable();
         }
 
-        $name = $this->parseQualifiedName();
+        $table = $this->parseTableName();
 
         $partitions = [];
         if ($tokens->tryKeyword('PARTITION')) {
@@ -1096,7 +1122,7 @@ final class QueryParser
         $alias = $this->tryParseAlias(allowString: false);
         $indexHints = $this->parseIndexHints();
 
-        return $tokens->locate(new TableName($name, $alias, $partitions, $indexHints), $start);
+        return $tokens->locate(new NamedTable($table, $alias, $partitions, $indexHints), $start);
     }
 
     /**

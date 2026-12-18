@@ -18,6 +18,7 @@ use ShipMonk\MySqlParser\Ast\Query\QueryExpression;
 use ShipMonk\MySqlParser\Ast\Statement\GenericStatement;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
 use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
+use ShipMonk\MySqlParser\Ast\TableName;
 use ShipMonk\MySqlParser\Lexer\TokenType;
 use ShipMonk\MySqlParser\SqlSyntaxException;
 use function hexdec;
@@ -92,7 +93,7 @@ final class SchemaDdlParser
             $tokens->expectAnyKeyword('BEFORE', 'AFTER');
             $tokens->expectAnyKeyword('INSERT', 'UPDATE', 'DELETE');
             $tokens->expectKeyword('ON');
-            $parts[] = $this->session->queries->parseQualifiedName();
+            $parts[] = $this->session->queries->parseTableName();
             $tokens->expectKeywords('FOR', 'EACH', 'ROW');
             if ($tokens->tryAnyKeyword('FOLLOWS', 'PRECEDES') !== null) {
                 $tokens->expectIdentifierOrString('trigger name');
@@ -305,7 +306,7 @@ final class SchemaDdlParser
             $this->session->tableDdl->tryIfExists();
             $views = [];
             do {
-                $views[] = $this->session->queries->parseQualifiedName('view name');
+                $views[] = $this->session->queries->parseTableName('view name');
             } while ($tokens->trySymbol(','));
             $tokens->tryAnyKeyword('RESTRICT', 'CASCADE');
 
@@ -403,14 +404,14 @@ final class SchemaDdlParser
     /**
      * `name [(columns)] AS query [WITH [CASCADED | LOCAL] CHECK OPTION]`
      *
-     * @return array{QualifiedName, list<string>, QueryExpression, ViewCheckOption|null}
+     * @return array{TableName, list<string>, QueryExpression, ViewCheckOption|null}
      *
      * @throws SqlSyntaxException
      */
     private function parseViewTail(): array
     {
         $tokens = $this->tokens;
-        $view = $this->session->queries->parseQualifiedName('view name');
+        $view = $this->session->queries->parseTableName('view name');
         $columns = $tokens->isSymbol('(') ? $this->session->queries->parseIdentifierList() : [];
         $tokens->expectKeyword('AS');
         $query = $this->session->queries->parseQueryExpression();

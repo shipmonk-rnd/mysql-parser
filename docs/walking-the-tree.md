@@ -25,7 +25,7 @@ In `SET`, each assignment is a `VariableAssignment` with its target and its valu
 
 Account statements, for example `CREATE USER`, `ALTER USER` and `SET PASSWORD`, keep passwords as written. `Password::$value` holds the decoded text of the string, and `getSql()` of the statement contains the password too. The hash of `IDENTIFIED WITH plugin AS '...'` and the challenge response of `FINISH REGISTRATION` are `AuthenticationString` nodes. Remove these secrets before you write a statement to a log: replace the source range of each `Password` and `AuthenticationString` node, which `find()` gives. A syntax error quotes only the source text, so it does not show more than the statement itself.
 
-`find(TableName::class)` returns the tables of `FROM`, `JOIN` and `UPDATE`. It also returns references to a common table expression, because they look the same. The target table of `INSERT`, `DELETE` and table definitions is not in the result, because it is a `QualifiedName`.
+`find(TableName::class)` returns every table name and view name of the statement, for example in `FROM`, `JOIN`, `INSERT`, `DELETE`, `REFERENCES` and table definitions. It also returns references to a common table expression, because they look the same. Where the grammar accepts a table or an alias, the result also contains the alias: the targets of a multi-table `DELETE` and the names after `FOR UPDATE OF`. The names of procedures, functions, events and triggers are `QualifiedName` nodes.
 
 For a walk with your own rules, use `getChildren()`. It returns the nodes directly below a node as `list<Node>`. This example finds the aggregates of a query. It does not go into subqueries, and it skips an aggregate with `OVER`, because that is a window function:
 

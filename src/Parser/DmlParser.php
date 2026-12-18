@@ -3,7 +3,6 @@
 namespace ShipMonk\MySqlParser\Parser;
 
 use ShipMonk\MySqlParser\Ast\Expression\Identifier;
-use ShipMonk\MySqlParser\Ast\QualifiedName;
 use ShipMonk\MySqlParser\Ast\Query\LimitClause;
 use ShipMonk\MySqlParser\Ast\Query\WithClause;
 use ShipMonk\MySqlParser\Ast\Statement\CallStatement;
@@ -17,6 +16,7 @@ use ShipMonk\MySqlParser\Ast\Statement\SelectStatement;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
 use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
 use ShipMonk\MySqlParser\Ast\Statement\UpdateStatement;
+use ShipMonk\MySqlParser\Ast\TableName;
 use ShipMonk\MySqlParser\SqlSyntaxException;
 use function count;
 
@@ -96,7 +96,7 @@ final class DmlParser
         }
         $tokens->tryKeyword('INTO');
 
-        $table = $queries->parseQualifiedName();
+        $table = $queries->parseTableName();
         $partitions = $tokens->tryKeyword('PARTITION') ? $queries->parseIdentifierList() : [];
 
         $columns = null;
@@ -284,7 +284,7 @@ final class DmlParser
     /**
      * table_alias_ref_list: `table[.*], schema.table[.*], ...`
      *
-     * @return non-empty-list<QualifiedName>
+     * @return non-empty-list<TableName>
      *
      * @throws SqlSyntaxException
      */
@@ -295,7 +295,7 @@ final class DmlParser
         $this->lastTargetHadWildcard = false;
 
         do {
-            [$targets[], $hasWildcard] = $this->session->queries->parseQualifiedNameWithOptionalWildcard();
+            [$targets[], $hasWildcard] = $this->session->queries->parseTableNameWithOptionalWildcard();
             $this->lastTargetHadWildcard = $this->lastTargetHadWildcard || $hasWildcard;
         } while ($tokens->trySymbol(','));
 

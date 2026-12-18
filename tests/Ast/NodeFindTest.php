@@ -13,8 +13,7 @@ use ShipMonk\MySqlParser\Ast\Expression\Literal;
 use ShipMonk\MySqlParser\Ast\Expression\Parenthesized;
 use ShipMonk\MySqlParser\Ast\Expression\Placeholder;
 use ShipMonk\MySqlParser\Ast\Node;
-use ShipMonk\MySqlParser\Ast\QualifiedName;
-use ShipMonk\MySqlParser\Ast\Query\TableName;
+use ShipMonk\MySqlParser\Ast\TableName;
 use ShipMonk\MySqlParser\MySqlParser;
 use function array_map;
 use function str_repeat;
@@ -57,14 +56,6 @@ final class NodeFindTest extends TestCase
 
         self::assertCount($depth, $statement->find(Parenthesized::class));
         self::assertCount(1, $statement->find(Literal::class));
-    }
-
-    public function testTableOfInsertIsQualifiedName(): void
-    {
-        $statement = (new MySqlParser())->parseSingleStatement('INSERT INTO s.t WITH x AS (SELECT a FROM u) SELECT a FROM x');
-
-        self::assertSame(['u', 'x'], self::getTexts($statement->find(TableName::class)));
-        self::assertSame(['s.t', 'u', 'x'], self::getTexts($statement->find(QualifiedName::class)));
     }
 
     public function testChildrenFromMoreSourcesKeepOrderOfProperties(): void

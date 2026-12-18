@@ -3,9 +3,9 @@
 namespace ShipMonk\MySqlParser\Ast\Ddl;
 
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterAction;
-use ShipMonk\MySqlParser\Ast\QualifiedName;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
 use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
+use ShipMonk\MySqlParser\Ast\TableName;
 
 /**
  * @api
@@ -20,7 +20,7 @@ final class AlterTableStatement extends Statement
      * @param PartitioningClause|RemovePartitioning|null $partitioning `PARTITION BY ...` or `REMOVE PARTITIONING` after the actions
      */
     public function __construct(
-        public readonly QualifiedName $table,
+        public readonly TableName $table,
         public readonly array $actions,
         public readonly array $options,
         public readonly ?AlterAlgorithm $algorithm,

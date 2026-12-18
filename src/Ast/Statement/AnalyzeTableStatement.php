@@ -2,7 +2,7 @@
 
 namespace ShipMonk\MySqlParser\Ast\Statement;
 
-use ShipMonk\MySqlParser\Ast\QualifiedName;
+use ShipMonk\MySqlParser\Ast\TableName;
 
 /**
  * `ANALYZE [NO_WRITE_TO_BINLOG | LOCAL] TABLE table, ... [{UPDATE | DROP} HISTOGRAM ON column, ...]`
@@ -13,9 +13,9 @@ final class AnalyzeTableStatement extends TableMaintenanceStatement
 {
 
     /**
-     * @param non-empty-list<QualifiedName> $tables
-     * @param bool                          $noWriteToBinlog true for NO_WRITE_TO_BINLOG or LOCAL
-     * @param HistogramAction|null          $histogram       null when the statement only analyzes the tables
+     * @param non-empty-list<TableName> $tables
+     * @param bool                      $noWriteToBinlog true for NO_WRITE_TO_BINLOG or LOCAL
+     * @param HistogramAction|null      $histogram       null when the statement only analyzes the tables
      */
     public function __construct(
         array $tables,
@@ -27,7 +27,7 @@ final class AnalyzeTableStatement extends TableMaintenanceStatement
     }
 
     /**
-     * @return list<QualifiedName|HistogramAction>
+     * @return list<TableName|HistogramAction>
      */
     public function getChildren(): array
     {

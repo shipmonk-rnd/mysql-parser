@@ -2,14 +2,14 @@
 
 namespace ShipMonk\MySqlParser\Ast\Query;
 
-use ShipMonk\MySqlParser\Ast\QualifiedName;
+use ShipMonk\MySqlParser\Ast\TableName;
 
 /**
  * `table [PARTITION (...)] [[AS] alias] [index hints]`
  *
  * @api
  */
-final class TableName extends TableReference
+final class NamedTable extends TableReference
 {
 
     /**
@@ -17,7 +17,7 @@ final class TableName extends TableReference
      * @param list<IndexHint> $indexHints
      */
     public function __construct(
-        public readonly QualifiedName $name,
+        public readonly TableName $table,
         public readonly ?string $alias,
         public readonly array $partitions,
         public readonly array $indexHints,
@@ -26,11 +26,11 @@ final class TableName extends TableReference
     }
 
     /**
-     * @return list<QualifiedName|IndexHint>
+     * @return list<TableName|IndexHint>
      */
     public function getChildren(): array
     {
-        return [$this->name, ...$this->indexHints];
+        return [$this->table, ...$this->indexHints];
     }
 
 }

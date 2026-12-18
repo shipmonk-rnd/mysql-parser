@@ -27,7 +27,6 @@ use ShipMonk\MySqlParser\Ast\Expression\Expression;
 use ShipMonk\MySqlParser\Ast\Expression\Literal;
 use ShipMonk\MySqlParser\Ast\Expression\LiteralType;
 use ShipMonk\MySqlParser\Ast\Expression\PlainFunctionCall;
-use ShipMonk\MySqlParser\Ast\QualifiedName;
 use ShipMonk\MySqlParser\Ast\Query\QueryExpression;
 use ShipMonk\MySqlParser\Ast\Query\SelectItem;
 use ShipMonk\MySqlParser\Ast\Query\SelectSpecification;
@@ -37,6 +36,7 @@ use ShipMonk\MySqlParser\Ast\Statement\InsertStatement;
 use ShipMonk\MySqlParser\Ast\Statement\SelectStatement;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
 use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
+use ShipMonk\MySqlParser\Ast\TableName;
 use ShipMonk\MySqlParser\MySqlParser;
 use ShipMonk\MySqlParser\Printer\SqlPrinter;
 use function array_map;
@@ -377,7 +377,7 @@ final class SqlPrinterTest extends TestCase
      */
     public static function provideStatementsThatCannotBePrinted(): iterable
     {
-        $table = new QualifiedName(null, 't');
+        $table = new TableName(null, 't');
         $one = new Literal(LiteralType::Integer, '1');
         $query = new QueryExpression(null, new SelectSpecification([], [new SelectItem($one)], null, [], null, [], false, null, [], null), [], null, null, []);
         $column = new IndexPart('a', null, null, null);
@@ -505,17 +505,17 @@ final class SqlPrinterTest extends TestCase
         array $elements = [],
         array $options = [],
         ?PartitioningClause $partitioning = null,
-        ?QualifiedName $like = null,
+        ?TableName $like = null,
         ?DuplicateHandling $duplicateHandling = null,
         ?QueryExpression $query = null,
     ): CreateTableStatement
     {
-        return new CreateTableStatement(new QualifiedName(null, 't'), false, false, $elements, $options, $partitioning, $like, $duplicateHandling, $query);
+        return new CreateTableStatement(new TableName(null, 't'), false, false, $elements, $options, $partitioning, $like, $duplicateHandling, $query);
     }
 
     private static function createAlterTable(AlterAction $action): AlterTableStatement
     {
-        return new AlterTableStatement(new QualifiedName(null, 't'), [$action], [], null, null, null, null);
+        return new AlterTableStatement(new TableName(null, 't'), [$action], [], null, null, null, null);
     }
 
     private static function createIndex(
@@ -531,7 +531,7 @@ final class SqlPrinterTest extends TestCase
      * @param list<list<Expression>> $rows
      */
     private static function createInsert(
-        QualifiedName $table,
+        TableName $table,
         array $rows,
         ?QueryExpression $query,
     ): InsertStatement

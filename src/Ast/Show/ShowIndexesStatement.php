@@ -2,7 +2,7 @@
 
 namespace ShipMonk\MySqlParser\Ast\Show;
 
-use ShipMonk\MySqlParser\Ast\QualifiedName;
+use ShipMonk\MySqlParser\Ast\TableName;
 
 /**
  * `SHOW [EXTENDED] {INDEX | INDEXES | KEYS} {FROM | IN} table [{FROM | IN} database] [WHERE ...]`
@@ -17,7 +17,7 @@ final class ShowIndexesStatement extends ShowStatement
      */
     public function __construct(
         public readonly bool $extended,
-        public readonly QualifiedName $table,
+        public readonly TableName $table,
         public readonly ?string $database,
         public readonly ?ShowWhereFilter $filter,
     )
@@ -26,7 +26,7 @@ final class ShowIndexesStatement extends ShowStatement
     }
 
     /**
-     * @return list<QualifiedName|ShowWhereFilter>
+     * @return list<TableName|ShowWhereFilter>
      */
     public function getChildren(): array
     {
