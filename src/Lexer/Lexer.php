@@ -339,6 +339,10 @@ final class Lexer
             throw SqlSyntaxException::create('unexpected character', $sql, $position);
         }
 
+        if ($inExecutableComment) {
+            throw SqlSyntaxException::create('unterminated comment', $sql, $length);
+        }
+
         $tokens[] = new Token(TokenType::End, '', '', $length);
 
         return $tokens;

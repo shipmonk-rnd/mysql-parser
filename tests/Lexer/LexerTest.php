@@ -292,6 +292,8 @@ final class LexerTest extends TestCase
         yield 'unterminated quoted identifier' => ['SELECT `a', "Syntax error near '`a' at line 1, column 8: unterminated quoted identifier."];
         yield 'unterminated comment' => ['SELECT 1 /* a', 'Syntax error end of input at line 1, column 14: unterminated comment.'];
         yield 'unterminated skipped version comment' => ['SELECT 1 /*!90000 a', 'Syntax error end of input at line 1, column 20: unterminated comment.'];
+        yield 'unterminated version comment that runs' => ['SELECT 1 /*!80000 + 1', 'Syntax error end of input at line 1, column 22: unterminated comment.'];
+        yield 'unterminated version comment without a version' => ['SELECT 1 /*! + 1', 'Syntax error end of input at line 1, column 17: unterminated comment.'];
         yield 'unterminated optimizer hint' => ['SELECT /*+ a', 'Syntax error end of input at line 1, column 13: unterminated comment.'];
         yield 'unterminated quoted hexadecimal' => ["SELECT x'4a", "Syntax error near ''4a' at line 1, column 9: unterminated string."];
         yield 'backslash in a quoted hexadecimal' => ["SELECT x'4\\a'", "Syntax error near 'x'4\\a'' at line 1, column 8: invalid hexadecimal literal."];
