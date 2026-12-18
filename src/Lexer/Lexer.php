@@ -218,6 +218,10 @@ final class Lexer
             }
 
             if ($char === '?') {
+                // the server rejects a name character directly after a parameter marker, e.g. `?AND`
+                if ($position + 1 < $length && strspn($sql, self::IDENTIFIER_CHARS, $position + 1, 1) === 1) {
+                    throw SqlSyntaxException::create('unexpected character', $sql, $position + 1);
+                }
                 $previous = new Token(TokenType::Placeholder, '?', '', $start);
                 $tokens[] = $previous;
                 $position++;

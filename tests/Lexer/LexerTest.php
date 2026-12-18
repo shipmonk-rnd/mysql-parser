@@ -241,6 +241,7 @@ final class LexerTest extends TestCase
     public static function providePlaceholders(): iterable
     {
         yield 'placeholder: positional' => ['? + ?', ['Placeholder ? @0', 'Symbol + @2', 'Placeholder ? @4']];
+        yield 'placeholder: positional before a symbol' => ['?+(?)', ['Placeholder ? @0', 'Symbol + @1', 'Symbol ( @2', 'Placeholder ? @3', 'Symbol ) @4']];
         yield 'placeholder: positional before a quote' => ["?'a'", ['Placeholder ? @0', "String 'a' @1"]];
         yield 'placeholder: named' => [':id :_a :A_b9', ['Placeholder :id @0', 'Placeholder :_a @4', 'Placeholder :A_b9 @8']];
         yield 'placeholder: named in parentheses' => ['(:id)', ['Symbol ( @0', 'Placeholder :id @1', 'Symbol ) @4']];
@@ -319,6 +320,8 @@ final class LexerTest extends TestCase
         yield 'NUL byte before a token' => ["SELECT\0 1", "Syntax error near '\0 1' at line 1, column 7: unexpected character."];
         yield 'second NUL byte' => ["SELECT 1\0\0", "Syntax error near '\0\0' at line 1, column 9: unexpected character."];
         yield 'NUL byte ends a line comment' => ["SELECT 1 # a\0b", "Syntax error near '\0b' at line 1, column 13: unexpected character."];
+        yield 'name directly after a positional placeholder' => ['SELECT ?AND 1', "Syntax error near 'AND 1' at line 1, column 9: unexpected character."];
+        yield 'digit directly after a positional placeholder' => ['SELECT ?1', "Syntax error near '1' at line 1, column 9: unexpected character."];
         yield 'control character' => ["SELECT\x1F1", "Syntax error near '\x1F1' at line 1, column 7: unexpected character."];
         yield 'error position on a later line' => ["SELECT 1\nFROM t\nWHERE 'a", "Syntax error near ''a' at line 3, column 7: unterminated string."];
     }
