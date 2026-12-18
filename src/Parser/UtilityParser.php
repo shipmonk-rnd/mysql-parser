@@ -43,7 +43,6 @@ final class UtilityParser
      * Statements that the parser accepts without a grammar check: leading keyword => kind
      */
     private const UNCHECKED_STATEMENTS = [
-        'SHOW' => StatementKind::Show,
         'HELP' => StatementKind::Help,
         'HANDLER' => StatementKind::Handler,
         'LOAD' => StatementKind::Load,
@@ -93,6 +92,9 @@ final class UtilityParser
             case 'EXPLAIN':
             case 'DESC':
                 return $this->parseExplain();
+
+            case 'SHOW':
+                return $this->session->show->parseShow();
 
             case 'USE':
                 $tokens->next();

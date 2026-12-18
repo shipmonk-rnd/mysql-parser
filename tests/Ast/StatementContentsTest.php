@@ -255,7 +255,7 @@ final class StatementContentsTest extends TestCase
 
     public function testUncheckedStatementHasNoParts(): void
     {
-        $statement = (new MySqlParser())->parseSingleStatement("SHOW TABLES LIKE 'a%'");
+        $statement = (new MySqlParser())->parseSingleStatement("HELP 'contents'");
 
         self::assertInstanceOf(GenericStatement::class, $statement);
         self::assertFalse($statement->isChecked);
