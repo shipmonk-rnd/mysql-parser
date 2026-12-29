@@ -2,8 +2,6 @@
 
 namespace ShipMonk\MySqlParser\Ast\Query;
 
-use ShipMonk\MySqlParser\Ast\Expression\Subquery;
-
 /**
  * `[LATERAL] (query) [AS] alias [(columns)]`
  *
@@ -16,7 +14,7 @@ final class DerivedTable extends TableReference
      * @param list<string> $columns
      */
     public function __construct(
-        public readonly Subquery $query,
+        public readonly QueryExpression $query,
         public readonly ?string $alias,
         public readonly array $columns,
         public readonly bool $lateral,
@@ -25,7 +23,7 @@ final class DerivedTable extends TableReference
     }
 
     /**
-     * @return list<Subquery>
+     * @return list<QueryExpression>
      */
     public function getChildren(): array
     {

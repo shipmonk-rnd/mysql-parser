@@ -115,18 +115,29 @@ final class QueryParser
     }
 
     /**
-     * Query in parentheses: `(query)`
+     * Query in parentheses as an expression: `(query)`
      *
      * @throws SqlSyntaxException
      */
     public function parseSubquery(): Subquery
     {
         $start = $this->tokens->getPosition();
+
+        return $this->tokens->locate(new Subquery($this->parseQueryInParentheses()), $start);
+    }
+
+    /**
+     * Reads `(query)`. The result does not include the parentheses.
+     *
+     * @throws SqlSyntaxException
+     */
+    private function parseQueryInParentheses(): QueryExpression
+    {
         $this->tokens->expectSymbol('(');
         $query = $this->parseQueryExpression();
         $this->tokens->expectSymbol(')');
 
-        return $this->tokens->locate(new Subquery($query), $start);
+        return $query;
     }
 
     /**
@@ -713,7 +724,7 @@ final class QueryParser
             $name = $tokens->expectIdentifier('name');
             $columns = $tokens->isSymbol('(') ? $this->parseIdentifierList() : [];
             $tokens->expectKeyword('AS');
-            $query = $this->parseSubquery();
+            $query = $this->parseQueryInParentheses();
             $expressions[] = $tokens->locate(new CommonTableExpression($name, $columns, $query), $expressionStart);
         } while ($tokens->trySymbol(','));
 
@@ -1092,9 +1103,9 @@ final class QueryParser
         $start = $tokens->getPosition();
 
         if ($tokens->isSymbol('(')) {
-            $subquery = $this->tryParseDerivedTableQuery();
-            if ($subquery !== null) {
-                return $this->finishDerivedTable($subquery, $start, lateral: false);
+            $query = $this->tryParseDerivedTableQuery();
+            if ($query !== null) {
+                return $this->finishDerivedTable($query, $start, lateral: false);
             }
 
             $tokens->expectSymbol('(');
@@ -1105,7 +1116,7 @@ final class QueryParser
         }
 
         if ($tokens->tryKeyword('LATERAL')) {
-            return $this->finishDerivedTable($this->parseSubquery(), $start, lateral: true);
+            return $this->finishDerivedTable($this->parseQueryInParentheses(), $start, lateral: true);
         }
 
         if ($tokens->isKeyword('JSON_TABLE') && $tokens->isSymbol('(', 1)) {
@@ -1131,12 +1142,12 @@ final class QueryParser
      *
      * @throws SqlSyntaxException
      */
-    private function tryParseDerivedTableQuery(): ?Subquery
+    private function tryParseDerivedTableQuery(): ?QueryExpression
     {
         $tokens = $this->tokens;
 
         if ($this->isQueryStart(1)) {
-            return $this->parseSubquery();
+            return $this->parseQueryInParentheses();
         }
 
         $depth = 1;
@@ -1149,7 +1160,7 @@ final class QueryParser
 
         $position = $tokens->getPosition();
         try {
-            return $this->parseSubquery();
+            return $this->parseQueryInParentheses();
         } catch (SqlSyntaxException $e) {
             $tokens->rewind($position);
 
@@ -1161,7 +1172,7 @@ final class QueryParser
      * @throws SqlSyntaxException
      */
     private function finishDerivedTable(
-        Subquery $subquery,
+        QueryExpression $query,
         int $start,
         bool $lateral,
     ): DerivedTable
@@ -1169,7 +1180,7 @@ final class QueryParser
         $alias = $this->tryParseAlias(allowString: false);
         $columns = $this->tokens->isSymbol('(') ? $this->parseIdentifierList() : [];
 
-        return $this->tokens->locate(new DerivedTable($subquery, $alias, $columns, $lateral), $start);
+        return $this->tokens->locate(new DerivedTable($query, $alias, $columns, $lateral), $start);
     }
 
     /**

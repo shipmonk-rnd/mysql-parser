@@ -50,18 +50,22 @@ A function call in an expression, for example `SELECT s.f(1)`, is a `PlainFuncti
 
 `TableName` and `StoredProgramName` extend `ObjectName`. `find(ObjectName::class)` returns the nodes of both classes.
 
-For a walk with your own rules, use `getChildren()`. It returns the nodes directly below a node as `list<Node>`. This example finds the aggregates of a query. It does not go into subqueries, and it skips an aggregate with `OVER`, because that is a window function:
+`find(Subquery::class)` returns the queries in parentheses that are expressions: a scalar subquery and the subquery of `EXISTS`, `IN`, `ANY`, `SOME` and `ALL`. The query of a common table expression or of a derived table is not an expression. `CommonTableExpression::$query` and `DerivedTable::$query` hold its `QueryExpression`, and `find(QueryExpression::class)` returns the queries of all these places. The outer parentheses are not a part of the `QueryExpression`. More parentheses inside them are a `ParenthesizedQuery`, for example in `FROM ((SELECT 1)) AS d`.
+
+For a walk with your own rules, use `getChildren()`. It returns the nodes directly below a node as `list<Node>`. This example finds the aggregates of a query. It does not go into subqueries, common table expressions and derived tables, and it skips an aggregate with `OVER`, because that is a window function:
 
 ```php
 use ShipMonk\MySqlParser\Ast\Expression\AggregateFunctionCall;
 use ShipMonk\MySqlParser\Ast\Expression\Subquery;
 use ShipMonk\MySqlParser\Ast\Node;
+use ShipMonk\MySqlParser\Ast\Query\CommonTableExpression;
+use ShipMonk\MySqlParser\Ast\Query\DerivedTable;
 use ShipMonk\MySqlParser\MySqlParser;
 use ShipMonk\MySqlParser\ParserOptions;
 
 function printAggregates(Node $node): void
 {
-    if ($node instanceof Subquery) {
+    if ($node instanceof Subquery || $node instanceof CommonTableExpression || $node instanceof DerivedTable) {
         return;
     }
     if ($node instanceof AggregateFunctionCall && $node->over === null) {
@@ -72,7 +76,7 @@ function printAggregates(Node $node): void
     }
 }
 
-$sql = 'SELECT MAX(price), GROUP_CONCAT(title), SUM(price) OVER (), (SELECT COUNT(*) FROM author) FROM book';
+$sql = 'SELECT MAX(price), GROUP_CONCAT(title), SUM(price) OVER (), (SELECT COUNT(*) FROM author) FROM (SELECT price, MIN(title) AS title FROM book GROUP BY price) b';
 printAggregates((new MySqlParser(new ParserOptions('8.0.40')))->parseSingleStatement($sql));
 ```
 
