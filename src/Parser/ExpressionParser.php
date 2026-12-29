@@ -540,7 +540,7 @@ final class ExpressionParser
             $expression = $this->tokens->locate(new CollateExpression($expression, $collation), $start);
         }
 
-        while ($concatAllowed && $this->pipesAsConcat && $this->tokens->trySymbol('||')) {
+        while ($this->pipesAsConcat && $concatAllowed && $this->tokens->trySymbol('||')) {
             $right = $this->parseSimpleExpression(concatAllowed: false);
             $expression = $this->tokens->locate(new BinaryOperation($expression, BinaryOperator::Concat, $right, '||'), $start);
         }

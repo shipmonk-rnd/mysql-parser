@@ -188,16 +188,10 @@ final class Lexer
 
             $start = $position;
 
-            if ($char === "'" || ($char === '"' && !$ansiQuotes)) {
-                $position = $this->skipQuoted($sql, $position, $length, $char, $backslashEscapes, what: 'string');
-                $previous = new Token(TokenType::String, substr($sql, $start, $position - $start), '', $start);
-                $tokens[] = $previous;
-                continue;
-            }
-
-            if ($char === '`' || $char === '"') {
-                $position = $this->skipQuoted($sql, $position, $length, $char, backslashEscapes: false, what: 'quoted identifier');
-                $previous = new Token(TokenType::QuotedIdentifier, substr($sql, $start, $position - $start), '', $start);
+            if ($char === "'" || $char === '"' || $char === '`') {
+                $isIdentifier = $char === '`' || ($char === '"' && $ansiQuotes);
+                $position = $this->skipQuoted($sql, $position, $length, $char, $backslashEscapes && !$isIdentifier, what: $isIdentifier ? 'quoted identifier' : 'string');
+                $previous = new Token($isIdentifier ? TokenType::QuotedIdentifier : TokenType::String, substr($sql, $start, $position - $start), '', $start);
                 $tokens[] = $previous;
                 continue;
             }
