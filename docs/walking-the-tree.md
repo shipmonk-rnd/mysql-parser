@@ -50,7 +50,7 @@ A function call in an expression, for example `SELECT s.f(1)`, is a `PlainFuncti
 
 `TableName` and `StoredProgramName` extend `ObjectName`. `find(ObjectName::class)` returns the nodes of both classes.
 
-`find(Subquery::class)` returns the queries in parentheses that are expressions: a scalar subquery and the subquery of `EXISTS`, `IN`, `ANY`, `SOME` and `ALL`. The query of a common table expression or of a derived table is not an expression. `CommonTableExpression::$query` and `DerivedTable::$query` hold its `QueryExpression`, and `find(QueryExpression::class)` returns the queries of all these places. The outer parentheses are not a part of the `QueryExpression`. More parentheses inside them are a `ParenthesizedQuery`, for example in `FROM ((SELECT 1)) AS d`.
+`find(Subquery::class)` returns the queries in parentheses that are expressions: a scalar or row subquery and the subquery of `EXISTS`, `IN`, `ANY`, `SOME` and `ALL`. The query of a common table expression or of a derived table is not an expression. `CommonTableExpression::$query` and `DerivedTable::$query` hold its `QueryExpression`, and `find(QueryExpression::class)` returns the queries of all these places. The outer parentheses are not a part of the `QueryExpression`. More parentheses inside them are a `ParenthesizedQuery`, for example in `FROM ((SELECT 1)) AS d`.
 
 For a walk with your own rules, use `getChildren()`. It returns the nodes directly below a node as `list<Node>`. This example finds the aggregates of a query. It does not go into subqueries, common table expressions and derived tables, and it skips an aggregate with `OVER`, because that is a window function:
 
