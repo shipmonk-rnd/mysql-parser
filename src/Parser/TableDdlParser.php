@@ -215,17 +215,17 @@ final class TableDdlParser
         $asQuery = null;
 
         if ($tokens->tryKeyword('LIKE')) {
-            $source = $queries->parseTableName();
+            $likeTable = $queries->parseTableName();
 
-            return $tokens->locate(new CreateTableLikeStatement($table, $temporary, $ifNotExists, $source), $start);
+            return $tokens->locate(new CreateTableLikeStatement($table, $temporary, $ifNotExists, $likeTable), $start);
         }
 
         if ($tokens->isSymbol('(') && $tokens->isKeyword('LIKE', 1)) {
             $tokens->skip(2);
-            $source = $queries->parseTableName();
+            $likeTable = $queries->parseTableName();
             $tokens->expectSymbol(')');
 
-            return $tokens->locate(new CreateTableLikeStatement($table, $temporary, $ifNotExists, $source), $start);
+            return $tokens->locate(new CreateTableLikeStatement($table, $temporary, $ifNotExists, $likeTable), $start);
         }
 
         if ($tokens->isSymbol('(') && !$this->isParenthesizedQueryStart()) {

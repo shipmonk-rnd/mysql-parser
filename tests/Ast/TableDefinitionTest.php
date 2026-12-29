@@ -126,11 +126,11 @@ final class TableDefinitionTest extends TestCase
 
             self::assertInstanceOf(CreateTableLikeStatement::class, $like);
             self::assertSame(StatementKind::CreateTable, $like->kind);
-            self::assertSame(['s.t', 'u'], [$like->table->getFullName(), $like->source->getFullName()]);
+            self::assertSame(['s.t', 'u'], [$like->table->getFullName(), $like->likeTable->getFullName()]);
             self::assertTrue($like->temporary);
             self::assertTrue($like->ifNotExists);
             self::assertFalse($like->isDdl());
-            self::assertSame([$like->table, $like->source], $like->find(TableName::class));
+            self::assertSame([$like->table, $like->likeTable], $like->find(TableName::class));
             self::assertSame('CREATE TEMPORARY TABLE IF NOT EXISTS s.t LIKE u', (new SqlPrinter())->print($like));
         }
     }
@@ -208,7 +208,7 @@ final class TableDefinitionTest extends TestCase
             (new SqlPrinter())->print($create),
         );
 
-        $like = new CreateTableLikeStatement($table, temporary: true, ifNotExists: false, source: new TableName('s', 'u'));
+        $like = new CreateTableLikeStatement($table, temporary: true, ifNotExists: false, likeTable: new TableName('s', 'u'));
         self::assertSame('CREATE TEMPORARY TABLE t LIKE s.u', (new SqlPrinter())->print($like));
 
         $alter = new AlterTableStatement(

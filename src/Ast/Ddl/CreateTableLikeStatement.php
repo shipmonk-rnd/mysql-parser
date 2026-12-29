@@ -5,7 +5,7 @@ namespace ShipMonk\MySqlParser\Ast\Ddl;
 use ShipMonk\MySqlParser\Ast\TableName;
 
 /**
- * `CREATE TABLE table LIKE source` or `CREATE TABLE table (LIKE source)`
+ * `CREATE TABLE table LIKE like_table` or `CREATE TABLE table (LIKE like_table)`
  *
  * @api
  */
@@ -13,13 +13,13 @@ final class CreateTableLikeStatement extends TableCreationStatement
 {
 
     /**
-     * @param TableName $source table whose definition the server copies
+     * @param TableName $likeTable table whose definition the server copies
      */
     public function __construct(
         TableName $table,
         bool $temporary,
         bool $ifNotExists,
-        public readonly TableName $source,
+        public readonly TableName $likeTable,
     )
     {
         parent::__construct($table, $temporary, $ifNotExists);
@@ -30,7 +30,7 @@ final class CreateTableLikeStatement extends TableCreationStatement
      */
     public function getChildren(): array
     {
-        return [$this->table, $this->source];
+        return [$this->table, $this->likeTable];
     }
 
 }

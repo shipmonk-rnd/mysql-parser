@@ -13,7 +13,9 @@ use ShipMonk\MySqlParser\MySqlParser;
 use ShipMonk\MySqlParserTests\StatementFile;
 use SplFileInfo;
 use function array_diff;
+use function array_intersect;
 use function array_keys;
+use function array_map;
 use function array_values;
 use function count;
 use function dirname;
@@ -68,6 +70,21 @@ final class NodeChildrenTest extends TestCase
                 self::assertLessThanOrEqual($node->getEndOffset(), $child->getEndOffset(), $message);
                 $previousOffset = $child->getStartOffset();
             }
+        }
+    }
+
+    /**
+     * PHP permits such a property, but then an array cast and a dump show two properties with one name.
+     */
+    public function testNoNodeClassHasPropertyWithNameOfPrivatePropertyOfNode(): void
+    {
+        $getName = static fn (ReflectionProperty $property): string => $property->getName();
+        $privateNames = array_map($getName, (new ReflectionClass(Node::class))->getProperties(ReflectionProperty::IS_PRIVATE));
+        self::assertNotSame([], $privateNames);
+
+        foreach (self::getNodeClasses() as $class) {
+            $names = array_map($getName, (new ReflectionClass($class))->getProperties());
+            self::assertSame([], array_values(array_intersect($names, $privateNames)), $class);
         }
     }
 

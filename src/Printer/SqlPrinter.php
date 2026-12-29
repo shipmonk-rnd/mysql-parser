@@ -167,7 +167,7 @@ final class SqlPrinter
 
         return match (true) {
             $statement instanceof CreateTableStatement => $this->printCreateTable($statement),
-            $statement instanceof CreateTableLikeStatement => $this->printTableCreationHead($statement) . ' LIKE ' . $this->printObjectName($statement->source),
+            $statement instanceof CreateTableLikeStatement => $this->printTableCreationHead($statement) . ' LIKE ' . $this->printObjectName($statement->likeTable),
             $statement instanceof AlterTableStatement => $this->printAlterTable($statement),
             $statement instanceof CreateIndexStatement => $this->printCreateIndex($statement),
             $statement instanceof DropIndexStatement => $this->printDropIndex($statement),

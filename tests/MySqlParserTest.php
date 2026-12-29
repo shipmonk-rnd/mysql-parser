@@ -715,7 +715,7 @@ final class MySqlParserTest extends TestCase
         $like = $parser->parseSingleStatement('CREATE TEMPORARY TABLE t LIKE db.u');
         self::assertInstanceOf(CreateTableLikeStatement::class, $like);
         self::assertTrue($like->temporary);
-        self::assertSame('db.u', $like->source->getFullName());
+        self::assertSame('db.u', $like->likeTable->getFullName());
 
         $select = $parser->parseSingleStatement('CREATE TABLE t (a INT) ENGINE=InnoDB IGNORE AS SELECT 1 AS a');
         self::assertInstanceOf(CreateTableStatement::class, $select);
