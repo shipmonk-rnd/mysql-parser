@@ -181,7 +181,9 @@ final class SqlModeTest extends TestCase
     {
         self::assertInstanceOf(PlainFunctionCall::class, self::parseExpression('', 'COUNT (a)'));
         self::assertInstanceOf(PlainAggregateFunctionCall::class, self::parseExpression('IGNORE_SPACE', 'COUNT (a)'));
-        self::assertInstanceOf(PlainAggregateFunctionCall::class, self::parseExpression('IGNORE_SPACE', "COUNT \t\n(a)"));
+        foreach ([' ', "\t", "\n", "\r", "\f", "\v", "\r\n", " \t\n"] as $whitespace) {
+            self::assertInstanceOf(PlainAggregateFunctionCall::class, self::parseExpression('IGNORE_SPACE', "COUNT{$whitespace}(a)"));
+        }
         self::assertInstanceOf(PlainFunctionCall::class, self::parseExpression('IGNORE_SPACE', 'COUNT /* comment */ (a)'));
         self::assertInstanceOf(PlainFunctionCall::class, self::parseExpression('IGNORE_SPACE', 's.COUNT (a)'));
         self::assertInstanceOf(Identifier::class, self::parseExpression('IGNORE_SPACE', 'count'));

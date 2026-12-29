@@ -2,6 +2,8 @@ SELECT "a" "b" "c"
 ;
 SELECT _utf8mb4"a"
 ;
+SELECT @@"sql_mode"
+;
 SELECT GROUP_CONCAT(a SEPARATOR ",") FROM t
 ;
 SELECT a->"$.x" FROM t

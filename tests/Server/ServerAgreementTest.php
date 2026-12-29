@@ -19,6 +19,7 @@ use ShipMonk\MySqlParserTests\StatementFile;
 use function array_map;
 use function array_pop;
 use function array_splice;
+use function chr;
 use function count;
 use function getenv;
 use function implode;
@@ -122,6 +123,24 @@ final class ServerAgreementTest extends TestCase
     ): void
     {
         self::assertSame($value, self::evaluate($sqlMode, $literal));
+    }
+
+    public function testIgnoreSpaceSkipsSameBytesAsParser(): void
+    {
+        $pdo = self::createPdo('IGNORE_SPACE');
+        $options = new ParserOptions(ignoreSpace: true);
+
+        for ($byte = 0; $byte < 0x80; $byte++) {
+            // `#` starts a comment, and the text after `(` is not the same call
+            if ($byte === 0x23 || $byte === 0x28) {
+                continue;
+            }
+
+            $sql = 'SELECT COUNT' . chr($byte) . '(*)';
+            $isServerError = self::getServerErrorCode($pdo, $options, $sql) === self::ER_PARSE_ERROR;
+
+            self::assertSame($isServerError, self::getParserError($options, $sql) !== null, "Byte {$byte}");
+        }
     }
 
     #[DataProviderExternal(ParserOptionsTest::class, 'provideSqlModes')]

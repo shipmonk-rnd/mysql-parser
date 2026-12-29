@@ -17,7 +17,7 @@ use const GLOB_ONLYDIR;
  * Hand-written statements whose verdict ServerAgreementTest checks against a real server.
  *
  * The files directly in Data are for the default sql_mode. A subdirectory has the files for the sql_mode in its name,
- * with `+` between the modes. The result of each statement there is different with the default sql_mode.
+ * with `+` between the modes. The result of a statement there is different with the default sql_mode, see StatementFileTest.
  */
 final class StatementFile
 {
