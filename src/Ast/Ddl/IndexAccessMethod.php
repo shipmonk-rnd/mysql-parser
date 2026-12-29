@@ -3,11 +3,11 @@
 namespace ShipMonk\MySqlParser\Ast\Ddl;
 
 /**
- * Index type after USING
+ * Data structure of an index: the word after USING, `index_type` in the MySQL grammar
  *
  * @api
  */
-enum IndexAlgorithm: string
+enum IndexAccessMethod: string
 {
 
     case Btree = 'BTREE';

@@ -3,20 +3,17 @@
 namespace ShipMonk\MySqlParser\Ast\Ddl\Alter;
 
 /**
- * `ALTER {CHECK | CONSTRAINT} name [NOT] ENFORCED`
+ * `ALTER {CHECK | CONSTRAINT} name [NOT] ENFORCED`: starts or stops the enforcement of a check constraint
  *
  * @api
  */
 final class AlterConstraint extends AlterAction
 {
 
-    /**
-     * @param bool $isCheckKeyword true for `ALTER CHECK`, false for `ALTER CONSTRAINT`
-     */
     public function __construct(
         public readonly string $name,
         public readonly bool $enforced,
-        public readonly bool $isCheckKeyword,
+        public readonly ConstraintKeyword $keyword,
     )
     {
     }

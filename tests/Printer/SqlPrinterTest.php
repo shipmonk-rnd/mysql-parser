@@ -13,16 +13,14 @@ use ShipMonk\MySqlParser\Ast\Ddl\Alter\KeywordActionKind;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetColumnDefault;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateIndexStatement;
+use ShipMonk\MySqlParser\Ast\Ddl\CreateTableAsQuery;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateTableStatement;
-use ShipMonk\MySqlParser\Ast\Ddl\DuplicateHandling;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexKind;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexPart;
 use ShipMonk\MySqlParser\Ast\Ddl\Partition\HashPartitioning;
 use ShipMonk\MySqlParser\Ast\Ddl\PartitioningClause;
 use ShipMonk\MySqlParser\Ast\Ddl\TableElement;
-use ShipMonk\MySqlParser\Ast\Ddl\TableOption;
-use ShipMonk\MySqlParser\Ast\Ddl\TableOptionValueKind;
 use ShipMonk\MySqlParser\Ast\Expression\Expression;
 use ShipMonk\MySqlParser\Ast\Expression\Literal;
 use ShipMonk\MySqlParser\Ast\Expression\LiteralType;
@@ -393,16 +391,9 @@ final class SqlPrinterTest extends TestCase
 
         yield 'generic statement' => [new GenericStatement(StatementKind::Show, isChecked: false, parts: []), 'Cannot print ' . GenericStatement::class . ' that the parser did not create.'];
 
-        yield 'query of CREATE TABLE' => [self::createTable(query: $query), 'Cannot print ' . QueryExpression::class . ' that the parser did not create.'];
+        yield 'query of CREATE TABLE' => [self::createTable(asQuery: new CreateTableAsQuery($query, null)), 'Cannot print ' . QueryExpression::class . ' that the parser did not create.'];
 
         yield 'partitioning' => [self::createTable(partitioning: new PartitioningClause(new HashPartitioning(new Literal(LiteralType::Integer, '1'), linear: false), null, null, null, [])), 'Cannot print ' . PartitioningClause::class . ' that the parser did not create.'];
-
-        yield 'CREATE TABLE ... LIKE with options' => [
-            self::createTable(options: [new TableOption(TableOption::ENGINE, 'InnoDB', TableOptionValueKind::Name)], like: $table),
-            'CREATE TABLE ... LIKE cannot have definitions, options, partitioning or a query.',
-        ];
-
-        yield 'duplicate handling without a query' => [self::createTable(duplicateHandling: DuplicateHandling::Ignore), 'CREATE TABLE cannot have duplicate handling without a query.'];
 
         yield 'expression' => [
             self::createAlterTable(new SetColumnDefault('a', new PlainFunctionCall('NOW', [], null))),
@@ -469,7 +460,7 @@ final class SqlPrinterTest extends TestCase
         $parsed = (new MySqlParser())->parseSingleStatement($sql);
         self::assertInstanceOf(CreateTableStatement::class, $parsed);
 
-        $statement = self::createTable($parsed->elements, partitioning: $parsed->partitioning, query: $parsed->query);
+        $statement = self::createTable($parsed->elements, partitioning: $parsed->partitioning, asQuery: $parsed->asQuery);
 
         self::assertSame($expected, (new SqlPrinter())->print($statement));
     }
@@ -500,18 +491,14 @@ final class SqlPrinterTest extends TestCase
 
     /**
      * @param list<TableElement> $elements
-     * @param list<TableOption>  $options
      */
     private static function createTable(
         array $elements = [],
-        array $options = [],
         ?PartitioningClause $partitioning = null,
-        ?TableName $like = null,
-        ?DuplicateHandling $duplicateHandling = null,
-        ?QueryExpression $query = null,
+        ?CreateTableAsQuery $asQuery = null,
     ): CreateTableStatement
     {
-        return new CreateTableStatement(new TableName(null, 't'), false, false, $elements, $options, $partitioning, $like, $duplicateHandling, $query);
+        return new CreateTableStatement(new TableName(null, 't'), false, false, $elements, [], $partitioning, $asQuery);
     }
 
     private static function createAlterTable(AlterAction $action): AlterTableStatement
@@ -525,7 +512,7 @@ final class SqlPrinterTest extends TestCase
         IndexPart $part,
     ): IndexDefinition
     {
-        return new IndexDefinition($kind, false, null, $name, [$part], null, null, null, null, null, null, null);
+        return new IndexDefinition($kind, null, $name, [$part], null, null, null, null, null, null, null);
     }
 
     /**
@@ -632,9 +619,7 @@ final class SqlPrinterTest extends TestCase
             array_reverse($create->elements),
             $create->options,
             $create->partitioning,
-            $create->like,
-            $create->duplicateHandling,
-            $create->query,
+            $create->asQuery,
         );
 
         self::assertSame("CREATE TABLE t (\n    PRIMARY KEY (a),\n    b INT,\n    a INT\n) ENGINE InnoDB", $printer->print($reordered));
