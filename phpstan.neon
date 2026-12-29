@@ -56,3 +56,12 @@ parameters:
       paths:
         - src/Parser/TokenStream.php
         - src/Printer/SqlPrinter.php
+    # find() checks its argument at run time, for callers that PHPStan does not check
+    - identifier: function.alreadyNarrowedType
+      path: src/Ast/Node.php
+      count: 1
+    # the test gives find() a class that is not a node
+    - identifiers:
+        - argument.type
+        - argument.templateType
+      path: tests/Ast/NodeFindTest.php

@@ -2,10 +2,10 @@
 
 namespace ShipMonk\MySqlParser\Ast\Ddl;
 
-use ShipMonk\MySqlParser\Ast\QualifiedName;
 use ShipMonk\MySqlParser\Ast\Query\QueryExpression;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
 use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
+use ShipMonk\MySqlParser\Ast\TableName;
 use function array_filter;
 use function array_values;
 
@@ -18,18 +18,18 @@ final class CreateTableStatement extends Statement
     /**
      * @param list<TableElement>     $elements          columns, indexes and constraints; empty when the statement has no definition list
      * @param list<TableOption>      $options
-     * @param QualifiedName|null     $like              table of the `LIKE table` form
+     * @param TableName|null         $like              table of the `LIKE table` form
      * @param DuplicateHandling|null $duplicateHandling keyword before the query
      * @param QueryExpression|null   $query             query of the `CREATE TABLE ... SELECT` form
      */
     public function __construct(
-        public readonly QualifiedName $table,
+        public readonly TableName $table,
         public readonly bool $temporary,
         public readonly bool $ifNotExists,
         public readonly array $elements,
         public readonly array $options,
         public readonly ?PartitioningClause $partitioning,
-        public readonly ?QualifiedName $like,
+        public readonly ?TableName $like,
         public readonly ?DuplicateHandling $duplicateHandling,
         public readonly ?QueryExpression $query,
     )

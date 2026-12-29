@@ -3,9 +3,9 @@
 namespace ShipMonk\MySqlParser\Ast\Ddl;
 
 use ShipMonk\MySqlParser\Ast\Account;
-use ShipMonk\MySqlParser\Ast\QualifiedName;
 use ShipMonk\MySqlParser\Ast\Query\QueryExpression;
 use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
+use ShipMonk\MySqlParser\Ast\TableName;
 
 /**
  * `ALTER [ALGORITHM = ...] [DEFINER = user] [SQL SECURITY ...] VIEW name [(columns)] AS query [WITH ... CHECK OPTION]`
@@ -22,7 +22,7 @@ final class AlterViewStatement extends ViewDefinitionStatement
         ?ViewAlgorithm $algorithm,
         ?Account $definer,
         ?SqlSecurity $security,
-        QualifiedName $view,
+        TableName $view,
         array $columns,
         QueryExpression $query,
         ?ViewCheckOption $checkOption,

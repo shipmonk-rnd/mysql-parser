@@ -63,10 +63,10 @@ use ShipMonk\MySqlParser\Ast\Expression\Parenthesized;
 use ShipMonk\MySqlParser\Ast\Expression\Placeholder;
 use ShipMonk\MySqlParser\Ast\Expression\PlainFunctionCall;
 use ShipMonk\MySqlParser\Ast\Expression\UnaryOperation;
-use ShipMonk\MySqlParser\Ast\QualifiedName;
 use ShipMonk\MySqlParser\Ast\Query\DerivedTable;
 use ShipMonk\MySqlParser\Ast\Query\JoinedTable;
 use ShipMonk\MySqlParser\Ast\Query\JoinType;
+use ShipMonk\MySqlParser\Ast\Query\NamedTable;
 use ShipMonk\MySqlParser\Ast\Query\ParenthesizedTableReference;
 use ShipMonk\MySqlParser\Ast\Query\SelectItem;
 use ShipMonk\MySqlParser\Ast\Query\SelectOption;
@@ -75,7 +75,6 @@ use ShipMonk\MySqlParser\Ast\Query\SetOperation;
 use ShipMonk\MySqlParser\Ast\Query\SetOperator;
 use ShipMonk\MySqlParser\Ast\Query\SetQuantifier;
 use ShipMonk\MySqlParser\Ast\Query\SortDirection;
-use ShipMonk\MySqlParser\Ast\Query\TableName;
 use ShipMonk\MySqlParser\Ast\Query\TableReference;
 use ShipMonk\MySqlParser\Ast\Statement\DeleteStatement;
 use ShipMonk\MySqlParser\Ast\Statement\DmlOption;
@@ -84,6 +83,7 @@ use ShipMonk\MySqlParser\Ast\Statement\InsertStatement;
 use ShipMonk\MySqlParser\Ast\Statement\SelectStatement;
 use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
 use ShipMonk\MySqlParser\Ast\Statement\UpdateStatement;
+use ShipMonk\MySqlParser\Ast\TableName;
 use ShipMonk\MySqlParser\MySqlParser;
 use ShipMonk\MySqlParser\SqlSyntaxException;
 use function array_map;
@@ -814,7 +814,7 @@ final class MySqlParserTest extends TestCase
         self::assertTrue($dropTable->temporary);
         self::assertTrue($dropTable->ifExists);
         self::assertSame(DropBehavior::Cascade, $dropTable->behavior);
-        self::assertSame(['a', 'db.b'], array_map(static fn (QualifiedName $table): string => $table->getFullName(), $dropTable->tables));
+        self::assertSame(['a', 'db.b'], array_map(static fn (TableName $table): string => $table->getFullName(), $dropTable->tables));
 
         $rename = $parser->parseSingleStatement('RENAME TABLE a TO b, c TO d');
         self::assertInstanceOf(RenameTableStatement::class, $rename);
@@ -876,8 +876,8 @@ final class MySqlParserTest extends TestCase
         self::assertCount(1, $body->from);
         self::assertInstanceOf(JoinedTable::class, $body->from[0]);
         self::assertSame(JoinType::Join, $body->from[0]->type);
-        self::assertInstanceOf(TableName::class, $body->from[0]->left);
-        self::assertSame('orders', $body->from[0]->left->name->name);
+        self::assertInstanceOf(NamedTable::class, $body->from[0]->left);
+        self::assertSame('orders', $body->from[0]->left->table->name);
         self::assertSame('o', $body->from[0]->left->alias);
         self::assertSame('u.id = o.user_id', $body->from[0]->on?->getSql());
 
@@ -1179,7 +1179,7 @@ final class MySqlParserTest extends TestCase
         $update = $parser->parseSingleStatement('UPDATE t SET a = a + 1, b = DEFAULT WHERE c = 1 ORDER BY d LIMIT 5');
         self::assertInstanceOf(UpdateStatement::class, $update);
         self::assertCount(1, $update->tables);
-        self::assertInstanceOf(TableName::class, $update->tables[0]);
+        self::assertInstanceOf(NamedTable::class, $update->tables[0]);
         self::assertCount(2, $update->assignments);
         self::assertSame('c = 1', $update->where?->getSql());
         self::assertSame('5', $update->limit?->count->getSql());
@@ -1263,8 +1263,8 @@ final class MySqlParserTest extends TestCase
             $select->query->body->items,
         );
         self::assertSame([['order', 'id'], ['t', 'select'], ['null', 'a'], ['character', 'b'], ['count', 'c']], $parts);
-        self::assertInstanceOf(TableName::class, $select->query->body->from[0]);
-        self::assertSame('order.t', $select->query->body->from[0]->name->getFullName());
+        self::assertInstanceOf(NamedTable::class, $select->query->body->from[0]);
+        self::assertSame('order.t', $select->query->body->from[0]->table->getFullName());
 
         $update = $parser->parseSingleStatement('UPDATE `order` SET order.a = 1');
         self::assertInstanceOf(UpdateStatement::class, $update);
@@ -1339,7 +1339,7 @@ final class MySqlParserTest extends TestCase
 
         return match (true) {
             $reference instanceof ParenthesizedTableReference => '(' . implode(', ', array_map(self::describeTableReference(...), $reference->references)) . ')',
-            $reference instanceof TableName => $reference->alias ?? $reference->name->name,
+            $reference instanceof NamedTable => $reference->alias ?? $reference->table->name,
             $reference instanceof DerivedTable => (string) $reference->alias,
             default => $reference->getSql(),
         };

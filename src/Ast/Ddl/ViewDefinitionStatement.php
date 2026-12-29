@@ -3,10 +3,10 @@
 namespace ShipMonk\MySqlParser\Ast\Ddl;
 
 use ShipMonk\MySqlParser\Ast\Account;
-use ShipMonk\MySqlParser\Ast\QualifiedName;
 use ShipMonk\MySqlParser\Ast\Query\QueryExpression;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
 use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
+use ShipMonk\MySqlParser\Ast\TableName;
 
 /**
  * CREATE VIEW or ALTER VIEW: the statements that define the query of a view
@@ -24,7 +24,7 @@ abstract class ViewDefinitionStatement extends Statement
         public readonly ?ViewAlgorithm $algorithm,
         public readonly ?Account $definer,
         public readonly ?SqlSecurity $security,
-        public readonly QualifiedName $view,
+        public readonly TableName $view,
         public readonly array $columns,
         public readonly QueryExpression $query,
         public readonly ?ViewCheckOption $checkOption,
@@ -34,7 +34,7 @@ abstract class ViewDefinitionStatement extends Statement
     }
 
     /**
-     * @return list<Account|QualifiedName|QueryExpression>
+     * @return list<Account|TableName|QueryExpression>
      */
     public function getChildren(): array
     {

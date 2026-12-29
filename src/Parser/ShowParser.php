@@ -5,7 +5,6 @@ namespace ShipMonk\MySqlParser\Parser;
 use ShipMonk\MySqlParser\Ast\Expression\Literal;
 use ShipMonk\MySqlParser\Ast\Expression\LiteralType;
 use ShipMonk\MySqlParser\Ast\Expression\VariableScope;
-use ShipMonk\MySqlParser\Ast\QualifiedName;
 use ShipMonk\MySqlParser\Ast\Query\LimitClause;
 use ShipMonk\MySqlParser\Ast\Show\DiagnosticsType;
 use ShipMonk\MySqlParser\Ast\Show\EngineInformation;
@@ -41,6 +40,7 @@ use ShipMonk\MySqlParser\Ast\Show\ShowStatusStatement;
 use ShipMonk\MySqlParser\Ast\Show\ShowTablesStatement;
 use ShipMonk\MySqlParser\Ast\Show\ShowVariablesStatement;
 use ShipMonk\MySqlParser\Ast\Show\ShowWhereFilter;
+use ShipMonk\MySqlParser\Ast\TableName;
 use ShipMonk\MySqlParser\Lexer\TokenType;
 use ShipMonk\MySqlParser\SqlSyntaxException;
 use function ltrim;
@@ -181,7 +181,7 @@ final class ShowParser
                 if ($tokens->tryKeyword('CODE')) {
                     $routineType = $keyword === 'PROCEDURE' ? RoutineType::Procedure : RoutineType::Function;
 
-                    return new ShowRoutineCodeStatement($routineType, $this->session->queries->parseQualifiedName('routine name'));
+                    return new ShowRoutineCodeStatement($routineType, $this->session->queries->parseStoredProgramName('routine name'));
                 }
                 $tokens->expectKeyword('STATUS');
                 $objects = $keyword === 'PROCEDURE' ? ShowServerObjects::ProcedureStatus : ShowServerObjects::FunctionStatus;
@@ -315,9 +315,11 @@ final class ShowParser
         }
 
         $object = $tokens->expectKeywordOf(ShowCreateObject::class);
-        $what = $object === ShowCreateObject::Table || $object === ShowCreateObject::View ? 'table name' : 'name';
+        $name = $object === ShowCreateObject::Table || $object === ShowCreateObject::View
+            ? $this->session->queries->parseTableName()
+            : $this->session->queries->parseStoredProgramName('name');
 
-        return new ShowCreateStatement($object, $this->session->queries->parseQualifiedName($what));
+        return new ShowCreateStatement($object, $name);
     }
 
     /**
@@ -443,11 +445,11 @@ final class ShowParser
      *
      * @throws SqlSyntaxException
      */
-    private function parseTableAfterFromOrIn(): QualifiedName
+    private function parseTableAfterFromOrIn(): TableName
     {
         $this->tokens->expectAnyKeyword('FROM', 'IN');
 
-        return $this->session->queries->parseQualifiedName();
+        return $this->session->queries->parseTableName();
     }
 
     /**

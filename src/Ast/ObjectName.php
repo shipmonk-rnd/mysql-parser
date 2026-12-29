@@ -7,7 +7,7 @@ namespace ShipMonk\MySqlParser\Ast;
  *
  * @api
  */
-final class QualifiedName extends Node
+abstract class ObjectName extends Node
 {
 
     public function __construct(

@@ -3,7 +3,7 @@
 namespace ShipMonk\MySqlParser\Ast\Query;
 
 use ShipMonk\MySqlParser\Ast\Node;
-use ShipMonk\MySqlParser\Ast\QualifiedName;
+use ShipMonk\MySqlParser\Ast\TableName;
 
 /**
  * `FOR {UPDATE | SHARE} [OF table, ...] [NOWAIT | SKIP LOCKED]` or `LOCK IN SHARE MODE`
@@ -14,7 +14,7 @@ final class LockingClause extends Node
 {
 
     /**
-     * @param list<QualifiedName>   $tables     tables or aliases after OF; empty when the clause locks all tables. `t.*` gives the same name as `t`.
+     * @param list<TableName>       $tables     tables or aliases after OF; empty when the clause locks all tables. `t.*` gives the same name as `t`.
      * @param LockedRowsAction|null $lockedRows null when the query waits for the rows that another transaction locked
      */
     public function __construct(
@@ -26,7 +26,7 @@ final class LockingClause extends Node
     }
 
     /**
-     * @return list<QualifiedName>
+     * @return list<TableName>
      */
     public function getChildren(): array
     {

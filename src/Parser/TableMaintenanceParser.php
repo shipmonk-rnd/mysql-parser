@@ -4,7 +4,6 @@ namespace ShipMonk\MySqlParser\Parser;
 
 use LogicException;
 use ShipMonk\MySqlParser\Ast\Node;
-use ShipMonk\MySqlParser\Ast\QualifiedName;
 use ShipMonk\MySqlParser\Ast\Statement\AnalyzeTableStatement;
 use ShipMonk\MySqlParser\Ast\Statement\ChecksumMethod;
 use ShipMonk\MySqlParser\Ast\Statement\ChecksumTableStatement;
@@ -19,6 +18,7 @@ use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
 use ShipMonk\MySqlParser\Ast\Statement\TableMaintenanceOption;
 use ShipMonk\MySqlParser\Ast\Statement\UpdateHistogram;
 use ShipMonk\MySqlParser\Ast\Statement\UpdateHistogramUsingData;
+use ShipMonk\MySqlParser\Ast\TableName;
 use ShipMonk\MySqlParser\SqlSyntaxException;
 use function count;
 use function ltrim;
@@ -156,7 +156,7 @@ final class TableMaintenanceParser
     /**
      * `{TABLE | TABLES} table, ...`
      *
-     * @return non-empty-list<QualifiedName>
+     * @return non-empty-list<TableName>
      *
      * @throws SqlSyntaxException
      */
@@ -165,7 +165,7 @@ final class TableMaintenanceParser
         $this->tokens->expectAnyKeyword('TABLE', 'TABLES');
         $tables = [];
         do {
-            $tables[] = $this->session->queries->parseQualifiedName();
+            $tables[] = $this->session->queries->parseTableName();
         } while ($this->tokens->trySymbol(','));
 
         return $tables;
@@ -222,7 +222,7 @@ final class TableMaintenanceParser
         $tokens = $this->tokens;
         $tables = [];
         do {
-            $tables[] = $this->session->queries->parseQualifiedName();
+            $tables[] = $this->session->queries->parseTableName();
             if (count($tables) === 1 && $tokens->tryKeyword('PARTITION')) {
                 $tokens->expectSymbol('(');
                 if (!$tokens->tryKeyword('ALL')) {

@@ -82,9 +82,9 @@ use ShipMonk\MySqlParser\Ast\Ddl\TruncateTableStatement;
 use ShipMonk\MySqlParser\Ast\Expression\Expression;
 use ShipMonk\MySqlParser\Ast\Expression\MaxValueKeyword;
 use ShipMonk\MySqlParser\Ast\Expression\Parenthesized;
-use ShipMonk\MySqlParser\Ast\QualifiedName;
 use ShipMonk\MySqlParser\Ast\Query\OrderByItem;
 use ShipMonk\MySqlParser\Ast\Query\SortDirection;
+use ShipMonk\MySqlParser\Ast\TableName;
 use ShipMonk\MySqlParser\Lexer\TokenType;
 use ShipMonk\MySqlParser\SqlSyntaxException;
 use function array_column;
@@ -202,7 +202,7 @@ final class TableDdlParser
         $temporary = $tokens->tryKeyword('TEMPORARY');
         $tokens->expectKeyword('TABLE');
         $ifNotExists = $this->tryIfNotExists();
-        $table = $queries->parseQualifiedName();
+        $table = $queries->parseTableName();
 
         $elements = [];
         $options = [];
@@ -211,14 +211,14 @@ final class TableDdlParser
         $query = null;
 
         if ($tokens->tryKeyword('LIKE')) {
-            $like = $queries->parseQualifiedName();
+            $like = $queries->parseTableName();
 
             return $tokens->locate(new CreateTableStatement($table, $temporary, $ifNotExists, elements: [], options: [], partitioning: null, like: $like, duplicateHandling: null, query: null), $start);
         }
 
         if ($tokens->isSymbol('(') && $tokens->isKeyword('LIKE', 1)) {
             $tokens->skip(2);
-            $like = $queries->parseQualifiedName();
+            $like = $queries->parseTableName();
             $tokens->expectSymbol(')');
 
             return $tokens->locate(new CreateTableStatement($table, $temporary, $ifNotExists, elements: [], options: [], partitioning: null, like: $like, duplicateHandling: null, query: null), $start);
@@ -571,7 +571,7 @@ final class TableDdlParser
         $tokens = $this->tokens;
         $start = $tokens->getPosition();
         $tokens->expectKeyword('REFERENCES');
-        $table = $this->session->queries->parseQualifiedName();
+        $table = $this->session->queries->parseTableName();
         $columns = $tokens->isSymbol('(') ? $this->session->queries->parseIdentifierList() : [];
 
         $match = null;
@@ -1039,11 +1039,11 @@ final class TableDdlParser
                 $tables = [];
                 if (!$tokens->isSymbol(')')) {
                     do {
-                        $tables[] = $this->session->queries->parseQualifiedName();
+                        $tables[] = $this->session->queries->parseTableName();
                     } while ($tokens->trySymbol(','));
                 }
                 $tokens->expectSymbol(')');
-                $tableNames = array_map(static fn (QualifiedName $table): string => $table->getFullName(), $tables);
+                $tableNames = array_map(static fn (TableName $table): string => $table->getFullName(), $tables);
 
                 return $tokens->locate(new TableOption($name, implode(', ', $tableNames), TableOptionValueKind::TableList, $tables), $start);
 
@@ -1386,7 +1386,7 @@ final class TableDdlParser
         $tokens = $this->tokens;
         $start = $tokens->getPosition();
         $tokens->expectKeywords('ALTER', 'TABLE');
-        $table = $this->session->queries->parseQualifiedName();
+        $table = $this->session->queries->parseTableName();
 
         $actions = [];
         $options = [];
@@ -1663,7 +1663,7 @@ final class TableDdlParser
                     $tokens->trySymbol('=');
                 }
 
-                return $tokens->locate(new RenameTable($this->session->queries->parseQualifiedName()), $start);
+                return $tokens->locate(new RenameTable($this->session->queries->parseTableName()), $start);
 
             case 'CONVERT':
                 $tokens->next();
@@ -1749,7 +1749,7 @@ final class TableDdlParser
             case 'EXCHANGE':
                 $partition = $tokens->expectIdentifier('partition name');
                 $tokens->expectKeywords('WITH', 'TABLE');
-                $table = $this->session->queries->parseQualifiedName();
+                $table = $this->session->queries->parseTableName();
                 $validation = match ($tokens->tryAnyKeyword('WITH', 'WITHOUT')) {
                     'WITH' => true,
                     'WITHOUT' => false,
@@ -1843,7 +1843,7 @@ final class TableDdlParser
         }
 
         $tokens->expectKeyword('ON');
-        $table = $this->session->queries->parseQualifiedName();
+        $table = $this->session->queries->parseTableName();
         $tokens->expectSymbol('(');
         $parts = $this->parseIndexParts();
         $tokens->expectSymbol(')');
@@ -1915,7 +1915,7 @@ final class TableDdlParser
         $tokens->expectKeywords('DROP', 'INDEX');
         $index = $tokens->expectIdentifier('index name');
         $tokens->expectKeyword('ON');
-        $table = $this->session->queries->parseQualifiedName();
+        $table = $this->session->queries->parseTableName();
         [$algorithm, $lock] = $this->parseIndexLockAndAlgorithm();
 
         return $tokens->locate(new DropIndexStatement($index, $table, $algorithm, $lock), $start);
@@ -1935,7 +1935,7 @@ final class TableDdlParser
 
         $tables = [];
         do {
-            $tables[] = $this->session->queries->parseQualifiedName();
+            $tables[] = $this->session->queries->parseTableName();
         } while ($tokens->trySymbol(','));
 
         $behavior = $tokens->tryKeywordOf(DropBehavior::class);
@@ -1956,9 +1956,9 @@ final class TableDdlParser
         $renames = [];
         do {
             $renameStart = $tokens->getPosition();
-            $oldName = $this->session->queries->parseQualifiedName();
+            $oldName = $this->session->queries->parseTableName();
             $tokens->expectKeyword('TO');
-            $newName = $this->session->queries->parseQualifiedName();
+            $newName = $this->session->queries->parseTableName();
             $renames[] = $tokens->locate(new TableRename($oldName, $newName), $renameStart);
         } while ($tokens->trySymbol(','));
 
@@ -1975,7 +1975,7 @@ final class TableDdlParser
         $tokens->expectKeyword('TRUNCATE');
         $tokens->tryKeyword('TABLE');
 
-        return $tokens->locate(new TruncateTableStatement($this->session->queries->parseQualifiedName()), $start);
+        return $tokens->locate(new TruncateTableStatement($this->session->queries->parseTableName()), $start);
     }
 
 }

@@ -2,9 +2,9 @@
 
 namespace ShipMonk\MySqlParser\Ast\Ddl;
 
-use ShipMonk\MySqlParser\Ast\QualifiedName;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
 use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
+use ShipMonk\MySqlParser\Ast\TableName;
 
 /**
  * @api
@@ -13,7 +13,7 @@ final class DropTableStatement extends Statement
 {
 
     /**
-     * @param non-empty-list<QualifiedName> $tables
+     * @param non-empty-list<TableName> $tables
      */
     public function __construct(
         public readonly array $tables,
@@ -26,7 +26,7 @@ final class DropTableStatement extends Statement
     }
 
     /**
-     * @return list<QualifiedName>
+     * @return list<TableName>
      */
     public function getChildren(): array
     {

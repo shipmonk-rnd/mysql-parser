@@ -2,7 +2,7 @@
 
 namespace ShipMonk\MySqlParser\Ast\Ddl\Alter;
 
-use ShipMonk\MySqlParser\Ast\QualifiedName;
+use ShipMonk\MySqlParser\Ast\TableName;
 
 /**
  * `EXCHANGE PARTITION name WITH TABLE table [{WITH | WITHOUT} VALIDATION]`
@@ -17,14 +17,14 @@ final class ExchangePartition extends PartitionAction
      */
     public function __construct(
         public readonly string $partition,
-        public readonly QualifiedName $table,
+        public readonly TableName $table,
         public readonly ?bool $validation,
     )
     {
     }
 
     /**
-     * @return list<QualifiedName>
+     * @return list<TableName>
      */
     public function getChildren(): array
     {

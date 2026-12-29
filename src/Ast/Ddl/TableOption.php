@@ -3,7 +3,7 @@
 namespace ShipMonk\MySqlParser\Ast\Ddl;
 
 use ShipMonk\MySqlParser\Ast\Node;
-use ShipMonk\MySqlParser\Ast\QualifiedName;
+use ShipMonk\MySqlParser\Ast\TableName;
 
 /**
  * @api
@@ -19,9 +19,9 @@ final class TableOption extends Node
     public const ROW_FORMAT = 'ROW_FORMAT';
 
     /**
-     * @param string              $name   upper-case canonical option name, e.g. `ENGINE`, `CHARACTER SET`, `COLLATE`, `COMMENT`, `DATA DIRECTORY`
-     * @param string              $value  decoded text for a string and a name, source text for the other kinds
-     * @param list<QualifiedName> $tables tables of the UNION option
+     * @param string          $name   upper-case canonical option name, e.g. `ENGINE`, `CHARACTER SET`, `COLLATE`, `COMMENT`, `DATA DIRECTORY`
+     * @param string          $value  decoded text for a string and a name, source text for the other kinds
+     * @param list<TableName> $tables tables of the UNION option
      */
     public function __construct(
         public readonly string $name,
@@ -33,7 +33,7 @@ final class TableOption extends Node
     }
 
     /**
-     * @return list<QualifiedName>
+     * @return list<TableName>
      */
     public function getChildren(): array
     {

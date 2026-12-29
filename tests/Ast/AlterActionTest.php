@@ -16,7 +16,7 @@ use ShipMonk\MySqlParser\Ast\Ddl\PartitioningClause;
 use ShipMonk\MySqlParser\Ast\Ddl\RemovePartitioning;
 use ShipMonk\MySqlParser\Ast\Expression\Literal;
 use ShipMonk\MySqlParser\Ast\Expression\LiteralType;
-use ShipMonk\MySqlParser\Ast\QualifiedName;
+use ShipMonk\MySqlParser\Ast\TableName;
 use ShipMonk\MySqlParser\MySqlParser;
 use ShipMonk\MySqlParser\Printer\SqlPrinter;
 use function array_map;
@@ -62,7 +62,7 @@ final class AlterActionTest extends TestCase
     public function testPrintsHandBuiltAlterColumnActions(): void
     {
         $statement = new AlterTableStatement(
-            new QualifiedName(null, 't'),
+            new TableName(null, 't'),
             [
                 new SetColumnDefault('a', new Literal(LiteralType::Integer, '5')),
                 new DropColumnDefault('b'),
@@ -91,7 +91,7 @@ final class AlterActionTest extends TestCase
         self::assertSame('REMOVE PARTITIONING', $removed->partitioning->getSql());
         self::assertSame([], $removed->partitioning->getChildren());
 
-        $handBuilt = new AlterTableStatement(new QualifiedName(null, 't'), [], [], null, null, null, new RemovePartitioning());
+        $handBuilt = new AlterTableStatement(new TableName(null, 't'), [], [], null, null, null, new RemovePartitioning());
         self::assertSame("ALTER TABLE t\nREMOVE PARTITIONING", (new SqlPrinter())->print($handBuilt));
     }
 

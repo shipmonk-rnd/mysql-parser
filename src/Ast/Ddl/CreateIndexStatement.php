@@ -2,9 +2,9 @@
 
 namespace ShipMonk\MySqlParser\Ast\Ddl;
 
-use ShipMonk\MySqlParser\Ast\QualifiedName;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
 use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
+use ShipMonk\MySqlParser\Ast\TableName;
 
 /**
  * @api
@@ -14,7 +14,7 @@ final class CreateIndexStatement extends Statement
 
     public function __construct(
         public readonly IndexDefinition $index,
-        public readonly QualifiedName $table,
+        public readonly TableName $table,
         public readonly ?AlterAlgorithm $algorithm,
         public readonly ?AlterLock $lock,
     )

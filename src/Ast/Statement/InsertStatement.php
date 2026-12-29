@@ -4,8 +4,8 @@ namespace ShipMonk\MySqlParser\Ast\Statement;
 
 use ShipMonk\MySqlParser\Ast\Expression\Expression;
 use ShipMonk\MySqlParser\Ast\Expression\Identifier;
-use ShipMonk\MySqlParser\Ast\QualifiedName;
 use ShipMonk\MySqlParser\Ast\Query\QueryExpression;
+use ShipMonk\MySqlParser\Ast\TableName;
 use function array_merge;
 
 /**
@@ -30,7 +30,7 @@ final class InsertStatement extends Statement
     public function __construct(
         public readonly bool $isReplace,
         public readonly array $options,
-        public readonly QualifiedName $table,
+        public readonly TableName $table,
         public readonly array $partitions,
         public readonly ?array $columns,
         public readonly array $rows,

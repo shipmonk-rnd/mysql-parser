@@ -2,7 +2,7 @@
 
 namespace ShipMonk\MySqlParser\Ast\Statement;
 
-use ShipMonk\MySqlParser\Ast\QualifiedName;
+use ShipMonk\MySqlParser\Ast\TableName;
 
 /**
  * `REPAIR [NO_WRITE_TO_BINLOG | LOCAL] TABLE table, ... [option ...]`
@@ -13,9 +13,9 @@ final class RepairTableStatement extends TableMaintenanceStatement
 {
 
     /**
-     * @param non-empty-list<QualifiedName> $tables
-     * @param bool                          $noWriteToBinlog true for NO_WRITE_TO_BINLOG or LOCAL
-     * @param list<TableMaintenanceOption>  $options         in the source order: QUICK, EXTENDED or USE_FRM
+     * @param non-empty-list<TableName>    $tables
+     * @param bool                         $noWriteToBinlog true for NO_WRITE_TO_BINLOG or LOCAL
+     * @param list<TableMaintenanceOption> $options         in the source order: QUICK, EXTENDED or USE_FRM
      */
     public function __construct(
         array $tables,
