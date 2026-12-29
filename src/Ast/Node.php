@@ -3,6 +3,8 @@
 namespace ShipMonk\MySqlParser\Ast;
 
 use LogicException;
+use ShipMonk\MySqlParser\Parser\SourceText;
+use ShipMonk\MySqlParser\ParserOptions;
 use function array_pop;
 use function array_reverse;
 use function is_a;
@@ -15,7 +17,7 @@ use function usort;
 abstract class Node
 {
 
-    private string $source = '';
+    private ?SourceText $source = null;
 
     private int $startOffset = 0;
 
@@ -27,7 +29,7 @@ abstract class Node
      */
     public function getSql(): string
     {
-        return substr($this->source, $this->startOffset, $this->endOffset - $this->startOffset);
+        return $this->source === null ? '' : substr($this->source->text, $this->startOffset, $this->endOffset - $this->startOffset);
     }
 
     public function getStartOffset(): int
@@ -106,7 +108,8 @@ abstract class Node
 
     /**
      * For a node whose parts can have more than one order in the source text.
-     * The order of the parts stays when they are not from one source text.
+     * The order of the parts stays when they are not from one source text. The texts are compared, not the SourceText objects:
+     * the offsets of two parses of the same text have the same meaning.
      *
      * @param T|list<T>|null ...$parts
      * @return list<T>
@@ -116,10 +119,11 @@ abstract class Node
     final protected static function collectInSourceOrder(self|array|null ...$parts): array
     {
         $nodes = self::collect(...$parts);
-        $source = null;
+        $text = null;
         foreach ($nodes as $node) {
-            $source ??= $node->source;
-            if ($node->source !== $source) {
+            $nodeText = $node->source->text ?? '';
+            $text ??= $nodeText;
+            if ($nodeText !== $text) {
                 return $nodes;
             }
         }
@@ -132,7 +136,7 @@ abstract class Node
      * @internal
      */
     public function setSource(
-        string $source,
+        SourceText $source,
         int $startOffset,
         int $endOffset,
     ): void
@@ -140,6 +144,16 @@ abstract class Node
         $this->source = $source;
         $this->startOffset = $startOffset;
         $this->endOffset = $endOffset;
+    }
+
+    /**
+     * Options of the parser that created the node, null for a node that the parser did not create
+     *
+     * @internal
+     */
+    public function getParserOptions(): ?ParserOptions
+    {
+        return $this->source?->options;
     }
 
 }

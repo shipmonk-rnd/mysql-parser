@@ -5,22 +5,30 @@ namespace ShipMonk\MySqlParserTests\Printer;
 use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use ShipMonk\MySqlParser\Ast\DataType;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterAction;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterCheck;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterConstraint;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\ColumnPosition;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\KeywordAction;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\KeywordActionKind;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetColumnDefault;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
+use ShipMonk\MySqlParser\Ast\Ddl\ColumnDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateIndexStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateTableAsQuery;
+use ShipMonk\MySqlParser\Ast\Ddl\CreateTableLikeStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateTableStatement;
+use ShipMonk\MySqlParser\Ast\Ddl\DropTableStatement;
+use ShipMonk\MySqlParser\Ast\Ddl\GeneratedColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexKind;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexPart;
 use ShipMonk\MySqlParser\Ast\Ddl\Partition\HashPartitioning;
 use ShipMonk\MySqlParser\Ast\Ddl\PartitioningClause;
 use ShipMonk\MySqlParser\Ast\Ddl\TableElement;
+use ShipMonk\MySqlParser\Ast\Ddl\TableOption;
 use ShipMonk\MySqlParser\Ast\Expression\Expression;
 use ShipMonk\MySqlParser\Ast\Expression\Literal;
 use ShipMonk\MySqlParser\Ast\Expression\LiteralType;
@@ -39,6 +47,7 @@ use ShipMonk\MySqlParser\Ast\TableName;
 use ShipMonk\MySqlParser\MySqlParser;
 use ShipMonk\MySqlParser\ParserOptions;
 use ShipMonk\MySqlParser\Printer\SqlPrinter;
+use ShipMonk\MySqlParser\SqlSyntaxException;
 use function array_map;
 use function array_reverse;
 use function strlen;
@@ -416,14 +425,124 @@ final class SqlPrinterTest extends TestCase
         ];
     }
 
-    public function testNotEnforcedCannotBePrintedWithHighNotPrecedence(): void
+    #[DataProvider('provideNotEnforcedActions')]
+    public function testNotEnforcedCannotBePrintedWithHighNotPrecedence(AlterAction $action): void
     {
-        $statement = (new MySqlParser())->parseSingleStatement('ALTER TABLE t ALTER CHECK c NOT ENFORCED');
-
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('MySQL 8.0 does not accept NOT ENFORCED with HIGH_NOT_PRECEDENCE.');
 
-        (new SqlPrinter(options: new ParserOptions(highNotPrecedence: true)))->print($statement);
+        (new SqlPrinter(options: new ParserOptions(highNotPrecedence: true)))->print(self::createAlterTable($action));
+    }
+
+    /**
+     * @return iterable<string, array{AlterAction}>
+     */
+    public static function provideNotEnforcedActions(): iterable
+    {
+        yield 'ALTER CHECK' => [new AlterCheck('c', enforced: false)];
+        yield 'ALTER CONSTRAINT' => [new AlterConstraint('c', enforced: false)];
+    }
+
+    /**
+     * @param callable(SqlPrinter): string $print
+     */
+    #[DataProvider('provideNodesOfParserWithOtherOptions')]
+    public function testNodeOfParserWithOtherOptionsCannotBePrinted(
+        callable $print,
+        string $class,
+        string $differences,
+        ParserOptions $printerOptions = new ParserOptions(),
+    ): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage("Cannot print {$class}: the options of the parser and of the printer are different ({$differences}). Give the printer the options of the parser: new SqlPrinter(options: \$options).");
+
+        $print(new SqlPrinter(options: $printerOptions));
+    }
+
+    /**
+     * @return array<string, array{0: callable(SqlPrinter): string, 1: string, 2: string, 3?: ParserOptions}>
+     *
+     * @throws SqlSyntaxException
+     */
+    public static function provideNodesOfParserWithOtherOptions(): array
+    {
+        $cases = [];
+        $options = new ParserOptions(noBackslashEscapes: true);
+        $parser = new MySqlParser($options);
+        $difference = 'noBackslashEscapes';
+
+        $statements = [
+            "CREATE TABLE t (a CHAR(9) DEFAULT 'C:\\t')",
+            'ALTER TABLE t DROP COLUMN a',
+            'CREATE INDEX i ON t (a)',
+            'DROP INDEX i ON t',
+            'DROP TABLE t',
+            'RENAME TABLE t TO u',
+            'TRUNCATE TABLE t',
+            'SELECT 1',
+            'INSERT INTO t SELECT 1',
+            'DELETE FROM t',
+            'DELETE FROM t /* comment */',
+            'COMMIT',
+        ];
+        foreach ($statements as $sql) {
+            $statement = $parser->parseSingleStatement($sql);
+
+            $cases[$sql] = [static fn (SqlPrinter $printer): string => $printer->print($statement), $statement::class, $difference];
+        }
+
+        $table = $parser->parseSingleStatement("CREATE TABLE s.t (a CHAR(9) DEFAULT 'C:\\t', b INT AS (a + 1), KEY i (a), CHECK (a > 1)) COMMENT 'C:\\t' PARTITION BY HASH (a) SELECT 1");
+        self::assertInstanceOf(CreateTableStatement::class, $table);
+        [$column, $generatedColumn, $index] = $table->elements;
+        self::assertInstanceOf(ColumnDefinition::class, $column);
+        self::assertInstanceOf(ColumnDefinition::class, $generatedColumn);
+        self::assertInstanceOf(IndexDefinition::class, $index);
+        self::assertNotNull($column->default);
+        self::assertNotNull($generatedColumn->generated);
+        self::assertNotNull($table->partitioning);
+        self::assertNotNull($table->asQuery);
+
+        $parts = [
+            'table name' => [new DropTableStatement(temporary: false, ifExists: false, tables: [$table->table], behavior: null), $table->table],
+            'column' => [self::createTable([$column]), $column],
+            'index' => [self::createTable([$index]), $index],
+            'table option' => [self::createTable(options: $table->options), $table->options[0]],
+            'partitioning' => [self::createTable(partitioning: $table->partitioning), $table->partitioning],
+            'query with its duplicate handling' => [self::createTable(asQuery: $table->asQuery), $table->asQuery],
+            'query' => [self::createTable(asQuery: new CreateTableAsQuery($table->asQuery->query, null)), $table->asQuery->query],
+            'table to copy' => [new CreateTableLikeStatement(new TableName(null, 't'), temporary: false, ifNotExists: false, likeTable: $table->table), $table->table],
+            'generated column' => [self::createTable([self::createGeneratedColumn($generatedColumn->generated)]), $generatedColumn->generated],
+            'expression of a generated column' => [self::createTable([self::createGeneratedColumn(new GeneratedColumn($generatedColumn->generated->expression, null))]), $generatedColumn->generated->expression],
+            'literal in a new action' => [self::createAlterTable(new SetColumnDefault('a', $column->default)), $column->default],
+            'expression in a new action' => [self::createAlterTable(new SetColumnDefault('a', $generatedColumn->generated->expression)), $generatedColumn->generated->expression],
+        ];
+        foreach ($parts as $name => [$statement, $part]) {
+            $cases["new statement with a parsed {$name}"] = [static fn (SqlPrinter $printer): string => $printer->print($statement), $part::class, $difference];
+        }
+
+        $cases['printColumnDefinition()'] = [static fn (SqlPrinter $printer): string => $printer->printColumnDefinition($column), ColumnDefinition::class, $difference];
+        $cases['printObjectName()'] = [static fn (SqlPrinter $printer): string => $printer->printObjectName($table->table), TableName::class, $difference];
+
+        $defaultTable = (new MySqlParser())->parseSingleStatement('CREATE TABLE t (b INT)');
+        self::assertInstanceOf(CreateTableStatement::class, $defaultTable);
+        $mixed = self::createTable([$defaultTable->elements[0], $column]);
+
+        $cases['parts of two parsers, options of the first one'] = [static fn (SqlPrinter $printer): string => $printer->print($mixed), ColumnDefinition::class, $difference];
+        $cases['parts of two parsers, options of the second one'] = [static fn (SqlPrinter $printer): string => $printer->print($mixed), ColumnDefinition::class, $difference, $options];
+
+        $ansi = (new MySqlParser(ParserOptions::fromSqlMode('ANSI', '8.0.22')))->parseSingleStatement('DROP TABLE t');
+
+        $cases['more differences'] = [static fn (SqlPrinter $printer): string => $printer->print($ansi), DropTableStatement::class, 'serverVersion, ansiQuotes, pipesAsConcat, ignoreSpace'];
+
+        return $cases;
+    }
+
+    public function testSuffixOfServerVersionIsNotDifference(): void
+    {
+        $statement = (new MySqlParser(new ParserOptions('8.0.40-log')))->parseSingleStatement('DROP TABLE t');
+
+        self::assertSame('DROP TABLE t', (new SqlPrinter())->print($statement));
     }
 
     #[DataProvider('provideStatementsThatCannotBePrinted')]
@@ -558,14 +677,43 @@ final class SqlPrinterTest extends TestCase
 
     /**
      * @param list<TableElement> $elements
+     * @param list<TableOption>  $options
      */
     private static function createTable(
         array $elements = [],
+        array $options = [],
         ?PartitioningClause $partitioning = null,
         ?CreateTableAsQuery $asQuery = null,
     ): CreateTableStatement
     {
-        return new CreateTableStatement(new TableName(null, 't'), false, false, $elements, [], $partitioning, $asQuery);
+        return new CreateTableStatement(new TableName(null, 't'), false, false, $elements, $options, $partitioning, $asQuery);
+    }
+
+    private static function createGeneratedColumn(GeneratedColumn $generated): ColumnDefinition
+    {
+        return new ColumnDefinition(
+            name: 'g',
+            type: new DataType('INT', [], values: [], attributes: [], charset: null),
+            nullable: null,
+            default: null,
+            onUpdate: null,
+            autoIncrement: false,
+            serialDefaultValue: false,
+            primaryKey: false,
+            uniqueKey: false,
+            comment: null,
+            collation: null,
+            columnFormat: null,
+            storage: null,
+            srid: null,
+            visible: null,
+            notSecondary: false,
+            engineAttribute: null,
+            secondaryEngineAttribute: null,
+            generated: $generated,
+            checks: [],
+            reference: null,
+        );
     }
 
     private static function createAlterTable(AlterAction $action): AlterTableStatement

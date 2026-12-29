@@ -52,6 +52,8 @@ final class ParserOptions
     private readonly int $serverVersionId;
 
     /**
+     * Use named arguments: `new ParserOptions(ansiQuotes: true)`. The order of the parameters is not a part of the API.
+     *
      * @param string $serverVersion      version 8.0.x, also with a suffix as in the result of `SELECT VERSION()`, e.g. `8.0.40-log`.
      *                                   The server reads the content of a version comment `/*!80023 ... *\/` when the comment has the same or an older version.
      *                                   All other syntax is that of MySQL 8.0.40, also for an older version.
@@ -128,6 +130,38 @@ final class ParserOptions
     public function getServerVersionId(): int
     {
         return $this->serverVersionId;
+    }
+
+    /**
+     * Names of the options with another meaning. A suffix of the version has no meaning, thus `8.0.40` and `8.0.40-log` are equal.
+     *
+     * @return list<string>
+     *
+     * @internal
+     */
+    public function getDifferences(self $other): array
+    {
+        $differences = [];
+        if ($this->serverVersionId !== $other->serverVersionId) {
+            $differences[] = 'serverVersion';
+        }
+        if ($this->ansiQuotes !== $other->ansiQuotes) {
+            $differences[] = 'ansiQuotes';
+        }
+        if ($this->pipesAsConcat !== $other->pipesAsConcat) {
+            $differences[] = 'pipesAsConcat';
+        }
+        if ($this->noBackslashEscapes !== $other->noBackslashEscapes) {
+            $differences[] = 'noBackslashEscapes';
+        }
+        if ($this->highNotPrecedence !== $other->highNotPrecedence) {
+            $differences[] = 'highNotPrecedence';
+        }
+        if ($this->ignoreSpace !== $other->ignoreSpace) {
+            $differences[] = 'ignoreSpace';
+        }
+
+        return $differences;
     }
 
 }

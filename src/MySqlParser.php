@@ -5,6 +5,7 @@ namespace ShipMonk\MySqlParser;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
 use ShipMonk\MySqlParser\Lexer\Lexer;
 use ShipMonk\MySqlParser\Parser\ParserSession;
+use ShipMonk\MySqlParser\Parser\SourceText;
 use ShipMonk\MySqlParser\Parser\TokenStream;
 use function count;
 
@@ -27,6 +28,8 @@ use function count;
 final class MySqlParser
 {
 
+    private readonly Lexer $lexer;
+
     /**
      * @param ParserOptions $options the defaults are MySQL 8.0.40 and the default sql_mode
      */
@@ -34,6 +37,7 @@ final class MySqlParser
         private readonly ParserOptions $options = new ParserOptions(),
     )
     {
+        $this->lexer = new Lexer($options);
     }
 
     /**
@@ -43,8 +47,9 @@ final class MySqlParser
      */
     public function parse(string $sql): array
     {
-        $tokens = (new Lexer($this->options))->tokenize($sql);
-        $session = new ParserSession(new TokenStream($sql, $tokens, $this->options));
+        $source = new SourceText($sql, $this->options);
+        $tokens = $this->lexer->tokenize($sql);
+        $session = new ParserSession(new TokenStream($source, $tokens));
 
         return $session->statements->parseStatements();
     }

@@ -132,7 +132,7 @@ You can build a new table or index statement from parsed parts and print it:
 - Partition definitions, the query of `CREATE TABLE ... SELECT` and the `ALTER TABLE` actions `KeywordAction`, `OrderBy` and those of partitions must also come from the parser.
 - Comments between the parts are not printed.
 
-If the parser has options, give the same options to the printer: `new SqlPrinter(options: $options)`.
+If the parser has options, give the same options to the printer: `new SqlPrinter(options: $options)`. The printer throws `LogicException` for a node that a parser with other options created.
 
 The printer throws `LogicException` when it cannot write a node. All other statements, for example `SELECT` and `DELETE`, must come from the parser.
 

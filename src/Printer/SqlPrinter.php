@@ -90,7 +90,8 @@ use function trim;
  * A statement that contains a comment always keeps its text, thus the comment is not lost.
  *
  * The printer needs the options of the parser that read the statement: they decide how it writes strings and names,
- * and how it reads the source text again.
+ * and how it reads the source text again. It throws LogicException for a node that a parser with other options created,
+ * also when the node is a part of a statement that the parser did not create.
  *
  * A table or index statement can be built from parts of parsed statements. The printer throws LogicException for a node
  * that it can write only from its source text when the parser did not create the node.
@@ -167,6 +168,8 @@ final class SqlPrinter
      */
     public function print(Statement $statement): string
     {
+        $this->checkOptions($statement);
+
         if ($this->hasComment($statement->getSql())) {
             return $this->formatSource($statement->getSql(), breakClauses: false);
         }
@@ -184,6 +187,29 @@ final class SqlPrinter
             $statement instanceof InsertStatement && $statement->query !== null => $this->printSource($statement, breakClauses: true),
             default => $this->printSource($statement, breakClauses: false),
         };
+    }
+
+    /**
+     * One parser creates all nodes below a parsed node, thus the check goes only below the nodes that no parser created.
+     */
+    private function checkOptions(Node $node): void
+    {
+        $options = $node->getParserOptions();
+        if ($options === null) {
+            foreach ($node->getChildren() as $child) {
+                $this->checkOptions($child);
+            }
+
+            return;
+        }
+
+        $differences = $options->getDifferences($this->options);
+        if ($differences !== []) {
+            throw new LogicException(
+                'Cannot print ' . $node::class . ': the options of the parser and of the printer are different (' . implode(', ', $differences) . ').'
+                . ' Give the printer the options of the parser: new SqlPrinter(options: $options).',
+            );
+        }
     }
 
     /**
@@ -217,6 +243,8 @@ final class SqlPrinter
      */
     public function printObjectName(ObjectName $name): string
     {
+        $this->checkOptions($name);
+
         return $name->schema === null
             ? $this->printName($name->name)
             : $this->printName($name->schema) . '.' . $this->printName($name->name);
@@ -279,6 +307,8 @@ final class SqlPrinter
 
     public function printColumnDefinition(ColumnDefinition $column): string
     {
+        $this->checkOptions($column);
+
         $result = $this->printName($column->name) . ' ' . $this->printDataType($column->type);
 
         if ($column->collation !== null) {

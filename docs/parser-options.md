@@ -16,6 +16,8 @@ $parser = new MySqlParser(new ParserOptions(
 ));
 ```
 
+Use named arguments. The order of the parameters is not a part of the API, and a new version can add an option.
+
 ## Options from the connection
 
 `fromSqlMode()` takes the value of `@@sql_mode`. The second argument is the server version, for example the result of `SELECT VERSION()`.
@@ -30,7 +32,7 @@ $options = ParserOptions::fromSqlMode(
 - `ANSI` turns on `ansiQuotes`, `pipesAsConcat` and `ignoreSpace`. `TRADITIONAL` turns on no option.
 - Modes that do not change the parsing have no effect, for example `STRICT_TRANS_TABLES`.
 - A name that MySQL 8.0 does not know causes a `LogicException`.
-- The letter case and spaces around a name are not important.
+- The letter case is not important. Spaces around a name are not important here, but the server rejects a space before a name.
 
 ## SET sql_mode in the text
 
@@ -42,7 +44,7 @@ The version is `8.0.x`. It can have a suffix, for example `8.0.40-log`. Other ve
 
 The version decides if the parser reads the content of a version comment. With `8.0.22`, `/*!80023 INVISIBLE */` is a comment. With `8.0.23`, it is a part of the statement.
 
-The version does not change other syntax. The parser uses the grammar and the reserved words of MySQL 8.0.40, also for an older version.
+The version does not change other syntax. The parser uses the grammar and the reserved words of MySQL 8.0.40, also for an older version. For example, MySQL 8.0.22 accepts `CREATE TABLE intersect (a INT)`, but the parser rejects it, because `INTERSECT` is a reserved word in 8.0.40.
 
 ## ansiQuotes
 
@@ -102,4 +104,8 @@ use ShipMonk\MySqlParser\Printer\SqlPrinter;
 $printer = new SqlPrinter(options: $options);
 ```
 
-The printed text is valid with the same options. The printer cannot translate a statement from one `sql_mode` to another, because it copies expressions from the source text.
+The printed text is valid with the same options. The printer throws a `LogicException` when a parser with other options created the statement or one of its parts. This is also true for a new statement with parts from two parsers. A new node that no parser created uses the options of the printer.
+
+A suffix of the server version is not a difference: `8.0.40` and `8.0.40-log` are equal.
+
+The printer cannot translate a statement from one `sql_mode` to another, because it copies expressions from the source text.

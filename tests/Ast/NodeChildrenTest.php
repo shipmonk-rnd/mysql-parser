@@ -42,6 +42,8 @@ final class NodeChildrenTest extends TestCase
         foreach (self::getNodes() as $node) {
             $testedClasses[$node::class] = true;
 
+            self::assertNotNull($node->getParserOptions(), $node::class . ' must know the options of its parser.');
+
             $expected = [];
             foreach (self::getNodesOfProperties($node) as $child) {
                 $expected[] = spl_object_id($child);

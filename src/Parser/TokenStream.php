@@ -48,16 +48,18 @@ final class TokenStream
 
     private readonly int $lastIndex;
 
+    public readonly ParserOptions $options;
+
     /**
      * @param list<Token> $tokens the last token is of type End
      */
     public function __construct(
-        public readonly string $source,
+        public readonly SourceText $source,
         private readonly array $tokens,
-        public readonly ParserOptions $options,
     )
     {
         $this->lastIndex = count($tokens) - 1;
+        $this->options = $source->options;
     }
 
     public function getPosition(): int
@@ -348,7 +350,7 @@ final class TokenStream
         $gapLength = $this->peek($ahead)->offset - $nameEnd;
 
         return $gapLength === 0
-            || ($this->options->ignoreSpace && strspn($this->source, self::WHITESPACE, $nameEnd, $gapLength) === $gapLength);
+            || ($this->options->ignoreSpace && strspn($this->source->text, self::WHITESPACE, $nameEnd, $gapLength) === $gapLength);
     }
 
     private function isDirectlyAfterDot(int $ahead): bool
@@ -486,7 +488,7 @@ final class TokenStream
 
     public function error(string $problem): SqlSyntaxException
     {
-        return SqlSyntaxException::create($problem, $this->source, $this->tokens[$this->position]->offset);
+        return SqlSyntaxException::create($problem, $this->source->text, $this->tokens[$this->position]->offset);
     }
 
     /**

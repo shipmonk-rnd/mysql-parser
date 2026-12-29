@@ -4,13 +4,22 @@ namespace ShipMonk\MySqlParserTests;
 
 use PHPUnit\Framework\Attributes\DataProviderExternal;
 use PHPUnit\Framework\TestCase;
+use ShipMonk\MySqlParser\Ast\Node;
 use ShipMonk\MySqlParser\MySqlParser;
 use ShipMonk\MySqlParser\ParserOptions;
 use ShipMonk\MySqlParser\Printer\SqlPrinter;
 use ShipMonk\MySqlParser\SqlSyntaxException;
+use function array_map;
+use function get_object_vars;
+use function is_array;
 
 final class StatementFileTest extends TestCase
 {
+
+    /**
+     * ANSI_QUOTES makes `"sql_mode"` an identifier, but the server does not accept it here. Without the mode, it is a string.
+     */
+    private const REJECTED_WITH_EACH_SQL_MODE = 'SELECT @@"sql_mode"';
 
     #[DataProviderExternal(StatementFile::class, 'provideAccepted')]
     public function testPrintedStatementPrintsToItself(
@@ -56,12 +65,31 @@ final class StatementFileTest extends TestCase
             $defaultStatements = null;
         }
 
-        self::assertNotEquals($defaultStatements, $statements);
+        self::assertNotSame(self::getPublicTree($defaultStatements), self::getPublicTree($statements));
+    }
+
+    /**
+     * The options are in a private property of each node, thus a comparison of the nodes always finds a difference.
+     */
+    private static function getPublicTree(mixed $value): mixed
+    {
+        if (is_array($value)) {
+            return array_map(self::getPublicTree(...), $value);
+        }
+        if ($value instanceof Node) {
+            return [$value::class, array_map(self::getPublicTree(...), get_object_vars($value))];
+        }
+
+        return $value;
     }
 
     #[DataProviderExternal(StatementFile::class, 'provideRejectedWithSqlMode')]
     public function testStatementRejectedWithSqlModeIsAcceptedByDefault(string $sql): void
     {
+        if ($sql === self::REJECTED_WITH_EACH_SQL_MODE) {
+            $this->expectException(SqlSyntaxException::class);
+        }
+
         self::assertCount(1, (new MySqlParser())->parse($sql));
     }
 

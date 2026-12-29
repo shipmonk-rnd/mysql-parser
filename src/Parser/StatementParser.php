@@ -38,6 +38,7 @@ final class StatementParser
     {
         $tokens = $this->tokens;
         $source = $tokens->source;
+        $text = $source->text;
         $statements = [];
         $startOffset = 0;
 
@@ -56,8 +57,8 @@ final class StatementParser
 
             // The text of a top level statement goes from delimiter to delimiter. Thus it keeps
             // its comments and a version comment at its start or end stays complete.
-            $startOffset += strspn($source, self::WHITESPACE, $startOffset);
-            $endOffset = $startOffset + strlen(rtrim(substr($source, $startOffset, $terminator->offset - $startOffset)));
+            $startOffset += strspn($text, self::WHITESPACE, $startOffset);
+            $endOffset = $startOffset + strlen(rtrim(substr($text, $startOffset, $terminator->offset - $startOffset)));
             $statement->setSource($source, $startOffset, $endOffset);
             $statements[] = $statement;
         }

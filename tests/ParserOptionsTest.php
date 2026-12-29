@@ -81,7 +81,9 @@ final class ParserOptionsTest extends TestCase
         yield 'space in place of a comma' => ['ANSI_QUOTES IGNORE_SPACE', 'ANSI_QUOTES IGNORE_SPACE'];
         yield 'number' => ['4', '4'];
         yield 'removed in MySQL 8.0' => ['NO_AUTO_CREATE_USER', 'NO_AUTO_CREATE_USER'];
+        yield 'NO_KEY_OPTIONS, removed in MySQL 8.0' => ['NO_KEY_OPTIONS', 'NO_KEY_OPTIONS'];
         yield 'combination that was removed in MySQL 8.0' => ['ORACLE', 'ORACLE'];
+        yield 'DB2, removed in MySQL 8.0' => ['DB2', 'DB2'];
     }
 
     public function testServerVersion(): void
@@ -116,6 +118,35 @@ final class ParserOptionsTest extends TestCase
         yield ['8.0.4', 'SELECT 1 /*!80011 ; SELECT 2 */', false];
         yield ['8.0.4', 'SELECT 1 /*!50700 ; SELECT 2 */', true];
         yield ['8.0.4', 'SELECT 1 /*! ; SELECT 2 */', true];
+    }
+
+    /**
+     * @param list<string> $expected
+     */
+    #[DataProvider('provideDifferences')]
+    public function testDifferences(
+        ParserOptions $options,
+        array $expected,
+    ): void
+    {
+        self::assertSame($expected, $options->getDifferences(new ParserOptions()));
+        self::assertSame($expected, (new ParserOptions())->getDifferences($options));
+    }
+
+    /**
+     * @return iterable<string, array{ParserOptions, list<string>}>
+     */
+    public static function provideDifferences(): iterable
+    {
+        yield 'none' => [new ParserOptions(), []];
+        yield 'suffix of the version' => [new ParserOptions('8.0.40-log'), []];
+        yield 'version' => [new ParserOptions('8.0.39'), ['serverVersion']];
+        yield 'ANSI_QUOTES' => [new ParserOptions(ansiQuotes: true), ['ansiQuotes']];
+        yield 'PIPES_AS_CONCAT' => [new ParserOptions(pipesAsConcat: true), ['pipesAsConcat']];
+        yield 'NO_BACKSLASH_ESCAPES' => [new ParserOptions(noBackslashEscapes: true), ['noBackslashEscapes']];
+        yield 'HIGH_NOT_PRECEDENCE' => [new ParserOptions(highNotPrecedence: true), ['highNotPrecedence']];
+        yield 'IGNORE_SPACE' => [new ParserOptions(ignoreSpace: true), ['ignoreSpace']];
+        yield 'ANSI' => [ParserOptions::fromSqlMode('ANSI'), ['ansiQuotes', 'pipesAsConcat', 'ignoreSpace']];
     }
 
     #[DataProvider('provideUnsupportedServerVersions')]
