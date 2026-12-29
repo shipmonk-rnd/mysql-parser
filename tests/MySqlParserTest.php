@@ -257,6 +257,8 @@ final class MySqlParserTest extends TestCase
         yield 'set autocommit' => ['SET autocommit = 0', StatementKind::Set, $notDdl, $noRowset];
         yield 'lock tables' => ['LOCK TABLES t WRITE', StatementKind::LockTables, $notDdl, $noRowset];
         yield 'unlock tables' => ['UNLOCK TABLES', StatementKind::UnlockTables, $notDdl, $noRowset];
+        yield 'lock instance' => ['LOCK INSTANCE FOR BACKUP', StatementKind::LockInstance, $notDdl, $noRowset];
+        yield 'unlock instance' => ['UNLOCK INSTANCE', StatementKind::UnlockInstance, $notDdl, $noRowset];
         yield 'prepare' => ['PREPARE s FROM \'SELECT 1\'', StatementKind::Prepared, $notDdl, $noRowset];
         yield 'analyze' => ['ANALYZE TABLE t', StatementKind::TableMaintenance, $notDdl, $rowset];
         yield 'grant' => ['GRANT SELECT ON *.* TO u', StatementKind::UserManagement, $notDdl, $noRowset];

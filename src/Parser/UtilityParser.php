@@ -206,7 +206,7 @@ final class UtilityParser
             case 'UNLOCK':
                 $tokens->next();
                 if ($tokens->tryKeyword('INSTANCE')) {
-                    return $tokens->locate(new GenericStatement(StatementKind::LockInstance, isChecked: true, parts: []), $start);
+                    return $tokens->locate(new GenericStatement(StatementKind::UnlockInstance, isChecked: true, parts: []), $start);
                 }
                 $tokens->expectAnyKeyword('TABLES', 'TABLE');
 

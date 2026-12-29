@@ -107,6 +107,7 @@ enum StatementKind
     case LockTables;
     case UnlockTables;
     case LockInstance;
+    case UnlockInstance;
     case Prepared;
     case TableMaintenance;
     case UserManagement;
@@ -184,6 +185,7 @@ enum StatementKind
             self::LockTables,
             self::UnlockTables,
             self::LockInstance,
+            self::UnlockInstance,
             self::Prepared,
             self::TableMaintenance,
             self::UserManagement,
