@@ -20,7 +20,7 @@ final class IndexDefinition extends TableElement
         public readonly ?string $constraintName,
         public readonly ?string $name,
         public readonly array $parts,
-        public readonly ?IndexAccessMethod $accessMethod,
+        public readonly ?IndexType $type,
         public readonly ?string $keyBlockSize,
         public readonly ?string $comment,
         public readonly ?bool $visible,

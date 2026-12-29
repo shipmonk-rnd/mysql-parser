@@ -399,8 +399,8 @@ final class SqlPrinter
     {
         $result = '(' . implode(', ', array_map($this->printIndexPart(...), $index->parts)) . ')';
 
-        if ($index->accessMethod !== null) {
-            $result .= ' USING ' . $index->accessMethod->value;
+        if ($index->type !== null) {
+            $result .= ' USING ' . $index->type->value;
         }
         if ($index->keyBlockSize !== null) {
             $result .= ' KEY_BLOCK_SIZE ' . $index->keyBlockSize;

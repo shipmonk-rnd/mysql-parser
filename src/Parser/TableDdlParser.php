@@ -59,10 +59,10 @@ use ShipMonk\MySqlParser\Ast\Ddl\DuplicateHandling;
 use ShipMonk\MySqlParser\Ast\Ddl\ForeignKeyDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\GeneratedColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\GeneratedColumnStorage;
-use ShipMonk\MySqlParser\Ast\Ddl\IndexAccessMethod;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexKind;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexPart;
+use ShipMonk\MySqlParser\Ast\Ddl\IndexType;
 use ShipMonk\MySqlParser\Ast\Ddl\Partition\HashPartitioning;
 use ShipMonk\MySqlParser\Ast\Ddl\Partition\KeyPartitioning;
 use ShipMonk\MySqlParser\Ast\Ddl\Partition\ListPartitioning;
@@ -402,7 +402,7 @@ final class TableDdlParser
     {
         $tokens = $this->tokens;
         $hasType = $kind !== IndexKind::Fulltext && $kind !== IndexKind::Spatial;
-        $accessMethod = null;
+        $type = null;
 
         $name = null;
         if (!$tokens->isSymbol('(') && !$tokens->isKeyword('USING')) {
@@ -411,7 +411,7 @@ final class TableDdlParser
 
         if ($hasType) {
             if ($tokens->tryKeyword('USING') || ($name !== null && $tokens->tryKeyword('TYPE'))) {
-                $accessMethod = $tokens->expectKeywordOf(IndexAccessMethod::class);
+                $type = $tokens->expectKeywordOf(IndexType::class);
             }
         }
 
@@ -419,7 +419,7 @@ final class TableDdlParser
         $parts = $this->parseIndexParts();
         $tokens->expectSymbol(')');
 
-        return $this->parseIndexOptions($start, $kind, $constraintName, $name, $parts, $accessMethod);
+        return $this->parseIndexOptions($start, $kind, $constraintName, $name, $parts, $type);
     }
 
     /**
@@ -467,7 +467,7 @@ final class TableDdlParser
         ?string $constraintName,
         ?string $name,
         array $parts,
-        ?IndexAccessMethod $accessMethod,
+        ?IndexType $type,
     ): IndexDefinition
     {
         $tokens = $this->tokens;
@@ -498,7 +498,7 @@ final class TableDdlParser
                 $tokens->expectKeyword('PARSER');
                 $parser = $tokens->expectIdentifier('parser name');
             } elseif ($kind !== IndexKind::Fulltext && $kind !== IndexKind::Spatial && $tokens->tryAnyKeyword('USING', 'TYPE') !== null) {
-                $accessMethod = $tokens->expectKeywordOf(IndexAccessMethod::class);
+                $type = $tokens->expectKeywordOf(IndexType::class);
             } else {
                 break;
             }
@@ -510,7 +510,7 @@ final class TableDdlParser
                 $constraintName,
                 $name,
                 $parts,
-                $accessMethod,
+                $type,
                 $keyBlockSize,
                 $comment,
                 $visible,
@@ -1826,9 +1826,9 @@ final class TableDdlParser
         $indexStart = $tokens->getPosition();
         $name = $tokens->expectIdentifier('index name');
 
-        $accessMethod = null;
+        $type = null;
         if ($kind !== IndexKind::Fulltext && $kind !== IndexKind::Spatial && $tokens->tryAnyKeyword('USING', 'TYPE') !== null) {
-            $accessMethod = $tokens->expectKeywordOf(IndexAccessMethod::class);
+            $type = $tokens->expectKeywordOf(IndexType::class);
         }
 
         $tokens->expectKeyword('ON');
@@ -1837,7 +1837,7 @@ final class TableDdlParser
         $parts = $this->parseIndexParts();
         $tokens->expectSymbol(')');
 
-        $index = $this->parseIndexOptions($indexStart, $kind, constraintName: null, name: $name, parts: $parts, accessMethod: $accessMethod);
+        $index = $this->parseIndexOptions($indexStart, $kind, constraintName: null, name: $name, parts: $parts, type: $type);
         [$algorithm, $lock] = $this->parseIndexLockAndAlgorithm();
 
         return $tokens->locate(new CreateIndexStatement($index, $table, $algorithm, $lock), $start);

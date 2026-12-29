@@ -42,9 +42,9 @@ use ShipMonk\MySqlParser\Ast\Ddl\DropTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\DuplicateHandling;
 use ShipMonk\MySqlParser\Ast\Ddl\ForeignKeyDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\GeneratedColumnStorage;
-use ShipMonk\MySqlParser\Ast\Ddl\IndexAccessMethod;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexKind;
+use ShipMonk\MySqlParser\Ast\Ddl\IndexType;
 use ShipMonk\MySqlParser\Ast\Ddl\ReferenceAction;
 use ShipMonk\MySqlParser\Ast\Ddl\RenameTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\TableOption;
@@ -645,14 +645,14 @@ final class MySqlParserTest extends TestCase
         $indexes = [];
         foreach ($statement->elements as $element) {
             if ($element instanceof IndexDefinition) {
-                $indexes[] = [$element->kind, $element->name, $element->accessMethod];
+                $indexes[] = [$element->kind, $element->name, $element->type];
             }
         }
         self::assertSame(
             [
                 [IndexKind::PrimaryKey, null, null],
                 [IndexKind::Unique, 'UNIQ_uuid', null],
-                [IndexKind::Index, 'IDX_name', IndexAccessMethod::Btree],
+                [IndexKind::Index, 'IDX_name', IndexType::Btree],
                 [IndexKind::Index, 'IDX_expr', null],
             ],
             $indexes,
@@ -792,7 +792,7 @@ final class MySqlParserTest extends TestCase
         self::assertInstanceOf(CreateIndexStatement::class, $createIndex);
         self::assertSame(IndexKind::Unique, $createIndex->index->kind);
         self::assertSame('idx', $createIndex->index->name);
-        self::assertSame(IndexAccessMethod::Hash, $createIndex->index->accessMethod);
+        self::assertSame(IndexType::Hash, $createIndex->index->type);
         self::assertSame('c', $createIndex->index->comment);
         self::assertSame('db.t', $createIndex->table->getFullName());
         self::assertTrue($createIndex->isInplaceWithoutLock());

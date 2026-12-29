@@ -18,10 +18,10 @@ use ShipMonk\MySqlParser\Ast\Ddl\DuplicateHandling;
 use ShipMonk\MySqlParser\Ast\Ddl\ForeignKeyDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\GeneratedColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\GeneratedColumnStorage;
-use ShipMonk\MySqlParser\Ast\Ddl\IndexAccessMethod;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexKind;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexPart;
+use ShipMonk\MySqlParser\Ast\Ddl\IndexType;
 use ShipMonk\MySqlParser\Ast\Ddl\ReferenceDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\TableCreationStatement;
 use ShipMonk\MySqlParser\Ast\Expression\Literal;
@@ -184,7 +184,7 @@ final class TableDefinitionTest extends TestCase
             elements: [
                 self::createColumn('a', null),
                 self::createColumn('b', new GeneratedColumn($parsed->generated->expression, GeneratedColumnStorage::Virtual)),
-                new IndexDefinition(IndexKind::Unique, 'c', null, [new IndexPart('a', null, null, null)], IndexAccessMethod::Hash, null, null, null, null, null, null),
+                new IndexDefinition(IndexKind::Unique, 'c', null, [new IndexPart('a', null, null, null)], IndexType::Hash, null, null, null, null, null, null),
                 new ForeignKeyDefinition(null, 'f', ['a'], new ReferenceDefinition(new TableName(null, 'u'), ['id'], null, null, null)),
                 new CheckDefinition('d', $one, enforced: false),
                 new CheckDefinition(null, $one, enforced: null),
