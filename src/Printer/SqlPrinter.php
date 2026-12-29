@@ -9,6 +9,7 @@ use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddForeignKey;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddIndex;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterAction;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterCheck;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterConstraint;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterIndex;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\ChangeColumn;
@@ -586,7 +587,8 @@ final class SqlPrinter
             $action instanceof DropColumnDefault => 'ALTER COLUMN ' . $this->printName($action->name) . ' DROP DEFAULT',
             $action instanceof SetColumnVisibility => 'ALTER COLUMN ' . $this->printName($action->name) . ($action->visible ? ' SET VISIBLE' : ' SET INVISIBLE'),
             $action instanceof AlterIndex => 'ALTER INDEX ' . $this->printName($action->name) . ($action->visible ? ' VISIBLE' : ' INVISIBLE'),
-            $action instanceof AlterConstraint => 'ALTER ' . $action->keyword->value . ' ' . $this->printName($action->name) . ($action->enforced ? ' ENFORCED' : ' NOT ENFORCED'),
+            $action instanceof AlterCheck => 'ALTER CHECK ' . $this->printName($action->name) . ($action->enforced ? ' ENFORCED' : ' NOT ENFORCED'),
+            $action instanceof AlterConstraint => 'ALTER CONSTRAINT ' . $this->printName($action->name) . ($action->enforced ? ' ENFORCED' : ' NOT ENFORCED'),
             $action instanceof RenameTable => 'RENAME TO ' . $this->printObjectName($action->newName),
             $action instanceof RenameIndex => 'RENAME INDEX ' . $this->printName($action->oldName) . ' TO ' . $this->printName($action->newName),
             $action instanceof RenameColumn => 'RENAME COLUMN ' . $this->printName($action->oldName) . ' TO ' . $this->printName($action->newName),

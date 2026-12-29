@@ -6,9 +6,8 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ShipMonk\MySqlParser\Ast\DataType;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddColumn;
-use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterAction;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterCheck;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterConstraint;
-use ShipMonk\MySqlParser\Ast\Ddl\Alter\ConstraintKeyword;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CheckDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\ColumnDefinition;
@@ -83,10 +82,12 @@ final class TableDefinitionTest extends TestCase
         $alter = (new MySqlParser())->parseSingleStatement('ALTER TABLE t ALTER CHECK c NOT ENFORCED, ALTER CONSTRAINT d ENFORCED');
         self::assertInstanceOf(AlterTableStatement::class, $alter);
 
-        self::assertSame(
-            [ConstraintKeyword::Check, ConstraintKeyword::Constraint],
-            array_map(static fn (AlterAction $action): ?ConstraintKeyword => $action instanceof AlterConstraint ? $action->keyword : null, $alter->actions),
-        );
+        [$alterCheck, $alterConstraint] = $alter->actions;
+
+        self::assertInstanceOf(AlterCheck::class, $alterCheck);
+        self::assertSame(['c', false], [$alterCheck->name, $alterCheck->enforced]);
+        self::assertInstanceOf(AlterConstraint::class, $alterConstraint);
+        self::assertSame(['d', true], [$alterConstraint->name, $alterConstraint->enforced]);
         self::assertSame("ALTER TABLE t\n    ALTER CHECK c NOT ENFORCED,\n    ALTER CONSTRAINT d ENFORCED", (new SqlPrinter())->print($alter));
     }
 
@@ -212,14 +213,14 @@ final class TableDefinitionTest extends TestCase
 
         $alter = new AlterTableStatement(
             $table,
-            [new AddColumn(self::createColumn('c', null), null), new AlterConstraint('d', enforced: true, keyword: ConstraintKeyword::Check)],
+            [new AddColumn(self::createColumn('c', null), null), new AlterCheck('d', enforced: true), new AlterConstraint('e', enforced: false)],
             [],
             null,
             null,
             null,
             null,
         );
-        self::assertSame("ALTER TABLE t\n    ADD COLUMN c INT,\n    ALTER CHECK d ENFORCED", (new SqlPrinter())->print($alter));
+        self::assertSame("ALTER TABLE t\n    ADD COLUMN c INT,\n    ALTER CHECK d ENFORCED,\n    ALTER CONSTRAINT e NOT ENFORCED", (new SqlPrinter())->print($alter));
     }
 
     private static function createColumn(

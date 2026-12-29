@@ -11,12 +11,12 @@ use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddIndex;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddPartitions;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddPartitionsByCount;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterAction;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterCheck;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterConstraint;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterIndex;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\ChangeColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\CoalescePartitions;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\ColumnPosition;
-use ShipMonk\MySqlParser\Ast\Ddl\Alter\ConstraintKeyword;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\ConvertToCharset;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropCheck;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropColumn;
@@ -1598,7 +1598,7 @@ final class TableDdlParser
 
                     return $tokens->locate(new AlterIndex($name, $visible), $start);
                 }
-                $constraintKeyword = $tokens->tryKeywordOf(ConstraintKeyword::class);
+                $constraintKeyword = $tokens->tryAnyKeyword('CHECK', 'CONSTRAINT');
                 if ($constraintKeyword !== null) {
                     $name = $tokens->expectIdentifier('constraint name');
                     $enforced = $this->tryEnforcement();
@@ -1606,7 +1606,7 @@ final class TableDdlParser
                         throw $tokens->error('expected ENFORCED or NOT ENFORCED');
                     }
 
-                    return $tokens->locate(new AlterConstraint($name, $enforced, $constraintKeyword), $start);
+                    return $tokens->locate($constraintKeyword === 'CHECK' ? new AlterCheck($name, $enforced) : new AlterConstraint($name, $enforced), $start);
                 }
                 $tokens->tryKeyword('COLUMN');
                 $name = $tokens->expectIdentifier('column name');
