@@ -7,7 +7,7 @@ use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
 use ShipMonk\MySqlParser\Ast\TableName;
 
 /**
- * `CREATE TABLE`: with definitions or a query (CreateTableStatement), or as a copy of another table (CreateTableLikeStatement)
+ * `CREATE TABLE`: the LIKE form is CreateTableLikeStatement, all other forms are CreateTableStatement
  *
  * @api
  */

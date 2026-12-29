@@ -96,7 +96,7 @@ CREATE TABLE book (
 ) ENGINE InnoDB
 ```
 
-- Table and index statements are written from their structure. Forms with the same meaning give the same text: `KEY` is printed as `INDEX`, and `CONSTRAINT` without a name is left out.
+- Table and index statements are written from their structure. `KEY` is printed as `INDEX`, and `CONSTRAINT` without a name is left out.
 - `SELECT` and `INSERT ... SELECT` keep their text, and each clause starts on a new line.
 - All other statements keep their text on one line.
 - A statement with a comment keeps its text, thus no comment is lost.

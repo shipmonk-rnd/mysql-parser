@@ -7,7 +7,8 @@ use function array_filter;
 use function array_values;
 
 /**
- * `CREATE TABLE` with definitions, a query or both
+ * `CREATE TABLE` in all its forms except the LIKE form, which is CreateTableLikeStatement.
+ * The syntax permits a statement with neither definitions nor a query. The server rejects it when it creates the table.
  *
  * @api
  */

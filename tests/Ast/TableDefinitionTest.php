@@ -66,6 +66,26 @@ final class TableDefinitionTest extends TestCase
         yield ['CHECK (a > 0)', 'CHECK (a > 0)'];
     }
 
+    public function testNamedKeyConstraint(): void
+    {
+        foreach (['UNIQUE (a)' => IndexKind::Unique, 'PRIMARY KEY (a)' => IndexKind::PrimaryKey] as $definition => $kind) {
+            $index = self::parseCreateTable("CREATE TABLE t (a INT, CONSTRAINT c {$definition})")->elements[1];
+
+            self::assertInstanceOf(IndexDefinition::class, $index);
+            self::assertSame([$kind, 'c', null], [$index->kind, $index->constraintName, $index->name]);
+        }
+    }
+
+    public function testLastIndexTypeWins(): void
+    {
+        $create = self::parseCreateTable('CREATE TABLE t (a INT, UNIQUE i (a) USING HASH USING BTREE, UNIQUE j USING BTREE (a) USING HASH)');
+
+        self::assertSame(
+            [IndexType::Btree, IndexType::Hash],
+            array_map(static fn (IndexDefinition $index): ?IndexType => $index->type, $create->find(IndexDefinition::class)),
+        );
+    }
+
     public function testConstraintKeywordOfColumnCheck(): void
     {
         $create = self::parseCreateTable('CREATE TABLE t (a INT CONSTRAINT CHECK (a > 0) CONSTRAINT c CHECK (a < 9))');
@@ -73,6 +93,10 @@ final class TableDefinitionTest extends TestCase
         self::assertSame(
             [null, 'c'],
             array_map(static fn (CheckDefinition $check): ?string => $check->constraintName, $create->getColumns()[0]->checks),
+        );
+        self::assertSame(
+            ['CONSTRAINT CHECK (a > 0)', 'CONSTRAINT c CHECK (a < 9)'],
+            array_map(static fn (CheckDefinition $check): string => $check->getSql(), $create->getColumns()[0]->checks),
         );
         self::assertSame("CREATE TABLE t (\n    a INT CHECK (a > 0) CONSTRAINT c CHECK (a < 9)\n)", (new SqlPrinter())->print($create));
     }
@@ -88,6 +112,7 @@ final class TableDefinitionTest extends TestCase
         self::assertSame(['c', false], [$alterCheck->name, $alterCheck->enforced]);
         self::assertInstanceOf(AlterConstraint::class, $alterConstraint);
         self::assertSame(['d', true], [$alterConstraint->name, $alterConstraint->enforced]);
+        self::assertSame(['ALTER CHECK c NOT ENFORCED', 'ALTER CONSTRAINT d ENFORCED'], [$alterCheck->getSql(), $alterConstraint->getSql()]);
         self::assertSame("ALTER TABLE t\n    ALTER CHECK c NOT ENFORCED,\n    ALTER CONSTRAINT d ENFORCED", (new SqlPrinter())->print($alter));
     }
 
@@ -133,6 +158,16 @@ final class TableDefinitionTest extends TestCase
             self::assertSame([$like->table, $like->likeTable], $like->find(TableName::class));
             self::assertSame('CREATE TEMPORARY TABLE IF NOT EXISTS s.t LIKE u', (new SqlPrinter())->print($like));
         }
+    }
+
+    public function testCreateTableLikeInStoredProgramHasItsOwnSourceText(): void
+    {
+        $procedure = (new MySqlParser())->parseSingleStatement('CREATE PROCEDURE p() BEGIN CREATE TABLE t LIKE u; CREATE TABLE v (LIKE u); END');
+
+        self::assertSame(
+            ['CREATE TABLE t LIKE u', 'CREATE TABLE v (LIKE u)'],
+            array_map(static fn (CreateTableLikeStatement $like): string => $like->getSql(), $procedure->find(CreateTableLikeStatement::class)),
+        );
     }
 
     public function testEachFormOfCreateTableIsTableCreationStatement(): void
