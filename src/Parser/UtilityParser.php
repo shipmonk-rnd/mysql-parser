@@ -220,7 +220,7 @@ final class UtilityParser
                     $source = $this->session->expressions->parseUserVariable();
                 } elseif ($tokens->isType(TokenType::String)) {
                     $sourceStart = $tokens->getPosition();
-                    $source = $tokens->locate(new Literal(LiteralType::String, TokenStream::stringValue($tokens->next())), $sourceStart);
+                    $source = $tokens->locate(new Literal(LiteralType::String, $tokens->stringValue($tokens->next())), $sourceStart);
                 } else {
                     throw $tokens->error('expected string or user variable');
                 }

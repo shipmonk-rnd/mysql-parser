@@ -4,13 +4,17 @@ namespace ShipMonk\MySqlParserTests\Server;
 
 use PDO;
 use PDOException;
+use PDOStatement;
 use PHPUnit\Framework\Attributes\DataProviderExternal;
 use PHPUnit\Framework\TestCase;
 use ShipMonk\MySqlParser\Lexer\Lexer;
 use ShipMonk\MySqlParser\Lexer\Token;
 use ShipMonk\MySqlParser\Lexer\TokenType;
 use ShipMonk\MySqlParser\MySqlParser;
+use ShipMonk\MySqlParser\ParserOptions;
 use ShipMonk\MySqlParser\SqlSyntaxException;
+use ShipMonk\MySqlParserTests\Ast\SqlModeTest;
+use ShipMonk\MySqlParserTests\ParserOptionsTest;
 use ShipMonk\MySqlParserTests\StatementFile;
 use function array_map;
 use function array_pop;
@@ -67,20 +71,77 @@ final class ServerAgreementTest extends TestCase
     ];
 
     #[DataProviderExternal(StatementFile::class, 'provideAccepted')]
-    public function testServerAndParserAcceptStatement(string $sql): void
+    public function testServerAndParserAcceptStatement(
+        string $sql,
+        string $sqlMode,
+    ): void
     {
-        $serverErrorCode = self::getServerErrorCode(self::createPdo(), $sql);
+        $options = ParserOptions::fromSqlMode($sqlMode);
+        $serverErrorCode = self::getServerErrorCode(self::createPdo($sqlMode), $options, $sql);
 
         self::assertNotSame(self::CLIENT_ERROR, $serverErrorCode);
         self::assertNotSame(self::ER_PARSE_ERROR, $serverErrorCode, 'The server must accept the statement.');
-        self::assertNull(self::getParserError($sql));
+        self::assertNull(self::getParserError($options, $sql));
     }
 
     #[DataProviderExternal(StatementFile::class, 'provideRejected')]
-    public function testServerAndParserRejectStatement(string $sql): void
+    public function testServerAndParserRejectStatement(
+        string $sql,
+        string $sqlMode,
+    ): void
     {
-        self::assertSame(self::ER_PARSE_ERROR, self::getServerErrorCode(self::createPdo(), $sql), 'The server must reject the statement.');
-        self::assertNotNull(self::getParserError($sql));
+        $options = ParserOptions::fromSqlMode($sqlMode);
+
+        self::assertSame(self::ER_PARSE_ERROR, self::getServerErrorCode(self::createPdo($sqlMode), $options, $sql), 'The server must reject the statement.');
+        self::assertNotNull(self::getParserError($options, $sql));
+    }
+
+    /**
+     * The value of an expression is the value of its grouping in the tree. The grouping with the default sql_mode gives another value.
+     */
+    #[DataProviderExternal(SqlModeTest::class, 'provideGroupings')]
+    public function testServerGroupsExpressionAsParser(
+        string $sqlMode,
+        string $expression,
+        string $grouping,
+        string $defaultGrouping,
+    ): void
+    {
+        $value = self::evaluate($sqlMode, $expression);
+
+        self::assertSame($value, self::evaluate($sqlMode, $grouping));
+        self::assertSame(self::evaluate('', $expression), self::evaluate('', $defaultGrouping));
+        self::assertNotSame($value, self::evaluate('', $expression));
+    }
+
+    #[DataProviderExternal(SqlModeTest::class, 'provideStrings')]
+    public function testServerReadsStringAsParser(
+        string $sqlMode,
+        string $literal,
+        string $value,
+    ): void
+    {
+        self::assertSame($value, self::evaluate($sqlMode, $literal));
+    }
+
+    #[DataProviderExternal(ParserOptionsTest::class, 'provideSqlModes')]
+    public function testServerKnowsSqlMode(string $sqlMode): void
+    {
+        $pdo = self::createPdo($sqlMode);
+        $statement = $pdo->query('SELECT @@sql_mode');
+        self::assertInstanceOf(PDOStatement::class, $statement);
+        $normalized = $statement->fetchColumn();
+
+        self::assertIsString($normalized);
+        self::assertEquals(ParserOptions::fromSqlMode($normalized), ParserOptions::fromSqlMode($sqlMode));
+    }
+
+    #[DataProviderExternal(ParserOptionsTest::class, 'provideUnknownSqlModes')]
+    public function testServerDoesNotKnowSqlMode(string $sqlMode): void
+    {
+        $this->expectException(PDOException::class);
+
+        self::createPdo($sqlMode);
     }
 
     /**
@@ -89,25 +150,27 @@ final class ServerAgreementTest extends TestCase
      */
     public function testParserAcceptsEachMutantThatServerAccepts(): void
     {
-        $pdo = self::createPdo();
-        $lexer = new Lexer();
         mt_srand(1); // the same mutants in each run
         $acceptedByServer = 0;
         $falseRejects = [];
 
-        foreach (StatementFile::provideAccepted() as [$sql]) {
-            $tokens = self::getTokenTexts($lexer, $sql);
+        $connections = [];
+
+        foreach (StatementFile::provideAccepted() as [$sql, $sqlMode]) {
+            $pdo = $connections[$sqlMode] ??= self::createPdo($sqlMode);
+            $options = ParserOptions::fromSqlMode($sqlMode);
+            $tokens = self::getTokenTexts($options, $sql);
 
             for ($i = 0; $i < self::MUTANTS_PER_STATEMENT; $i++) {
                 $mutant = self::mutate($tokens);
-                if ($mutant === '' || !self::isAcceptedByServer($pdo, $mutant)) {
+                if ($mutant === '' || !self::isAcceptedByServer($pdo, $options, $mutant)) {
                     continue;
                 }
 
                 $acceptedByServer++;
-                $parserError = self::getParserError($mutant);
+                $parserError = self::getParserError($options, $mutant);
                 if ($parserError !== null) {
-                    $falseRejects[] = "{$mutant}\n    {$parserError}";
+                    $falseRejects[] = "{$sqlMode} {$mutant}\n    {$parserError}";
                 }
             }
         }
@@ -116,9 +179,9 @@ final class ServerAgreementTest extends TestCase
         self::assertSame([], $falseRejects);
     }
 
-    private static function createPdo(): PDO
+    private static function createPdo(string $sqlMode): PDO
     {
-        return new PDO(
+        $pdo = new PDO(
             self::getEnv('MYSQL_DSN', 'mysql:host=127.0.0.1;port=33080;dbname=test;charset=utf8mb4'),
             self::getEnv('MYSQL_USER', 'root'),
             self::getEnv('MYSQL_PASSWORD', 'root'),
@@ -127,6 +190,20 @@ final class ServerAgreementTest extends TestCase
                 PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
             ],
         );
+        $pdo->exec("SET SESSION sql_mode = '{$sqlMode}'");
+
+        return $pdo;
+    }
+
+    private static function evaluate(
+        string $sqlMode,
+        string $expression,
+    ): mixed
+    {
+        $statement = self::createPdo($sqlMode)->query("SELECT {$expression}");
+        self::assertInstanceOf(PDOStatement::class, $statement);
+
+        return $statement->fetchColumn();
     }
 
     private static function getEnv(
@@ -145,11 +222,12 @@ final class ServerAgreementTest extends TestCase
      */
     private static function getServerErrorCode(
         PDO $pdo,
+        ParserOptions $options,
         string $sql,
     ): ?int
     {
         try {
-            $pdo->prepare(self::replaceNamedPlaceholders($sql));
+            $pdo->prepare(self::replaceNamedPlaceholders($options, $sql));
 
             return null;
         } catch (PDOException $e) {
@@ -165,10 +243,11 @@ final class ServerAgreementTest extends TestCase
      */
     private static function isAcceptedByServer(
         PDO $pdo,
+        ParserOptions $options,
         string $sql,
     ): bool
     {
-        $errorCode = self::getServerErrorCode($pdo, $sql);
+        $errorCode = self::getServerErrorCode($pdo, $options, $sql);
 
         if ($errorCode === null) {
             return true;
@@ -177,13 +256,16 @@ final class ServerAgreementTest extends TestCase
             return false;
         }
 
-        return self::getServerErrorCode($pdo, $sql . self::UNPARSABLE_TAIL) === self::ER_PARSE_ERROR;
+        return self::getServerErrorCode($pdo, $options, $sql . self::UNPARSABLE_TAIL) === self::ER_PARSE_ERROR;
     }
 
-    private static function getParserError(string $sql): ?string
+    private static function getParserError(
+        ParserOptions $options,
+        string $sql,
+    ): ?string
     {
         try {
-            (new MySqlParser())->parse($sql);
+            (new MySqlParser($options))->parse($sql);
 
             return null;
         } catch (SqlSyntaxException $e) {
@@ -194,10 +276,13 @@ final class ServerAgreementTest extends TestCase
     /**
      * The server knows only the `?` placeholder.
      */
-    private static function replaceNamedPlaceholders(string $sql): string
+    private static function replaceNamedPlaceholders(
+        ParserOptions $options,
+        string $sql,
+    ): string
     {
         try {
-            $tokens = (new Lexer())->tokenize($sql);
+            $tokens = (new Lexer($options))->tokenize($sql);
         } catch (SqlSyntaxException $e) {
             return $sql;
         }
@@ -217,11 +302,11 @@ final class ServerAgreementTest extends TestCase
      * @return list<string>
      */
     private static function getTokenTexts(
-        Lexer $lexer,
+        ParserOptions $options,
         string $sql,
     ): array
     {
-        $tokens = $lexer->tokenize($sql);
+        $tokens = (new Lexer($options))->tokenize($sql);
         array_pop($tokens);
 
         return array_map(

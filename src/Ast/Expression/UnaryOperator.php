@@ -14,7 +14,7 @@ enum UnaryOperator: string
     case Plus = '+';
     case BitNot = '~';
     /**
-     * `!` binds stronger than `NOT`
+     * `!` binds stronger than `NOT`, but as strong as `NOT` with HIGH_NOT_PRECEDENCE
      */
     case LogicalNot = '!';
 

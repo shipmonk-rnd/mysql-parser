@@ -14,12 +14,12 @@ enum TokenType
     case Word;
 
     /**
-     * `identifier`
+     * `identifier`, or "identifier" with ANSI_QUOTES
      */
     case QuotedIdentifier;
 
     /**
-     * 'string' or "string"
+     * 'string', or "string" without ANSI_QUOTES
      */
     case String;
 

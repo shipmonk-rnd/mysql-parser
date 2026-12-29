@@ -7,6 +7,7 @@ use PHPUnit\Framework\TestCase;
 use ShipMonk\MySqlParser\Lexer\Lexer;
 use ShipMonk\MySqlParser\Lexer\Token;
 use ShipMonk\MySqlParser\Lexer\TokenType;
+use ShipMonk\MySqlParser\ParserOptions;
 use ShipMonk\MySqlParser\SqlSyntaxException;
 use function array_map;
 use function range;
@@ -41,7 +42,7 @@ final class LexerTest extends TestCase
         array $expected,
     ): void
     {
-        $tokens = (new Lexer())->tokenize($sql);
+        $tokens = (new Lexer(new ParserOptions()))->tokenize($sql);
 
         self::assertSame([...$expected, 'End  @' . strlen($sql)], array_map(self::describe(...), $tokens));
     }
@@ -273,9 +274,19 @@ final class LexerTest extends TestCase
 
     public function testFragmentCanEndInsideVersionComment(): void
     {
-        $tokens = (new Lexer())->tokenize('1 /*!80000 + 2', isFragment: true);
+        $tokens = (new Lexer(new ParserOptions()))->tokenize('1 /*!80000 + 2', isFragment: true);
 
         self::assertSame(['Integer 1 @0', 'Symbol + @11', 'Integer 2 @13', 'End  @14'], array_map(self::describe(...), $tokens));
+    }
+
+    public function testDoubleQuotesDelimitIdentifierWithAnsiQuotes(): void
+    {
+        $lexer = new Lexer(new ParserOptions(ansiQuotes: true));
+
+        self::assertSame(
+            ['QuotedIdentifier "a""\\" @0', 'QuotedIdentifier "l" @7', 'Symbol : @10', 'Word BEGIN @11', 'End  @16'],
+            array_map(self::describe(...), $lexer->tokenize('"a""\\" "l":BEGIN')),
+        );
     }
 
     #[DataProvider('provideErrors')]
@@ -285,7 +296,7 @@ final class LexerTest extends TestCase
     ): void
     {
         try {
-            (new Lexer())->tokenize($sql);
+            (new Lexer(new ParserOptions()))->tokenize($sql);
         } catch (SqlSyntaxException $e) {
             self::assertSame($message, $e->getMessage());
 

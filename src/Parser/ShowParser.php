@@ -258,8 +258,8 @@ final class ShowParser
 
             case 'COUNT':
                 $count = $tokens->next();
-                // COUNT is a keyword only when `(` follows it directly
-                if ($tokens->peek()->offset !== $count->offset + strlen($count->text)) {
+                // COUNT is a keyword only when `(` follows it directly, or after whitespace with IGNORE_SPACE
+                if ($tokens->peek()->offset !== $count->offset + strlen($count->text) && !$tokens->isCallParenthesis(0)) {
                     throw $tokens->error("expected '(' directly after COUNT");
                 }
                 $tokens->expectSymbol('(');

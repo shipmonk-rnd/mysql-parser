@@ -550,7 +550,8 @@ final class TableDdlParser
         if ($this->tokens->tryKeyword('ENFORCED')) {
             return true;
         }
-        if ($this->tokens->tryKeywords('NOT', 'ENFORCED')) {
+        // the server grammar does not accept the NOT of HIGH_NOT_PRECEDENCE here
+        if (!$this->tokens->options->highNotPrecedence && $this->tokens->tryKeywords('NOT', 'ENFORCED')) {
             return false;
         }
 
@@ -681,7 +682,7 @@ final class TableDdlParser
                         $notSecondary = true;
                         continue 2;
                     }
-                    if ($wasCheck && $tokens->isKeyword('ENFORCED', 1)) {
+                    if ($wasCheck && !$tokens->options->highNotPrecedence && $tokens->isKeyword('ENFORCED', 1)) {
                         $tokens->skip(2);
                         $checks[] = $this->withEnforcement(array_pop($checks), enforced: false);
                         // the server accepts more enforcement clauses after a check; the last one wins
@@ -1106,7 +1107,7 @@ final class TableDdlParser
         if ($token->type === TokenType::String) {
             $this->tokens->next();
 
-            return [TokenStream::stringValue($token), TableOptionValueKind::String];
+            return [$this->tokens->stringValue($token), TableOptionValueKind::String];
         }
 
         return [$this->tokens->expectIdentifier($what), TableOptionValueKind::Name];

@@ -37,6 +37,7 @@ use ShipMonk\MySqlParser\Ast\Statement\Statement;
 use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
 use ShipMonk\MySqlParser\Ast\TableName;
 use ShipMonk\MySqlParser\MySqlParser;
+use ShipMonk\MySqlParser\ParserOptions;
 use ShipMonk\MySqlParser\Printer\SqlPrinter;
 use function array_map;
 use function array_reverse;
@@ -357,6 +358,72 @@ final class SqlPrinterTest extends TestCase
 
         self::assertSame("ALTER TABLE test\nADD COLUMN name VARCHAR(255),\nALGORITHM INSTANT", (new SqlPrinter(indent: ''))->print($statement));
         self::assertSame("ALTER TABLE test\n\tADD COLUMN name VARCHAR(255),\n\tALGORITHM INSTANT", (new SqlPrinter(indent: "\t"))->print($statement));
+    }
+
+    #[DataProvider('provideStatementsWithOptions')]
+    public function testPrintWithOptions(
+        ParserOptions $options,
+        string $sql,
+        string $expected,
+    ): void
+    {
+        $parser = new MySqlParser($options);
+        $printer = new SqlPrinter(indent: '', options: $options);
+
+        self::assertSame($expected, $printer->print($parser->parseSingleStatement($sql)));
+        self::assertSame($expected, $printer->print($parser->parseSingleStatement($expected)), 'The printed text must print to itself.');
+    }
+
+    /**
+     * @return iterable<string, array{ParserOptions, string, string}>
+     */
+    public static function provideStatementsWithOptions(): iterable
+    {
+        yield 'NO_BACKSLASH_ESCAPES: backslash stays' => [
+            new ParserOptions(noBackslashEscapes: true),
+            "create table t (a char(9) default '\\' comment 'it''s C:\\n -- \\')",
+            "CREATE TABLE t (\na CHAR(9) DEFAULT '\\' COMMENT 'it''s C:\\n -- \\'\n)",
+        ];
+
+        yield 'NO_BACKSLASH_ESCAPES: line break stays' => [
+            new ParserOptions(noBackslashEscapes: true),
+            "alter table t comment 'a\nb'",
+            "ALTER TABLE t\nCOMMENT 'a\nb'",
+        ];
+
+        yield 'ANSI_QUOTES: names get backticks' => [
+            new ParserOptions(ansiQuotes: true),
+            'create table "t" ("a" int, "b""c" int as ("a" + 1), key "select" ("b""c"))',
+            "CREATE TABLE t (\na INT,\n`b\"c` INT GENERATED ALWAYS AS (\"a\" + 1),\nINDEX `select` (`b\"c`)\n)",
+        ];
+
+        yield 'ANSI_QUOTES: comment start in a name' => [
+            new ParserOptions(ansiQuotes: true),
+            'select   "a\\", "-- b"   from t',
+            "select \"a\\\", \"-- b\"\nfrom t",
+        ];
+
+        yield 'IGNORE_SPACE: function names get backticks' => [
+            new ParserOptions(ignoreSpace: true),
+            'create table `count` (`max` int, `adddate` int, key `min` (`max`), foreign key (`max`) references `sum` (a))',
+            "CREATE TABLE `count` (\n`max` INT,\nadddate INT,\nINDEX `min` (`max`),\nFOREIGN KEY (`max`) REFERENCES `sum` (a)\n)",
+        ];
+
+        yield 'server version: comment that the server does not read stays' => [
+            new ParserOptions('8.0.22'),
+            'create table t (a int /*!80023 invisible */)',
+            'create table t (a int /*!80023 invisible */ )',
+        ];
+    }
+
+    public function testNotEnforcedCannotBePrintedWithHighNotPrecedence(): void
+    {
+        $statement = (new MySqlParser())->parseSingleStatement('ALTER TABLE t ALTER CHECK c NOT ENFORCED');
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('MySQL 8.0 does not accept NOT ENFORCED with HIGH_NOT_PRECEDENCE.');
+
+        (new SqlPrinter(options: new ParserOptions(highNotPrecedence: true)))->print($statement);
     }
 
     #[DataProvider('provideStatementsThatCannotBePrinted')]

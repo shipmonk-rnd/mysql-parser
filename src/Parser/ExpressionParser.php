@@ -70,7 +70,6 @@ use ShipMonk\MySqlParser\SqlSyntaxException;
 use function assert;
 use function count;
 use function implode;
-use function strlen;
 use function strtolower;
 use function strtoupper;
 use function substr;
@@ -247,6 +246,10 @@ final class ExpressionParser
 
     private readonly TokenStream $tokens;
 
+    private readonly bool $pipesAsConcat;
+
+    private readonly bool $highNotPrecedence;
+
     /**
      * Results of parseParenthesized() by token position: a guess that fails reads the same parentheses again.
      *
@@ -259,6 +262,8 @@ final class ExpressionParser
     )
     {
         $this->tokens = $session->tokens;
+        $this->pipesAsConcat = $session->tokens->options->pipesAsConcat;
+        $this->highNotPrecedence = $session->tokens->options->highNotPrecedence;
     }
 
     /**
@@ -271,7 +276,7 @@ final class ExpressionParser
 
         while (true) {
             $token = $this->tokens->peek();
-            if (!($token->type === TokenType::Word && $token->upper === 'OR') && !($token->type === TokenType::Symbol && $token->text === '||')) {
+            if (!($token->type === TokenType::Word && $token->upper === 'OR') && !($token->type === TokenType::Symbol && $token->text === '||' && !$this->pipesAsConcat)) {
                 return $left;
             }
 
@@ -339,7 +344,7 @@ final class ExpressionParser
     {
         $start = $this->tokens->getPosition();
 
-        if ($this->tokens->tryKeyword('NOT')) {
+        if (!$this->highNotPrecedence && $this->tokens->tryKeyword('NOT')) {
             return $this->tokens->locate(new UnaryOperation(UnaryOperator::Not, $this->parseNotLevel()), $start);
         }
 
@@ -519,11 +524,13 @@ final class ExpressionParser
     }
 
     /**
-     * simple_expr: operand with its prefix operators and COLLATE
+     * simple_expr: operand with its prefix operators and COLLATE. With PIPES_AS_CONCAT, `||` can join more operands.
+     *
+     * @param bool $concatAllowed false for the operand of an operator that binds stronger than the `||` of PIPES_AS_CONCAT
      *
      * @throws SqlSyntaxException
      */
-    public function parseSimpleExpression(): Expression
+    public function parseSimpleExpression(bool $concatAllowed = true): Expression
     {
         $start = $this->tokens->getPosition();
         $expression = $this->parsePrimary();
@@ -531,6 +538,11 @@ final class ExpressionParser
         while ($this->tokens->tryKeyword('COLLATE')) {
             $collation = $this->tokens->expectIdentifierOrString('collation name');
             $expression = $this->tokens->locate(new CollateExpression($expression, $collation), $start);
+        }
+
+        while ($concatAllowed && $this->pipesAsConcat && $this->tokens->trySymbol('||')) {
+            $right = $this->parseSimpleExpression(concatAllowed: false);
+            $expression = $this->tokens->locate(new BinaryOperation($expression, BinaryOperator::Concat, $right, '||'), $start);
         }
 
         return $expression;
@@ -612,7 +624,7 @@ final class ExpressionParser
                     case '!':
                         $tokens->next();
 
-                        return $tokens->locate(new UnaryOperation(UnaryOperator::from($token->text), $this->parseSimpleExpression()), $start);
+                        return $tokens->locate(new UnaryOperation(UnaryOperator::from($token->text), $this->parseSimpleExpression(concatAllowed: false)), $start);
 
                     case '{':
                         $tokens->next();
@@ -657,7 +669,15 @@ final class ExpressionParser
             case 'BINARY':
                 $tokens->next();
 
-                return $tokens->locate(new UnaryOperation(UnaryOperator::Binary, $this->parseSimpleExpression()), $start);
+                return $tokens->locate(new UnaryOperation(UnaryOperator::Binary, $this->parseSimpleExpression(concatAllowed: false)), $start);
+
+            case 'NOT':
+                if ($this->highNotPrecedence) {
+                    $tokens->next();
+
+                    return $tokens->locate(new UnaryOperation(UnaryOperator::Not, $this->parseSimpleExpression(concatAllowed: false)), $start);
+                }
+                break;
 
             case 'EXISTS':
                 $tokens->next();
@@ -710,8 +730,7 @@ final class ExpressionParser
         }
 
         if ($hasParenthesis) {
-            $isAdjacent = $next->offset === $token->offset + strlen($token->text);
-            if ($isAdjacent || !Keywords::isFunctionName($upper)) {
+            if (!Keywords::isFunctionName($upper) || $tokens->isCallParenthesis(1)) {
                 $call = $this->tryParseSpecialFunctionCall($upper);
                 if ($call !== null) {
                     return $call;
@@ -762,7 +781,7 @@ final class ExpressionParser
             if ($temporalType !== null) {
                 $tokens->skip(2);
 
-                return $tokens->locate(new Literal($temporalType, TokenStream::stringValue($next)), $start);
+                return $tokens->locate(new Literal($temporalType, $tokens->stringValue($next)), $start);
             }
         }
 
@@ -787,14 +806,14 @@ final class ExpressionParser
     {
         $start ??= $this->tokens->getPosition();
         $token = $this->tokens->next();
-        $value = TokenStream::stringValue($token);
+        $value = $this->tokens->stringValue($token);
         if ($token->type === TokenType::NationalString) {
             $charset = 'utf8mb3'; // the national character set of the server
         }
 
         // adjacent strings are one literal
         while ($this->tokens->isType(TokenType::String)) {
-            $value .= TokenStream::stringValue($this->tokens->next());
+            $value .= $this->tokens->stringValue($this->tokens->next());
         }
 
         return $this->tokens->locate(new Literal(LiteralType::String, $value, $charset), $start);
@@ -1039,12 +1058,7 @@ final class ExpressionParser
             return true;
         }
 
-        $next = $this->tokens->peek(1);
-
-        return $token->upper === 'NOW'
-            && $next->type === TokenType::Symbol
-            && $next->text === '('
-            && $next->offset === $token->offset + strlen($token->text);
+        return $token->upper === 'NOW' && $this->tokens->isCallParenthesis(1);
     }
 
     /**
@@ -1497,7 +1511,7 @@ final class ExpressionParser
         $token = $tokens->peek();
 
         if ($token->type === TokenType::String) {
-            $literal = new Literal(LiteralType::String, TokenStream::stringValue($token));
+            $literal = new Literal(LiteralType::String, $tokens->stringValue($token));
         } elseif ($token->type === TokenType::HexLiteral) {
             $literal = new Literal(LiteralType::Hexadecimal, $token->text);
         } elseif ($token->type === TokenType::BitLiteral) {
@@ -1989,7 +2003,8 @@ final class ExpressionParser
         $tokens->skip(2);
 
         $first = $tokens->peek();
-        $isFirstQuoted = $first->type === TokenType::QuotedIdentifier;
+        // the server reads `"` here as a wrong character, also with ANSI_QUOTES
+        $isFirstQuoted = $first->type === TokenType::QuotedIdentifier && $first->text[0] === '`';
         $isAdjacent = $first->offset === $tokens->peek(-1)->offset + 1;
         // the server reads a keyword after `@@`; only a non-reserved one is a name
         if (!$isAdjacent || !($isFirstQuoted || ($first->type === TokenType::Word && !Keywords::isReserved(strtoupper($first->text))))) {
@@ -2002,7 +2017,7 @@ final class ExpressionParser
             // a scope needs a name after it; outside SET the name after a scope can also be a string
             $tokens->expectSymbol('.');
             $scope = $scopes[strtolower($firstName)];
-            $parts = [!$isSetTarget && $tokens->isType(TokenType::String) ? TokenStream::stringValue($tokens->next()) : $tokens->expectIdentifierAfterDot()];
+            $parts = [!$isSetTarget && $tokens->isType(TokenType::String) ? $tokens->stringValue($tokens->next()) : $tokens->expectIdentifierAfterDot()];
         } else {
             $parts = [$firstName];
         }

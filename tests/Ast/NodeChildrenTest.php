@@ -10,6 +10,7 @@ use ReflectionClass;
 use ReflectionProperty;
 use ShipMonk\MySqlParser\Ast\Node;
 use ShipMonk\MySqlParser\MySqlParser;
+use ShipMonk\MySqlParser\ParserOptions;
 use ShipMonk\MySqlParserTests\StatementFile;
 use SplFileInfo;
 use function array_diff;
@@ -93,11 +94,10 @@ final class NodeChildrenTest extends TestCase
      */
     private static function getNodes(): array
     {
-        $parser = new MySqlParser();
         $nodes = [];
 
-        foreach (StatementFile::provideAccepted() as [$sql]) {
-            foreach ($parser->parse($sql) as $statement) {
+        foreach (StatementFile::provideAccepted() as [$sql, $sqlMode]) {
+            foreach ((new MySqlParser(ParserOptions::fromSqlMode($sqlMode)))->parse($sql) as $statement) {
                 $nodes[] = $statement;
             }
         }

@@ -1,0 +1,133 @@
+<?php declare(strict_types = 1);
+
+namespace ShipMonk\MySqlParser;
+
+use LogicException;
+use function explode;
+use function preg_match;
+use function strtoupper;
+use function trim;
+
+/**
+ * Server settings that change how MySQL 8.0 reads SQL text.
+ *
+ * The defaults are those of the server: MySQL 8.0.40 with the default sql_mode.
+ * A `SET sql_mode = ...` inside the parsed text does not change the options.
+ *
+ * @api
+ */
+final class ParserOptions
+{
+
+    private const DEFAULT_SERVER_VERSION = '8.0.40';
+
+    /**
+     * Values that MySQL 8.0.40 accepts in sql_mode
+     */
+    private const SQL_MODES = [
+        'ALLOW_INVALID_DATES' => true,
+        'ANSI' => true,
+        'ANSI_QUOTES' => true,
+        'ERROR_FOR_DIVISION_BY_ZERO' => true,
+        'HIGH_NOT_PRECEDENCE' => true,
+        'IGNORE_SPACE' => true,
+        'NOT_USED' => true,
+        'NO_AUTO_VALUE_ON_ZERO' => true,
+        'NO_BACKSLASH_ESCAPES' => true,
+        'NO_DIR_IN_CREATE' => true,
+        'NO_ENGINE_SUBSTITUTION' => true,
+        'NO_UNSIGNED_SUBTRACTION' => true,
+        'NO_ZERO_DATE' => true,
+        'NO_ZERO_IN_DATE' => true,
+        'ONLY_FULL_GROUP_BY' => true,
+        'PAD_CHAR_TO_FULL_LENGTH' => true,
+        'PIPES_AS_CONCAT' => true,
+        'REAL_AS_FLOAT' => true,
+        'STRICT_ALL_TABLES' => true,
+        'STRICT_TRANS_TABLES' => true,
+        'TIME_TRUNCATE_FRACTIONAL' => true,
+        'TRADITIONAL' => true,
+    ];
+
+    private readonly int $serverVersionId;
+
+    /**
+     * @param string $serverVersion      version 8.0.x, also with a suffix as in the result of `SELECT VERSION()`, e.g. `8.0.40-log`.
+     *                                   The server reads the content of a version comment `/*!80023 ... *\/` when the comment has the same or an older version.
+     *                                   All other syntax is that of MySQL 8.0.40, also for an older version.
+     * @param bool   $ansiQuotes         ANSI_QUOTES: `"a"` is an identifier, not a string
+     * @param bool   $pipesAsConcat      PIPES_AS_CONCAT: `a || b` concatenates strings and binds stronger than `^`. It is not a logical OR.
+     * @param bool   $noBackslashEscapes NO_BACKSLASH_ESCAPES: a backslash in a string is a plain character
+     * @param bool   $highNotPrecedence  HIGH_NOT_PRECEDENCE: `NOT` binds as strong as `!`, thus `NOT a BETWEEN b AND c` is `(NOT a) BETWEEN b AND c`
+     * @param bool   $ignoreSpace        IGNORE_SPACE: whitespace can be between the name of a built-in function and `(`, e.g. `COUNT (*)`.
+     *                                   Such a name before `(` is not an identifier, thus `CREATE TABLE count (a INT)` is an error.
+     *
+     * @throws LogicException when the parser does not support the server version
+     */
+    public function __construct(
+        public readonly string $serverVersion = self::DEFAULT_SERVER_VERSION,
+        public readonly bool $ansiQuotes = false,
+        public readonly bool $pipesAsConcat = false,
+        public readonly bool $noBackslashEscapes = false,
+        public readonly bool $highNotPrecedence = false,
+        public readonly bool $ignoreSpace = false,
+    )
+    {
+        if (preg_match('~^8\.0\.(\d{1,2})(?:-.*)?$~D', $serverVersion, $match) !== 1) {
+            throw new LogicException("Server version '{$serverVersion}' is not supported, expected 8.0.x.");
+        }
+
+        $this->serverVersionId = 80_000 + (int) $match[1];
+    }
+
+    /**
+     * Takes the value of the server variable: `SELECT @@sql_mode`.
+     *
+     * The modes that do not change the parsing have no effect, e.g. STRICT_TRANS_TABLES.
+     * ANSI turns on ANSI_QUOTES, PIPES_AS_CONCAT and IGNORE_SPACE.
+     *
+     * @param string $sqlMode       names with commas between them, in any letter case; spaces around a name have no effect
+     * @param string $serverVersion see the constructor
+     *
+     * @throws LogicException when MySQL 8.0 does not know a mode, or when the parser does not support the server version
+     */
+    public static function fromSqlMode(
+        string $sqlMode,
+        string $serverVersion = self::DEFAULT_SERVER_VERSION,
+    ): self
+    {
+        $modes = [];
+        foreach (explode(',', $sqlMode) as $item) {
+            $name = strtoupper(trim($item));
+            if ($name === '') {
+                continue;
+            }
+            if (!isset(self::SQL_MODES[$name])) {
+                throw new LogicException("MySQL 8.0 does not know the sql_mode '{$name}'.");
+            }
+            $modes[$name] = true;
+        }
+
+        $isAnsi = isset($modes['ANSI']);
+
+        return new self(
+            serverVersion: $serverVersion,
+            ansiQuotes: $isAnsi || isset($modes['ANSI_QUOTES']),
+            pipesAsConcat: $isAnsi || isset($modes['PIPES_AS_CONCAT']),
+            noBackslashEscapes: isset($modes['NO_BACKSLASH_ESCAPES']),
+            highNotPrecedence: isset($modes['HIGH_NOT_PRECEDENCE']),
+            ignoreSpace: $isAnsi || isset($modes['IGNORE_SPACE']),
+        );
+    }
+
+    /**
+     * Version as a number, as the version comments give it, e.g. 80040
+     *
+     * @internal
+     */
+    public function getServerVersionId(): int
+    {
+        return $this->serverVersionId;
+    }
+
+}

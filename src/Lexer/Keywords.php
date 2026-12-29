@@ -772,7 +772,7 @@ final class Keywords
     ];
 
     /**
-     * Function names that the server lexer reads as a function only when `(` follows without a space.
+     * Function names that the server lexer reads as a function only when `(` follows directly, or after whitespace with IGNORE_SPACE.
      * In any other position the word is a plain identifier.
      *
      * name => is the word an identifier also before `(` (the grammar lists its function token among the identifier keywords)

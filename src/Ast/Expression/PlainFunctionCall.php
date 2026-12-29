@@ -7,7 +7,8 @@ use function strtoupper;
 /**
  * Call with a plain argument list: a built-in function without keywords in its call, a stored function or a loadable function.
  * A space before `(` or a schema also gives this class for a function with a class of its own, e.g. `COUNT (a)`:
- * with the default sql_mode, the server then calls a stored function.
+ * without IGNORE_SPACE, the server then calls a stored function.
+ * With IGNORE_SPACE, `COUNT (a)` is the same call as `COUNT(a)`, see ParserOptions::$ignoreSpace.
  *
  * @api
  */

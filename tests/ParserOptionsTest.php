@@ -1,0 +1,146 @@
+<?php declare(strict_types = 1);
+
+namespace ShipMonk\MySqlParserTests;
+
+use LogicException;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use ShipMonk\MySqlParser\MySqlParser;
+use ShipMonk\MySqlParser\ParserOptions;
+
+final class ParserOptionsTest extends TestCase
+{
+
+    public function testDefaults(): void
+    {
+        $options = new ParserOptions();
+
+        self::assertSame('8.0.40', $options->serverVersion);
+        self::assertFalse($options->ansiQuotes);
+        self::assertFalse($options->pipesAsConcat);
+        self::assertFalse($options->noBackslashEscapes);
+        self::assertFalse($options->highNotPrecedence);
+        self::assertFalse($options->ignoreSpace);
+    }
+
+    #[DataProvider('provideSqlModes')]
+    public function testFromSqlMode(
+        string $sqlMode,
+        ParserOptions $expected,
+    ): void
+    {
+        self::assertEquals($expected, ParserOptions::fromSqlMode($sqlMode));
+    }
+
+    /**
+     * @return iterable<string, array{string, ParserOptions}>
+     */
+    public static function provideSqlModes(): iterable
+    {
+        $ansi = new ParserOptions(ansiQuotes: true, pipesAsConcat: true, ignoreSpace: true);
+
+        yield 'empty' => ['', new ParserOptions()];
+        yield 'default of the server' => ['ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION', new ParserOptions()];
+        yield 'other modes without an effect' => ['ALLOW_INVALID_DATES,NOT_USED,NO_AUTO_VALUE_ON_ZERO,NO_DIR_IN_CREATE,NO_UNSIGNED_SUBTRACTION,PAD_CHAR_TO_FULL_LENGTH,REAL_AS_FLOAT,STRICT_ALL_TABLES,TIME_TRUNCATE_FRACTIONAL', new ParserOptions()];
+        yield 'TRADITIONAL' => ['TRADITIONAL', new ParserOptions()];
+        yield 'ANSI_QUOTES' => ['ANSI_QUOTES', new ParserOptions(ansiQuotes: true)];
+        yield 'PIPES_AS_CONCAT' => ['PIPES_AS_CONCAT', new ParserOptions(pipesAsConcat: true)];
+        yield 'NO_BACKSLASH_ESCAPES' => ['NO_BACKSLASH_ESCAPES', new ParserOptions(noBackslashEscapes: true)];
+        yield 'HIGH_NOT_PRECEDENCE' => ['HIGH_NOT_PRECEDENCE', new ParserOptions(highNotPrecedence: true)];
+        yield 'IGNORE_SPACE' => ['IGNORE_SPACE', new ParserOptions(ignoreSpace: true)];
+        yield 'ANSI' => ['ANSI', $ansi];
+        yield 'ANSI as the server gives it' => ['REAL_AS_FLOAT,PIPES_AS_CONCAT,ANSI_QUOTES,IGNORE_SPACE,ONLY_FULL_GROUP_BY,ANSI', $ansi];
+        yield 'letter case' => ['ansi_Quotes,strict_all_tables', new ParserOptions(ansiQuotes: true)];
+        yield 'empty items' => [',ANSI_QUOTES,,IGNORE_SPACE,', new ParserOptions(ansiQuotes: true, ignoreSpace: true)];
+        yield 'repeated mode' => ['ANSI_QUOTES,ANSI_QUOTES', new ParserOptions(ansiQuotes: true)];
+    }
+
+    public function testFromSqlModeIgnoresSpacesAroundNames(): void
+    {
+        self::assertEquals(new ParserOptions(ansiQuotes: true, ignoreSpace: true), ParserOptions::fromSqlMode(" ANSI_QUOTES , IGNORE_SPACE\n"));
+    }
+
+    #[DataProvider('provideUnknownSqlModes')]
+    public function testUnknownSqlMode(
+        string $sqlMode,
+        string $unknownName,
+    ): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage("MySQL 8.0 does not know the sql_mode '{$unknownName}'.");
+
+        ParserOptions::fromSqlMode($sqlMode);
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function provideUnknownSqlModes(): iterable
+    {
+        yield 'typing error' => ['STRICT_TRANS_TABLES,ansi_quote', 'ANSI_QUOTE'];
+        yield 'space in place of a comma' => ['ANSI_QUOTES IGNORE_SPACE', 'ANSI_QUOTES IGNORE_SPACE'];
+        yield 'number' => ['4', '4'];
+        yield 'removed in MySQL 8.0' => ['NO_AUTO_CREATE_USER', 'NO_AUTO_CREATE_USER'];
+        yield 'combination that was removed in MySQL 8.0' => ['ORACLE', 'ORACLE'];
+    }
+
+    public function testServerVersion(): void
+    {
+        self::assertSame('8.0.22', (new ParserOptions('8.0.22'))->serverVersion);
+        self::assertSame('8.0.40-0ubuntu0.22.04.1', (new ParserOptions('8.0.40-0ubuntu0.22.04.1'))->serverVersion);
+        self::assertEquals(new ParserOptions('8.0.22', ansiQuotes: true), ParserOptions::fromSqlMode('ANSI_QUOTES', '8.0.22'));
+    }
+
+    #[DataProvider('provideVersionComments')]
+    public function testServerVersionDecidesIfVersionCommentIsRead(
+        string $serverVersion,
+        string $sql,
+        bool $isRead,
+    ): void
+    {
+        $parser = new MySqlParser(new ParserOptions($serverVersion));
+
+        self::assertCount($isRead ? 2 : 1, $parser->parse($sql));
+    }
+
+    /**
+     * @return iterable<array{string, string, bool}>
+     */
+    public static function provideVersionComments(): iterable
+    {
+        yield ['8.0.40', 'SELECT 1 /*!80040 ; SELECT 2 */', true];
+        yield ['8.0.40', 'SELECT 1 /*!80041 ; SELECT 2 */', false];
+        yield ['8.0.22', 'SELECT 1 /*!80022 ; SELECT 2 */', true];
+        yield ['8.0.22', 'SELECT 1 /*!80023 ; SELECT 2 */', false];
+        yield ['8.0.22-log', 'SELECT 1 /*!80023 ; SELECT 2 */', false];
+        yield ['8.0.4', 'SELECT 1 /*!80011 ; SELECT 2 */', false];
+        yield ['8.0.4', 'SELECT 1 /*!50700 ; SELECT 2 */', true];
+        yield ['8.0.4', 'SELECT 1 /*! ; SELECT 2 */', true];
+    }
+
+    #[DataProvider('provideUnsupportedServerVersions')]
+    public function testUnsupportedServerVersion(string $serverVersion): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage("Server version '{$serverVersion}' is not supported, expected 8.0.x.");
+
+        new ParserOptions($serverVersion);
+    }
+
+    /**
+     * @return iterable<array{string}>
+     */
+    public static function provideUnsupportedServerVersions(): iterable
+    {
+        yield ['8.4.0'];
+        yield ['5.7.44'];
+        yield ['10.11.6-MariaDB'];
+        yield ['8.0'];
+        yield ['80040'];
+        yield ['8.0.400'];
+        yield ['8.0.40 '];
+        yield ["8.0.40\n"];
+        yield [''];
+    }
+
+}

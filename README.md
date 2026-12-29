@@ -72,10 +72,35 @@ try {
 
 Other facts:
 
-- The parser reads SQL with the default `sql_mode` of MySQL 8.0. For example, `ANSI_QUOTES` is off.
+- The parser reads SQL as MySQL 8.0.40 with the default `sql_mode`. For other settings, see [Options](#options).
 - The placeholders `?` and `:name` are valid where the server accepts a parameter marker.
 - `DELIMITER` is a command of the `mysql` client. It is not SQL, thus the parser rejects it.
 - The parser checks the syntax only. It does not know if a table or a column exists.
+
+## Options
+
+`new MySqlParser()` reads SQL as MySQL 8.0.40 with the default `sql_mode`. If your connection has other settings, give them to the parser:
+
+```php
+use ShipMonk\MySqlParser\MySqlParser;
+use ShipMonk\MySqlParser\ParserOptions;
+
+$parser = new MySqlParser(new ParserOptions(ansiQuotes: true)); // "name" is an identifier
+
+$sqlMode = $pdo->query('SELECT @@sql_mode')->fetchColumn();
+$parser = new MySqlParser(ParserOptions::fromSqlMode($sqlMode));
+```
+
+| Option | Default | `sql_mode` |
+|---|---|---|
+| `serverVersion` | `'8.0.40'` | |
+| `ansiQuotes` | `false` | `ANSI_QUOTES` |
+| `pipesAsConcat` | `false` | `PIPES_AS_CONCAT` |
+| `noBackslashEscapes` | `false` | `NO_BACKSLASH_ESCAPES` |
+| `highNotPrecedence` | `false` | `HIGH_NOT_PRECEDENCE` |
+| `ignoreSpace` | `false` | `IGNORE_SPACE` |
+
+Other modes do not change the parsing. A `SET sql_mode = ...` inside the parsed text does not change the options. See [Parser options](docs/parser-options.md) for the details.
 
 ## Printer
 
@@ -107,6 +132,8 @@ You can build a new table or index statement from parsed parts and print it:
 - Partition definitions, the query of `CREATE TABLE ... SELECT` and the `ALTER TABLE` actions `KeywordAction`, `OrderBy` and those of partitions must also come from the parser.
 - Comments between the parts are not printed.
 
+If the parser has options, give the same options to the printer: `new SqlPrinter(options: $options)`.
+
 The printer throws `LogicException` when it cannot write a node. All other statements, for example `SELECT` and `DELETE`, must come from the parser.
 
 ## Verification
@@ -115,7 +142,7 @@ The server is the reference. The tests send each statement to MySQL with a serve
 
 In the repository:
 
-- [accepted.sql](tests/Data/accepted.sql) and [rejected.sql](tests/Data/rejected.sql): the server and the parser must agree on each statement.
+- [accepted.sql](tests/Data/accepted.sql) and [rejected.sql](tests/Data/rejected.sql): the server and the parser must agree on each statement. The subdirectories of [tests/Data](tests/Data) have the statements for other values of `sql_mode`.
 - Mutants: the test deletes, duplicates, swaps or replaces one token of each accepted statement. The parser must accept each mutant that the server accepts.
 
 Outside of the repository, we compare the parser with the server on the statements of the MySQL 8.0.40 test suite:
@@ -130,7 +157,7 @@ Outside of the repository, we compare the parser with the server on the statemen
 
 ## Backward compatibility
 
-The public API is the classes with the `@api` tag: `MySqlParser`, `SqlSyntaxException`, `SqlPrinter` and the classes in `Ast`. All other classes can change in any version.
+The public API is the classes with the `@api` tag: `MySqlParser`, `ParserOptions`, `SqlSyntaxException`, `SqlPrinter` and the classes in `Ast`. All other classes can change in any version.
 
 Before version 1.0, a minor version can change the AST.
 

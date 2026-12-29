@@ -11,7 +11,7 @@ enum BinaryOperator: string
 {
 
     /**
-     * `OR` or `||`
+     * `OR`, or `||` without PIPES_AS_CONCAT
      */
     case Or = 'OR';
 
@@ -37,6 +37,10 @@ enum BinaryOperator: string
     case BitOr = '|';
     case BitAnd = '&';
     case BitXor = '^';
+    /**
+     * `||` with PIPES_AS_CONCAT, see ParserOptions::$pipesAsConcat
+     */
+    case Concat = '||';
     case ShiftLeft = '<<';
     case ShiftRight = '>>';
     case Plus = '+';

@@ -90,7 +90,7 @@ Every call extends `FunctionCall`. `$name` is the function name as written, in u
 
 Both aggregate classes extend `AggregateFunctionCall`. `PlainFunctionCall::$writtenName` keeps the case of the name, for example `My_Func`.
 
-A space before `(` or a schema gives a `PlainFunctionCall`, also for `COUNT (a)` and `s.count(a)`: with the default `sql_mode`, the server then calls a stored function. A check like `$call->name === 'NOW'` thus also needs `$call->schema === null`.
+A space before `(` or a schema gives a `PlainFunctionCall`, also for `COUNT (a)` and `s.count(a)`: the server then calls a stored function. With the option [`ignoreSpace`](parser-options.md#ignorespace), only the schema has this effect: `COUNT (a)` is then the same call as `COUNT(a)`. A check like `$call->name === 'NOW'` thus also needs `$call->schema === null`.
 
 `MATCH ... AGAINST` is a `MatchAgainst`, not a call. `a AT TIME ZONE ...` in `CAST` and an aliased argument of a loadable function are not calls either.
 

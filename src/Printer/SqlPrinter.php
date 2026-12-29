@@ -64,6 +64,7 @@ use ShipMonk\MySqlParser\Lexer\Keywords;
 use ShipMonk\MySqlParser\Lexer\Lexer;
 use ShipMonk\MySqlParser\Lexer\Token;
 use ShipMonk\MySqlParser\Lexer\TokenType;
+use ShipMonk\MySqlParser\ParserOptions;
 use ShipMonk\MySqlParser\SqlSyntaxException;
 use function array_map;
 use function array_shift;
@@ -87,6 +88,9 @@ use function trim;
  * - Other statements keep their text on one line.
  *
  * A statement that contains a comment always keeps its text, thus the comment is not lost.
+ *
+ * The printer needs the options of the parser that read the statement: they decide how it writes strings and names,
+ * and how it reads the source text again.
  *
  * A table or index statement can be built from parts of parsed statements. The printer throws LogicException for a node
  * that it can write only from its source text when the parser did not create the node.
@@ -148,10 +152,12 @@ final class SqlPrinter
     ];
 
     /**
-     * @param string $indent indentation of the lines inside a statement
+     * @param string        $indent  indentation of the lines inside a statement
+     * @param ParserOptions $options options of the parser that read the statement. The printed text is valid with the same options.
      */
     public function __construct(
         private readonly string $indent = '    ',
+        private readonly ParserOptions $options = new ParserOptions(),
     )
     {
     }
@@ -187,7 +193,9 @@ final class SqlPrinter
     {
         $isPlain = preg_match('~^[\pL_][\pL\pN_$]*$~Du', $name) === 1
             && !Keywords::isReserved(strtoupper($name))
-            && !Keywords::isCharsetIntroducer($name);
+            && !Keywords::isCharsetIntroducer($name)
+            // with IGNORE_SPACE, the server reads a name like `count` before ` (` as a function call
+            && !($this->options->ignoreSpace && Keywords::isFunctionOnlyBeforeParenthesis(strtoupper($name)));
 
         return $isPlain ? $name : $this->quoteName($name);
     }
@@ -199,7 +207,9 @@ final class SqlPrinter
 
     public function printString(string $value): string
     {
-        return "'" . str_replace("'", "''", strtr($value, self::STRING_ESCAPES)) . "'";
+        $escaped = $this->options->noBackslashEscapes ? $value : strtr($value, self::STRING_ESCAPES);
+
+        return "'" . str_replace("'", "''", $escaped) . "'";
     }
 
     /**
@@ -482,10 +492,19 @@ final class SqlPrinter
         $result = $this->printConstraintName($check->constraintName) . 'CHECK (' . $this->printExpression($check->expression) . ')';
 
         if ($check->enforced !== null) {
-            $result .= $check->enforced ? ' ENFORCED' : ' NOT ENFORCED';
+            $result .= ' ' . $this->printEnforcement($check->enforced);
         }
 
         return $result;
+    }
+
+    private function printEnforcement(bool $enforced): string
+    {
+        if (!$enforced && $this->options->highNotPrecedence) {
+            throw new LogicException('MySQL 8.0 does not accept NOT ENFORCED with HIGH_NOT_PRECEDENCE.');
+        }
+
+        return $enforced ? 'ENFORCED' : 'NOT ENFORCED';
     }
 
     private function printTableOption(TableOption $option): string
@@ -587,8 +606,8 @@ final class SqlPrinter
             $action instanceof DropColumnDefault => 'ALTER COLUMN ' . $this->printName($action->name) . ' DROP DEFAULT',
             $action instanceof SetColumnVisibility => 'ALTER COLUMN ' . $this->printName($action->name) . ($action->visible ? ' SET VISIBLE' : ' SET INVISIBLE'),
             $action instanceof AlterIndex => 'ALTER INDEX ' . $this->printName($action->name) . ($action->visible ? ' VISIBLE' : ' INVISIBLE'),
-            $action instanceof AlterCheck => 'ALTER CHECK ' . $this->printName($action->name) . ($action->enforced ? ' ENFORCED' : ' NOT ENFORCED'),
-            $action instanceof AlterConstraint => 'ALTER CONSTRAINT ' . $this->printName($action->name) . ($action->enforced ? ' ENFORCED' : ' NOT ENFORCED'),
+            $action instanceof AlterCheck => 'ALTER CHECK ' . $this->printName($action->name) . ' ' . $this->printEnforcement($action->enforced),
+            $action instanceof AlterConstraint => 'ALTER CONSTRAINT ' . $this->printName($action->name) . ' ' . $this->printEnforcement($action->enforced),
             $action instanceof RenameTable => 'RENAME TO ' . $this->printObjectName($action->newName),
             $action instanceof RenameIndex => 'RENAME INDEX ' . $this->printName($action->oldName) . ' TO ' . $this->printName($action->newName),
             $action instanceof RenameColumn => 'RENAME COLUMN ' . $this->printName($action->oldName) . ' TO ' . $this->printName($action->newName),
@@ -813,7 +832,7 @@ final class SqlPrinter
     ): array
     {
         try {
-            return (new Lexer())->tokenize($sql, $isFragment);
+            return (new Lexer($this->options))->tokenize($sql, $isFragment);
         } catch (SqlSyntaxException $e) {
             throw new LogicException('Text of a parsed statement must be valid: ' . $e->getMessage(), previous: $e);
         }

@@ -640,7 +640,7 @@ final class QueryParser
         $token = $tokens->peek();
 
         if ($token->type === TokenType::String) {
-            $literal = new Literal(LiteralType::String, TokenStream::stringValue($token));
+            $literal = new Literal(LiteralType::String, $tokens->stringValue($token));
         } elseif ($token->type === TokenType::HexLiteral) {
             $literal = new Literal(LiteralType::Hexadecimal, $token->text);
         } elseif ($token->type === TokenType::BitLiteral) {

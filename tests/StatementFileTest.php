@@ -5,6 +5,7 @@ namespace ShipMonk\MySqlParserTests;
 use PHPUnit\Framework\Attributes\DataProviderExternal;
 use PHPUnit\Framework\TestCase;
 use ShipMonk\MySqlParser\MySqlParser;
+use ShipMonk\MySqlParser\ParserOptions;
 use ShipMonk\MySqlParser\Printer\SqlPrinter;
 use ShipMonk\MySqlParser\SqlSyntaxException;
 
@@ -12,10 +13,14 @@ final class StatementFileTest extends TestCase
 {
 
     #[DataProviderExternal(StatementFile::class, 'provideAccepted')]
-    public function testPrintedStatementPrintsToItself(string $sql): void
+    public function testPrintedStatementPrintsToItself(
+        string $sql,
+        string $sqlMode,
+    ): void
     {
-        $parser = new MySqlParser();
-        $printer = new SqlPrinter();
+        $options = ParserOptions::fromSqlMode($sqlMode);
+        $parser = new MySqlParser($options);
+        $printer = new SqlPrinter(options: $options);
 
         foreach ($parser->parse($sql) as $statement) {
             $printed = $printer->print($statement);
@@ -27,11 +32,37 @@ final class StatementFileTest extends TestCase
     }
 
     #[DataProviderExternal(StatementFile::class, 'provideRejected')]
-    public function testStatementIsRejected(string $sql): void
+    public function testStatementIsRejected(
+        string $sql,
+        string $sqlMode,
+    ): void
     {
         $this->expectException(SqlSyntaxException::class);
 
-        (new MySqlParser())->parse($sql);
+        (new MySqlParser(ParserOptions::fromSqlMode($sqlMode)))->parse($sql);
+    }
+
+    #[DataProviderExternal(StatementFile::class, 'provideAcceptedWithSqlMode')]
+    public function testSqlModeChangesResultOfAcceptedStatement(
+        string $sql,
+        string $sqlMode,
+    ): void
+    {
+        $statements = (new MySqlParser(ParserOptions::fromSqlMode($sqlMode)))->parse($sql);
+
+        try {
+            $defaultStatements = (new MySqlParser())->parse($sql);
+        } catch (SqlSyntaxException $e) {
+            $defaultStatements = null;
+        }
+
+        self::assertNotEquals($defaultStatements, $statements);
+    }
+
+    #[DataProviderExternal(StatementFile::class, 'provideRejectedWithSqlMode')]
+    public function testStatementRejectedWithSqlModeIsAcceptedByDefault(string $sql): void
+    {
+        self::assertCount(1, (new MySqlParser())->parse($sql));
     }
 
 }
