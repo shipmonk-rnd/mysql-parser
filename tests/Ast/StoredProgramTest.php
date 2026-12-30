@@ -38,6 +38,7 @@ use function array_map;
 use function get_object_vars;
 use function is_array;
 use function str_repeat;
+use const PHP_INT_MAX;
 
 final class StoredProgramTest extends TestCase
 {
@@ -190,7 +191,7 @@ final class StoredProgramTest extends TestCase
         self::assertInstanceOf(ConditionDeclaration::class, $condition);
         self::assertSame('dup', $condition->name);
         self::assertInstanceOf(ErrorCodeCondition::class, $condition->condition);
-        self::assertSame('1062', $condition->condition->code);
+        self::assertSame(1062, $condition->condition->code);
         self::assertSame('DECLARE dup CONDITION FOR 1062', $condition->getSql());
 
         self::assertInstanceOf(CursorDeclaration::class, $cursor);
@@ -213,6 +214,36 @@ final class StoredProgramTest extends TestCase
         self::assertInstanceOf(FetchCursorStatement::class, $fetch);
         self::assertSame('cur', $fetch->cursor);
         self::assertSame(['a', 'b'], array_map(static fn (Identifier $variable): string => $variable->getName(), $fetch->variables));
+    }
+
+    #[DataProvider('provideErrorCodes')]
+    public function testErrorCodeIsTheValueOfTheServer(
+        string $number,
+        int $code,
+    ): void
+    {
+        $conditions = self::parseBody("BEGIN DECLARE EXIT HANDLER FOR {$number} DO 1; END")->find(ErrorCodeCondition::class);
+
+        self::assertCount(1, $conditions);
+        self::assertSame($code, $conditions[0]->code);
+        self::assertSame($number, $conditions[0]->getSql());
+    }
+
+    /**
+     * @return iterable<array{string, int}>
+     */
+    public static function provideErrorCodes(): iterable
+    {
+        yield ['1062', 1062];
+        yield ['01062', 1062];
+        yield ['0x426', 1062];
+        yield ["x'0426'", 1062];
+        yield ['1.0', 1];
+        yield ['1062.9', 1062];
+        yield ['1e3', 1];
+        yield ['1062e0', 1062];
+        yield ['99999999999999999999999', PHP_INT_MAX];
+        yield ['0xFFFFFFFFFFFFFFFF', PHP_INT_MAX];
     }
 
     public function testSignalAndDiagnostics(): void

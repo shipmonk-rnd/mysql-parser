@@ -40,8 +40,16 @@ use ShipMonk\MySqlParser\Ast\StoredProgram\ReturnStatement;
 use ShipMonk\MySqlParser\Ast\StoredProgram\SqlStateCondition;
 use ShipMonk\MySqlParser\Ast\StoredProgram\VariableDeclaration;
 use ShipMonk\MySqlParser\Ast\StoredProgram\WhileStatement;
+use ShipMonk\MySqlParser\Lexer\Token;
 use ShipMonk\MySqlParser\Lexer\TokenType;
 use ShipMonk\MySqlParser\SqlSyntaxException;
+use function hexdec;
+use function is_int;
+use function strlen;
+use function strspn;
+use function substr;
+use function trim;
+use const PHP_INT_MAX;
 
 /**
  * Statements of stored programs: BEGIN ... END blocks, flow control, DECLARE, cursors, SIGNAL.
@@ -377,17 +385,35 @@ final class CompoundStatementParser
     }
 
     /**
-     * @throws SqlSyntaxException
+     * ulong_num: integer, decimal, float or hexadecimal number
      */
     private function tryErrorCode(): ?ErrorCodeCondition
     {
         $tokens = $this->tokens;
-        if (!$tokens->isType(TokenType::Integer)) {
+        $start = $tokens->getPosition();
+        $token = $tokens->tryType(TokenType::Integer)
+            ?? $tokens->tryType(TokenType::Decimal)
+            ?? $tokens->tryType(TokenType::Float)
+            ?? $tokens->tryType(TokenType::HexLiteral);
+        if ($token === null) {
             return null;
         }
-        $start = $tokens->getPosition();
 
-        return $tokens->locate(new ErrorCodeCondition($tokens->expectUnsignedInteger()), $start);
+        return $tokens->locate(new ErrorCodeCondition(self::errorCode($token)), $start);
+    }
+
+    /**
+     * The server reads only the digits before `.` or `e`: `1062.9` is 1062, and `1e3` is 1.
+     */
+    private static function errorCode(Token $token): int
+    {
+        if ($token->type === TokenType::HexLiteral) {
+            $code = hexdec(trim(substr($token->text, strlen('0x')), "'"));
+
+            return is_int($code) ? $code : PHP_INT_MAX;
+        }
+
+        return (int) substr($token->text, 0, strspn($token->text, '0123456789'));
     }
 
     /**
