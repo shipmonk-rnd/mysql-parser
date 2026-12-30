@@ -173,6 +173,10 @@ INSERT INTO t (a, b) VALUES (1, 2), (3, 4)
 ;
 INSERT INTO t () VALUES ()
 ;
+INSERT INTO t () VALUES (1, 2)
+;
+INSERT INTO t () SELECT 1, 2
+;
 INSERT t VALUE (1)
 ;
 INSERT LOW_PRIORITY IGNORE INTO db.t PARTITION (p0) (a) VALUES (1)
@@ -209,6 +213,8 @@ INSERT INTO t TABLE u
 ;
 INSERT INTO t VALUES ROW(1, 2), ROW(3, 4)
 ;
+INSERT INTO t (a, b) VALUES ROW(1, 2) ON DUPLICATE KEY UPDATE b = 1
+;
 INSERT /*+ SET_VAR(foreign_key_checks = 0) */ INTO t (a) VALUES (1)
 ;
 REPLACE INTO t (a, b) VALUES (1, 2)
@@ -238,6 +244,8 @@ DELETE t1, t2 FROM t1 JOIN t2 ON t1.id = t2.id WHERE t1.a = 1
 DELETE t1.*, db.t2.* FROM t1, db.t2 WHERE t1.id = t2.id
 ;
 DELETE FROM t1, t2 USING t1 JOIN t2 USING (id) WHERE t1.a = 1
+;
+DELETE FROM x.*, db.t2.* USING t1 AS x USE INDEX (PRIMARY) JOIN db.t2 ON x.id = t2.id
 ;
 WITH c AS (SELECT 1 AS id) DELETE FROM t WHERE id IN (SELECT id FROM c)
 ;

@@ -52,6 +52,40 @@ A function call in an expression, for example `SELECT s.f(1)`, is a `PlainFuncti
 
 `find(Subquery::class)` returns the queries in parentheses that are expressions: a scalar or row subquery and the subquery of `EXISTS`, `IN`, `ANY`, `SOME` and `ALL`. The query of a common table expression or of a derived table is not an expression. `CommonTableExpression::$query` and `DerivedTable::$query` hold its `QueryExpression`, and `find(QueryExpression::class)` returns the queries of all these places. The outer parentheses are not a part of the `QueryExpression`. More parentheses inside them are a `ParenthesizedQuery`, for example in `FROM ((SELECT 1)) AS d`.
 
+`InsertStatement` is the class of `INSERT` and `REPLACE`, and `$kind` tells them apart. Its `$source` is one of three classes. This example reads the columns and the values of each row:
+
+```php
+use ShipMonk\MySqlParser\Ast\Expression\Expression;
+use ShipMonk\MySqlParser\Ast\Statement\ColumnAssignment;
+use ShipMonk\MySqlParser\Ast\Statement\InsertAssignments;
+use ShipMonk\MySqlParser\Ast\Statement\InsertQuery;
+use ShipMonk\MySqlParser\Ast\Statement\InsertStatement;
+use ShipMonk\MySqlParser\Ast\Statement\InsertValues;
+use ShipMonk\MySqlParser\MySqlParser;
+use ShipMonk\MySqlParser\ParserOptions;
+
+$insert = (new MySqlParser(new ParserOptions('8.0.40')))->parseSingleStatement('INSERT INTO t (a, b) VALUES (1, 2), (3, 4)');
+if (!$insert instanceof InsertStatement) {
+    throw new LogicException('Not an INSERT or REPLACE.');
+}
+
+$source = $insert->source;
+$columns = $source->getTargetColumns(); // a, b
+$rows = match (true) {
+    $source instanceof InsertValues => $source->rows,
+    $source instanceof InsertAssignments => [array_map(static fn (ColumnAssignment $assignment): Expression => $assignment->value, $source->assignments)],
+    $source instanceof InsertQuery => null, // the server gets the rows from $source->query
+};
+```
+
+- `getTargetColumns()` is empty when the statement names no column, as in `INSERT INTO t VALUES (1, 2)`. A row then has a value for each visible column of the table, or no value at all.
+- `INSERT INTO t VALUES ROW(1, 2)` is an `InsertQuery`, because `VALUES ROW(...)` is a query that can have `ORDER BY` and `LIMIT`. The body of the query is a `TableValueConstructor` with the rows.
+
+`DeleteStatement` has two subclasses. `getTables()` gives the table references in `FROM` or `USING` for both. A join is one element, and `find(NamedTable::class)` on it gives the single tables.
+
+- `SingleTableDeleteStatement` is `DELETE FROM t`. Its `$table` is a `NamedTable` with the alias and the partitions.
+- `MultiTableDeleteStatement` is `DELETE x FROM t AS x JOIN u` and `DELETE FROM x USING t AS x JOIN u`. Its `$targets` are the tables that lose rows. Each one is the name or the alias of a table in `$tables`.
+
 For a walk with your own rules, use `getChildren()`. It returns the nodes directly below a node as `list<Node>`. This example finds the aggregates of a query. It does not go into subqueries, common table expressions and derived tables, and it skips an aggregate with `OVER`, because that is a window function:
 
 ```php

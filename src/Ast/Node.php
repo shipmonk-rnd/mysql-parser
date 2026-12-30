@@ -17,7 +17,7 @@ use function usort;
 abstract class Node
 {
 
-    private ?SourceText $source = null;
+    private ?SourceText $sourceText = null;
 
     private int $startOffset = 0;
 
@@ -29,7 +29,7 @@ abstract class Node
      */
     public function getSql(): string
     {
-        return $this->source === null ? '' : substr($this->source->text, $this->startOffset, $this->endOffset - $this->startOffset);
+        return $this->sourceText === null ? '' : substr($this->sourceText->text, $this->startOffset, $this->endOffset - $this->startOffset);
     }
 
     public function getStartOffset(): int
@@ -121,7 +121,7 @@ abstract class Node
         $nodes = self::collect(...$parts);
         $text = null;
         foreach ($nodes as $node) {
-            $nodeText = $node->source->text ?? '';
+            $nodeText = $node->sourceText->text ?? '';
             $text ??= $nodeText;
             if ($nodeText !== $text) {
                 return $nodes;
@@ -141,7 +141,7 @@ abstract class Node
         int $endOffset,
     ): void
     {
-        $this->source = $source;
+        $this->sourceText = $source;
         $this->startOffset = $startOffset;
         $this->endOffset = $endOffset;
     }
@@ -153,7 +153,7 @@ abstract class Node
      */
     public function getParserOptions(): ?ParserOptions
     {
-        return $this->source?->options;
+        return $this->sourceText?->options;
     }
 
 }
