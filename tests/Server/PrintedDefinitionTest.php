@@ -9,20 +9,27 @@ use PHPUnit\Framework\TestCase;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateIndexStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\TableCreationStatement;
+use ShipMonk\MySqlParser\Ast\Expression\PlainFunctionCall;
+use ShipMonk\MySqlParser\Ast\Node;
+use ShipMonk\MySqlParser\Ast\ObjectName;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
-use ShipMonk\MySqlParser\Ast\TableName;
 use ShipMonk\MySqlParser\MySqlParser;
 use ShipMonk\MySqlParser\ParserOptions;
 use ShipMonk\MySqlParser\Printer\SqlPrinter;
 use ShipMonk\MySqlParserTests\StatementFile;
 use function bin2hex;
+use function count;
 use function getenv;
 use function is_string;
 use function random_bytes;
+use function str_replace;
 
 /**
- * Runs the original text and the printed text of each table and index definition on the server.
+ * Runs the original text and the printed text of the CREATE TABLE, ALTER TABLE and CREATE INDEX statements in accepted.sql.
  * Both must give the same tables, or the same error. A clause that the parser reads and drops gives a difference here.
+ *
+ * The test does not run a statement that names a schema, because the test did not create that schema.
+ * A statement that gives an error proves less: the server stops at the first problem. Thus each clause needs a small statement that runs.
  */
 final class PrintedDefinitionTest extends TestCase
 {
@@ -53,7 +60,7 @@ final class PrintedDefinitionTest extends TestCase
     public function testPrintedTextGivesSameTables(): void
     {
         $differences = [];
-        $executed = 0;
+        $runningStatements = [];
 
         foreach (StatementFile::provideAccepted() as [$sql, $sqlMode]) {
             $pdo = self::createPdo($sqlMode);
@@ -61,17 +68,17 @@ final class PrintedDefinitionTest extends TestCase
             if (!$statement instanceof TableCreationStatement && !$statement instanceof AlterTableStatement && !$statement instanceof CreateIndexStatement) {
                 continue;
             }
-            if ($this->usesSchema($statement)) {
+            if (self::usesSchema($statement)) {
                 continue;
             }
             $printed = (new SqlPrinter())->print($statement);
 
             foreach ($statement instanceof TableCreationStatement ? [null] : self::ALTERED_TABLES as $alteredTable) {
-                $expected = $this->execute($pdo, $alteredTable, $statement->getSql());
-                $actual = $this->execute($pdo, $alteredTable, $printed);
+                $expected = $this->execute($sqlMode, $alteredTable, $statement->getSql());
+                $actual = $this->execute($sqlMode, $alteredTable, $printed);
 
                 if ($expected['error'] === null) {
-                    $executed++;
+                    $runningStatements[$sqlMode . $sql] = true;
                 }
                 if ($expected !== $actual) {
                     $differences[] = [$sqlMode, $sql, $printed, $expected, $actual];
@@ -80,18 +87,19 @@ final class PrintedDefinitionTest extends TestCase
         }
 
         self::assertSame([], $differences);
-        self::assertGreaterThan(100, $executed, 'Most of the statements must run without an error.');
+        self::assertGreaterThan(110, count($runningStatements), 'Most of the statements must run without an error.');
     }
 
     /**
      * @return array{error: string|null, tables: list<string>, columns: list<array<mixed>>, indexes: list<array<mixed>>}
      */
     private function execute(
-        PDO $pdo,
+        string $sqlMode,
         ?string $alteredTable,
         string $sql,
     ): array
     {
+        $pdo = self::createPdo($sqlMode); // a temporary table lives as long as its connection
         $pdo->exec("DROP DATABASE {$this->schema}");
         $pdo->exec("CREATE DATABASE {$this->schema}");
         $pdo->exec("USE {$this->schema}");
@@ -111,7 +119,7 @@ final class PrintedDefinitionTest extends TestCase
         $tables = [];
         foreach (self::fetchAll($pdo, 'SHOW TABLES') as [$table]) {
             self::assertIsString($table);
-            $tables[] = self::fetchString($pdo, "SHOW CREATE TABLE `{$table}`", 1);
+            $tables[] = self::fetchString($pdo, 'SHOW CREATE TABLE `' . str_replace('`', '``', $table) . '`', 1);
         }
 
         return [
@@ -123,12 +131,12 @@ final class PrintedDefinitionTest extends TestCase
     }
 
     /**
-     * A table name with a schema can be a table that the test did not create
+     * A table or a function with a schema can be one that the test did not create
      */
-    private function usesSchema(Statement $statement): bool
+    private static function usesSchema(Statement $statement): bool
     {
-        foreach ($statement->find(TableName::class) as $table) {
-            if ($table->schema !== null) {
+        foreach ($statement->find(Node::class) as $node) {
+            if (($node instanceof ObjectName || $node instanceof PlainFunctionCall) && $node->schema !== null) {
                 return true;
             }
         }

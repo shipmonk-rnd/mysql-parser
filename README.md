@@ -130,7 +130,7 @@ CREATE TABLE book (
 - `SELECT` and `INSERT ... SELECT` keep their text, and each clause starts on a new line.
 - All other statements keep their text on one line.
 - A statement with a comment keeps its text, thus no comment is lost.
-- `CREATE TABLE ... SELECT` takes the name of a column without an alias from the text of its expression. Line breaks in that expression become spaces, also in the name.
+- `CREATE TABLE ... SELECT` takes the name of a column without an alias from the text of its expression. The printer writes one space for each run of whitespace, also in that expression, thus the name can change.
 
 You can build a new table or index statement from parsed parts and print it:
 
