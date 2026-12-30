@@ -331,7 +331,7 @@ final class TableDdlParser
             return $this->parseTableConstraint();
         }
 
-        return $this->parseColumnDefinition();
+        return $this->parseColumnDefinition(referenceAllowed: true);
     }
 
     /**
@@ -615,11 +615,13 @@ final class TableDdlParser
     }
 
     /**
-     * column_def: `name type [attributes]`
+     * column_def: `name type [attributes] [REFERENCES ...]`
+     *
+     * @param bool $referenceAllowed CHANGE COLUMN and MODIFY COLUMN have no REFERENCES clause
      *
      * @throws SqlSyntaxException
      */
-    public function parseColumnDefinition(): ColumnDefinition
+    private function parseColumnDefinition(bool $referenceAllowed): ColumnDefinition
     {
         $tokens = $this->tokens;
         $expressions = $this->session->expressions;
@@ -827,7 +829,7 @@ final class TableDdlParser
             }
         }
 
-        $reference = $tokens->isKeyword('REFERENCES') ? $this->parseReference() : null;
+        $reference = $referenceAllowed && $tokens->isKeyword('REFERENCES') ? $this->parseReference() : null;
 
         if ($primaryKey && $hasNull) {
             // the server rejects a primary key with NULL, also when NOT NULL follows
@@ -1580,7 +1582,7 @@ final class TableDdlParser
                 }
 
                 $tokens->tryKeyword('COLUMN');
-                $column = $this->parseColumnDefinition();
+                $column = $this->parseColumnDefinition(referenceAllowed: true);
 
                 return $tokens->locate(new AddColumn($column, $this->tryColumnPosition()), $start);
 
@@ -1588,14 +1590,14 @@ final class TableDdlParser
                 $tokens->next();
                 $tokens->tryKeyword('COLUMN');
                 $oldName = $tokens->expectIdentifier('column name');
-                $column = $this->parseColumnDefinition();
+                $column = $this->parseColumnDefinition(referenceAllowed: false);
 
                 return $tokens->locate(new ChangeColumn($oldName, $column, $this->tryColumnPosition()), $start);
 
             case 'MODIFY':
                 $tokens->next();
                 $tokens->tryKeyword('COLUMN');
-                $column = $this->parseColumnDefinition();
+                $column = $this->parseColumnDefinition(referenceAllowed: false);
 
                 return $tokens->locate(new ModifyColumn($column, $this->tryColumnPosition()), $start);
 
