@@ -47,9 +47,15 @@ final class DataType extends Node
         return array_map(static fn (Literal $value): string => $value->value, $this->values);
     }
 
+    /**
+     * UNSIGNED is given or implied: the server adds it to ZEROFILL, and SERIAL is `BIGINT UNSIGNED`
+     */
     public function isUnsigned(): bool
     {
-        return $this->name === 'UNSIGNED' || in_array(DataTypeAttribute::Unsigned, $this->attributes, true);
+        return $this->name === 'UNSIGNED'
+            || $this->name === 'SERIAL'
+            || in_array(DataTypeAttribute::Unsigned, $this->attributes, true)
+            || in_array(DataTypeAttribute::Zerofill, $this->attributes, true);
     }
 
 }
