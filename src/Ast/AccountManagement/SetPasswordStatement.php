@@ -36,4 +36,12 @@ final class SetPasswordStatement extends Statement
         return self::collect($this->user, $this->password, $this->replace);
     }
 
+    /**
+     * With TO RANDOM, the server sends the generated password.
+     */
+    public function returnsRowset(): bool
+    {
+        return $this->password instanceof RandomPassword;
+    }
+
 }

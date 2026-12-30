@@ -43,4 +43,13 @@ final class CreateUserStatement extends Statement
         return self::collect($this->users, $this->defaultRoles, is_array($this->tlsRequirement) ? $this->tlsRequirement : null, $this->resourceLimits, $this->accountOptions, $this->attribute);
     }
 
+    /**
+     * With RANDOM PASSWORD, the server sends the generated passwords.
+     * The result is true also for IF NOT EXISTS, but the server sends no result set when it creates no user.
+     */
+    public function returnsRowset(): bool
+    {
+        return $this->find(RandomPassword::class) !== [];
+    }
+
 }

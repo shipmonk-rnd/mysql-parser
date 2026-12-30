@@ -3,16 +3,26 @@
 namespace ShipMonk\MySqlParser\Ast\Ddl;
 
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterAction;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\PartitionOperation;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\PartitionOperationKind;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetTableOption;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
 use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
 use ShipMonk\MySqlParser\Ast\TableName;
+use function in_array;
 
 /**
  * @api
  */
 final class AlterTableStatement extends Statement
 {
+
+    private const ROWSET_OPERATIONS = [
+        PartitionOperationKind::Analyze,
+        PartitionOperationKind::Check,
+        PartitionOperationKind::Optimize,
+        PartitionOperationKind::Repair,
+    ];
 
     /**
      * @param list<AlterAction>                          $actions      also the table options, in the order of the statement. The order can change the result: `COLLATE` before `CONVERT TO CHARACTER SET` has no effect.
@@ -62,6 +72,20 @@ final class AlterTableStatement extends Statement
     public function isInplaceWithoutLock(): bool
     {
         return $this->algorithm === AlterAlgorithm::Inplace && $this->lock === AlterLock::None;
+    }
+
+    /**
+     * The server sends a result set for ANALYZE, CHECK, OPTIMIZE and REPAIR PARTITION, as for ANALYZE TABLE.
+     */
+    public function returnsRowset(): bool
+    {
+        foreach ($this->actions as $action) {
+            if ($action instanceof PartitionOperation && in_array($action->kind, self::ROWSET_OPERATIONS, true)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
 }
