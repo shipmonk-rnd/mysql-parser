@@ -6,7 +6,7 @@ use ShipMonk\MySqlParser\MySqlParser;
 use ShipMonk\MySqlParser\ParserOptions;
 
 /**
- * Parser for the server version that ServerAgreementTest uses
+ * Parser for the tests without a server. ServerAgreementTest uses the version of the server.
  */
 final class TestParser
 {

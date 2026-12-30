@@ -7,6 +7,7 @@ use PDOException;
 use PDOStatement;
 use PHPUnit\Framework\Attributes\DataProviderExternal;
 use PHPUnit\Framework\TestCase;
+use ShipMonk\MySqlParser\Ast\Statement\GenericStatement;
 use ShipMonk\MySqlParser\Lexer\Lexer;
 use ShipMonk\MySqlParser\Lexer\Token;
 use ShipMonk\MySqlParser\Lexer\TokenType;
@@ -16,7 +17,7 @@ use ShipMonk\MySqlParser\SqlSyntaxException;
 use ShipMonk\MySqlParserTests\Ast\SqlModeTest;
 use ShipMonk\MySqlParserTests\ParserOptionsTest;
 use ShipMonk\MySqlParserTests\StatementFile;
-use ShipMonk\MySqlParserTests\TestParser;
+use ShipMonk\MySqlParserTests\VersionRuleTest;
 use function array_map;
 use function array_pop;
 use function array_splice;
@@ -72,13 +73,15 @@ final class ServerAgreementTest extends TestCase
         'FROM',
     ];
 
+    private static ?string $serverVersion = null;
+
     #[DataProviderExternal(StatementFile::class, 'provideAccepted')]
     public function testServerAndParserAcceptStatement(
         string $sql,
         string $sqlMode,
     ): void
     {
-        $options = TestParser::createOptions($sqlMode);
+        $options = self::createOptions($sqlMode);
         $serverErrorCode = self::getServerErrorCode(self::createPdo($sqlMode), $options, $sql);
 
         self::assertNotSame(self::CLIENT_ERROR, $serverErrorCode);
@@ -92,7 +95,7 @@ final class ServerAgreementTest extends TestCase
         string $sqlMode,
     ): void
     {
-        $options = TestParser::createOptions($sqlMode);
+        $options = self::createOptions($sqlMode);
 
         self::assertSame(self::ER_PARSE_ERROR, self::getServerErrorCode(self::createPdo($sqlMode), $options, $sql), 'The server must reject the statement.');
         self::assertNotNull(self::getParserError($options, $sql));
@@ -129,7 +132,7 @@ final class ServerAgreementTest extends TestCase
     public function testIgnoreSpaceSkipsSameBytesAsParser(): void
     {
         $pdo = self::createPdo('IGNORE_SPACE');
-        $options = new ParserOptions(TestParser::SERVER_VERSION, ignoreSpace: true);
+        $options = self::createOptions('IGNORE_SPACE');
 
         for ($byte = 0; $byte < 0x80; $byte++) {
             // `#` starts a comment, and the text after `(` is not the same call
@@ -144,6 +147,45 @@ final class ServerAgreementTest extends TestCase
         }
     }
 
+    #[DataProviderExternal(VersionRuleTest::class, 'provideSubqueriesInPartitioning')]
+    public function testServerVersionDecidesAboutSubqueryInPartitioning(string $sql): void
+    {
+        $options = self::createOptions('');
+        $isServerError = self::getServerErrorCode(self::createPdo(''), $options, $sql) === self::ER_PARSE_ERROR;
+
+        self::assertSame($options->getServerVersionId() >= 80_037, $isServerError);
+        self::assertSame($isServerError, self::getParserError($options, $sql) !== null);
+    }
+
+    public function testServerVersionDecidesAboutVersionComment(): void
+    {
+        $pdo = self::createPdo('');
+        $options = self::createOptions('');
+        $read = 'SELECT 1 /*!' . $options->getServerVersionId() . ' + */';
+        $skipped = 'SELECT 1 /*!' . ($options->getServerVersionId() + 1) . ' + */';
+
+        self::assertSame(self::ER_PARSE_ERROR, self::getServerErrorCode($pdo, $options, $read));
+        self::assertNotNull(self::getParserError($options, $read));
+        self::assertNull(self::getServerErrorCode($pdo, $options, $skipped));
+        self::assertNull(self::getParserError($options, $skipped));
+    }
+
+    /**
+     * The parser knows INSTALL COMPONENT by its leading keywords only, thus it accepts this statement for each version.
+     */
+    public function testServerVersionDecidesAboutSubqueryInInstallComponent(): void
+    {
+        $sql = "INSTALL COMPONENT 'file://component_a' SET b = (SELECT 1)";
+        $options = self::createOptions('');
+        $isServerError = self::getServerErrorCode(self::createPdo(''), $options, $sql) === self::ER_PARSE_ERROR;
+
+        self::assertSame($options->getServerVersionId() >= 80_044, $isServerError);
+
+        $statement = (new MySqlParser($options))->parseSingleStatement($sql);
+        self::assertInstanceOf(GenericStatement::class, $statement);
+        self::assertFalse($statement->isChecked);
+    }
+
     #[DataProviderExternal(ParserOptionsTest::class, 'provideSqlModes')]
     public function testServerKnowsSqlMode(string $sqlMode): void
     {
@@ -153,7 +195,7 @@ final class ServerAgreementTest extends TestCase
         $normalized = $statement->fetchColumn();
 
         self::assertIsString($normalized);
-        self::assertEquals(TestParser::createOptions($normalized), TestParser::createOptions($sqlMode));
+        self::assertEquals(self::createOptions($normalized), self::createOptions($sqlMode));
     }
 
     #[DataProviderExternal(ParserOptionsTest::class, 'provideUnknownSqlModes')]
@@ -178,7 +220,7 @@ final class ServerAgreementTest extends TestCase
 
         foreach (StatementFile::provideAccepted() as [$sql, $sqlMode]) {
             $pdo = $connections[$sqlMode] ??= self::createPdo($sqlMode);
-            $options = TestParser::createOptions($sqlMode);
+            $options = self::createOptions($sqlMode);
             $tokens = self::getTokenTexts($options, $sql);
 
             for ($i = 0; $i < self::MUTANTS_PER_STATEMENT; $i++) {
@@ -197,6 +239,22 @@ final class ServerAgreementTest extends TestCase
 
         self::assertGreaterThan(100, $acceptedByServer);
         self::assertSame([], $falseRejects);
+    }
+
+    /**
+     * Options with the version of the server that the test uses
+     */
+    private static function createOptions(string $sqlMode): ParserOptions
+    {
+        if (self::$serverVersion === null) {
+            $statement = self::createPdo('')->query('SELECT VERSION()');
+            self::assertInstanceOf(PDOStatement::class, $statement);
+            $serverVersion = $statement->fetchColumn();
+            self::assertIsString($serverVersion);
+            self::$serverVersion = $serverVersion;
+        }
+
+        return ParserOptions::fromSqlMode(self::$serverVersion, $sqlMode);
     }
 
     private static function createPdo(string $sqlMode): PDO
