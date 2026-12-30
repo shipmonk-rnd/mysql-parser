@@ -465,6 +465,14 @@ ALTER DATABASE db CHARACTER SET = latin1 READ ONLY = 1
 ;
 ALTER SCHEMA COLLATE utf8mb4_bin
 ;
+ALTER DATABASE encryption ENCRYPTION 'Y'
+;
+ALTER DATABASE charset CHARSET utf8mb4
+;
+ALTER DATABASE charset READ ONLY 0
+;
+ALTER DATABASE DEFAULT CHARSET utf8mb4
+;
 DROP DATABASE IF EXISTS db
 ;
 DROP SCHEMA db
@@ -614,6 +622,24 @@ CREATE PROCEDURE p(role INT) SET role := 1
 CREATE PROCEDURE p() BEGIN DECLARE role INT; SET role = 1; END
 ;
 CREATE TRIGGER g BEFORE INSERT ON t FOR EACH ROW BEGIN DECLARE role INT; SET role = NEW.a; END
+;
+CREATE PROCEDURE p() BEGIN DECLARE transaction INT; SET transaction = 1; END
+;
+CREATE PROCEDURE p(transaction INT) SET transaction := transaction + 1
+;
+SET SESSION transaction = 1
+;
+SET GLOBAL names = 1
+;
+SET GLOBAL transaction . key_buffer_size = 1
+;
+SET GLOBAL names . key_buffer_size = 1
+;
+SET names . key_buffer_size = 1
+;
+SET charset . key_buffer_size = 1
+;
+SET password . key_buffer_size = 1
 ;
 SET PASSWORD FOR 'u'@'h' := "x" REPLACE 'y' RETAIN CURRENT PASSWORD
 ;

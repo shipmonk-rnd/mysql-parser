@@ -510,6 +510,12 @@ SET NAMES
 ;
 SET names = 'x'
 ;
+SET @a = 1, names = 1
+;
+SET GLOBAL names utf8mb4
+;
+SET GLOBAL session = 1
+;
 SET session.sql_mode = 'x'
 ;
 SET `local`.x = 1
@@ -517,6 +523,10 @@ SET `local`.x = 1
 SET x = 1, global.y = 2
 ;
 SET SESSION = DEFAULT
+;
+SET transaction
+;
+SET password = 1
 ;
 SET TRANSACTION ISOLATION LEVEL
 ;
@@ -913,6 +923,10 @@ ALTER DATABASE d READ ONLY = 2
 ALTER DATABASE d READ ONLY = x
 ;
 ALTER DATABASE d
+;
+ALTER DATABASE CHARSET utf8mb4
+;
+ALTER DATABASE ENCRYPTION 'Y'
 ;
 CREATE TABLE t (a INT REFERENCES u (a) ON DELETE CASCADE ON DELETE CASCADE)
 ;
