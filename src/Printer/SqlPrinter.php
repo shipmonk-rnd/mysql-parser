@@ -436,7 +436,7 @@ final class SqlPrinter
 
     private function printIndexDefinition(IndexDefinition $index): string
     {
-        return $this->printConstraintName($index->constraintName) . $this->printIndexHead($index) . ' ' . $this->printIndexTail($index);
+        return $this->printConstraintName($index->constraintName) . $this->printIndexHead($index->kind, $index->name) . ' ' . $this->printIndexTail($index);
     }
 
     /**
@@ -450,9 +450,12 @@ final class SqlPrinter
     /**
      * Kind and name of an index: `UNIQUE INDEX name`, `PRIMARY KEY`
      */
-    private function printIndexHead(IndexDefinition $index): string
+    private function printIndexHead(
+        IndexKind $kind,
+        ?string $name,
+    ): string
     {
-        $result = match ($index->kind) {
+        $result = match ($kind) {
             IndexKind::Index => 'INDEX',
             IndexKind::Unique => 'UNIQUE INDEX',
             IndexKind::PrimaryKey => 'PRIMARY KEY',
@@ -460,17 +463,13 @@ final class SqlPrinter
             IndexKind::Spatial => 'SPATIAL INDEX',
         };
 
-        if ($index->name !== null) {
-            $result .= ' ' . $this->printName($index->name);
-        }
-
-        return $result;
+        return $name === null ? $result : $result . ' ' . $this->printName($name);
     }
 
     /**
      * Parts and options of an index: `(column, column) USING BTREE COMMENT '...'`
      */
-    private function printIndexTail(IndexDefinition $index): string
+    private function printIndexTail(IndexDefinition|CreateIndexStatement $index): string
     {
         $result = '(' . implode(', ', array_map($this->printIndexPart(...), $index->parts)) . ')';
 
@@ -673,16 +672,13 @@ final class SqlPrinter
 
     private function printCreateIndex(CreateIndexStatement $statement): string
     {
-        if ($statement->index->kind === IndexKind::PrimaryKey) {
+        if ($statement->indexKind === IndexKind::PrimaryKey) {
             throw new LogicException('CREATE INDEX cannot create a primary key.');
         }
-        if ($statement->index->name === null) {
-            throw new LogicException('CREATE INDEX needs an index name.');
-        }
 
-        $result = 'CREATE ' . $this->printIndexHead($statement->index)
+        $result = 'CREATE ' . $this->printIndexHead($statement->indexKind, $statement->index)
             . ' ON ' . $this->printObjectName($statement->table)
-            . ' ' . $this->printIndexTail($statement->index);
+            . ' ' . $this->printIndexTail($statement);
 
         if ($statement->algorithm !== null) {
             $result .= ' ALGORITHM ' . $statement->algorithm->value;

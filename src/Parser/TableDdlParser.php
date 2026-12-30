@@ -427,7 +427,24 @@ final class TableDdlParser
         $parts = $this->parseIndexParts();
         $tokens->expectSymbol(')');
 
-        return $this->parseIndexOptions($start, $kind, $constraintName, $name, $parts, $type);
+        $options = $this->parseIndexOptions($kind, $type);
+
+        return $tokens->locate(
+            new IndexDefinition(
+                $kind,
+                $constraintName,
+                $name,
+                $parts,
+                $options['type'],
+                $options['keyBlockSize'],
+                $options['comment'],
+                $options['visible'],
+                $options['parser'],
+                $options['engineAttribute'],
+                $options['secondaryEngineAttribute'],
+            ),
+            $start,
+        );
     }
 
     /**
@@ -465,18 +482,15 @@ final class TableDdlParser
     }
 
     /**
-     * @param non-empty-list<IndexPart> $parts
+     * @param IndexType|null $type type before the index parts; a type in the options overrides it
+     * @return array{type: IndexType|null, keyBlockSize: string|null, comment: string|null, visible: bool|null, parser: string|null, engineAttribute: string|null, secondaryEngineAttribute: string|null}
      *
      * @throws SqlSyntaxException
      */
     private function parseIndexOptions(
-        int $start,
         IndexKind $kind,
-        ?string $constraintName,
-        ?string $name,
-        array $parts,
         ?IndexType $type,
-    ): IndexDefinition
+    ): array
     {
         $tokens = $this->tokens;
         $keyBlockSize = null;
@@ -508,26 +522,17 @@ final class TableDdlParser
             } elseif ($kind !== IndexKind::Fulltext && $kind !== IndexKind::Spatial && $tokens->tryAnyKeyword('USING', 'TYPE') !== null) {
                 $type = $tokens->expectKeywordOf(IndexType::class);
             } else {
-                break;
+                return [
+                    'type' => $type,
+                    'keyBlockSize' => $keyBlockSize,
+                    'comment' => $comment,
+                    'visible' => $visible,
+                    'parser' => $parser,
+                    'engineAttribute' => $engineAttribute,
+                    'secondaryEngineAttribute' => $secondaryEngineAttribute,
+                ];
             }
         }
-
-        return $tokens->locate(
-            new IndexDefinition(
-                $kind,
-                $constraintName,
-                $name,
-                $parts,
-                $type,
-                $keyBlockSize,
-                $comment,
-                $visible,
-                $parser,
-                $engineAttribute,
-                $secondaryEngineAttribute,
-            ),
-            $start,
-        );
     }
 
     /**
@@ -1847,7 +1852,6 @@ final class TableDdlParser
             default => IndexKind::Index,
         };
         $tokens->expectKeyword('INDEX');
-        $indexStart = $tokens->getPosition();
         $name = $tokens->expectIdentifier('index name');
 
         $type = null;
@@ -1861,10 +1865,27 @@ final class TableDdlParser
         $parts = $this->parseIndexParts();
         $tokens->expectSymbol(')');
 
-        $index = $this->parseIndexOptions($indexStart, $kind, constraintName: null, name: $name, parts: $parts, type: $type);
+        $options = $this->parseIndexOptions($kind, $type);
         [$algorithm, $lock] = $this->parseIndexLockAndAlgorithm();
 
-        return $tokens->locate(new CreateIndexStatement($index, $table, $algorithm, $lock), $start);
+        return $tokens->locate(
+            new CreateIndexStatement(
+                $kind,
+                $name,
+                $table,
+                $parts,
+                $options['type'],
+                $options['keyBlockSize'],
+                $options['comment'],
+                $options['visible'],
+                $options['parser'],
+                $options['engineAttribute'],
+                $options['secondaryEngineAttribute'],
+                $algorithm,
+                $lock,
+            ),
+            $start,
+        );
     }
 
     /**

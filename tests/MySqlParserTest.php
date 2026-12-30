@@ -45,6 +45,7 @@ use ShipMonk\MySqlParser\Ast\Ddl\ForeignKeyDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\GeneratedColumnStorage;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexKind;
+use ShipMonk\MySqlParser\Ast\Ddl\IndexPart;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexType;
 use ShipMonk\MySqlParser\Ast\Ddl\ReferenceAction;
 use ShipMonk\MySqlParser\Ast\Ddl\RenameTableStatement;
@@ -908,10 +909,12 @@ final class MySqlParserTest extends TestCase
 
         $createIndex = $parser->parseSingleStatement('CREATE UNIQUE INDEX idx USING HASH ON db.t (a, b(5) DESC) COMMENT \'c\' LOCK=none ALGORITHM=inplace');
         self::assertInstanceOf(CreateIndexStatement::class, $createIndex);
-        self::assertSame(IndexKind::Unique, $createIndex->index->kind);
-        self::assertSame('idx', $createIndex->index->name);
-        self::assertSame(IndexType::Hash, $createIndex->index->type);
-        self::assertSame('c', $createIndex->index->comment);
+        self::assertSame(IndexKind::Unique, $createIndex->indexKind);
+        self::assertSame('idx', $createIndex->index);
+        self::assertSame(IndexType::Hash, $createIndex->type);
+        self::assertSame('c', $createIndex->comment);
+        self::assertSame(['a', 'b'], array_map(static fn (IndexPart $part): ?string => $part->column, $createIndex->parts));
+        self::assertSame([$createIndex->table, ...$createIndex->parts], $createIndex->getChildren());
         self::assertSame('db.t', $createIndex->table->getFullName());
         self::assertTrue($createIndex->isInplaceWithoutLock());
 

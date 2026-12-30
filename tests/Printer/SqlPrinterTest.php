@@ -660,7 +660,6 @@ final class SqlPrinterTest extends TestCase
         $table = new TableName(null, 't');
         $one = new Literal(LiteralType::Integer, '1', null);
         $query = new QueryExpression(null, new SelectSpecification([], [new SelectItem($one, null)], null, [], null, [], false, null, [], null), [], null, null, []);
-        $column = new IndexPart('a', null, null, null);
 
         yield 'SELECT' => [new SelectStatement($query), 'Cannot print ' . SelectStatement::class . ' that the parser did not create.'];
 
@@ -689,17 +688,12 @@ final class SqlPrinterTest extends TestCase
         yield 'keyword action' => [self::createAlterTable(new KeywordAction(KeywordActionKind::Force)), 'Cannot print ' . KeywordAction::class . ' that the parser did not create.'];
 
         yield 'CREATE INDEX of a primary key' => [
-            new CreateIndexStatement(self::createIndex(IndexKind::PrimaryKey, null, $column), $table, null, null),
+            self::createIndex(IndexKind::PrimaryKey, new IndexPart('a', null, null, null)),
             'CREATE INDEX cannot create a primary key.',
         ];
 
-        yield 'CREATE INDEX without a name' => [
-            new CreateIndexStatement(self::createIndex(IndexKind::Unique, null, $column), $table, null, null),
-            'CREATE INDEX needs an index name.',
-        ];
-
         yield 'empty index part' => [
-            new CreateIndexStatement(self::createIndex(IndexKind::Index, 'i', new IndexPart(null, null, null, null)), $table, null, null),
+            self::createIndex(IndexKind::Index, new IndexPart(null, null, null, null)),
             'Index part has neither a column nor an expression.',
         ];
     }
@@ -818,11 +812,10 @@ final class SqlPrinterTest extends TestCase
 
     private static function createIndex(
         IndexKind $kind,
-        ?string $name,
         IndexPart $part,
-    ): IndexDefinition
+    ): CreateIndexStatement
     {
-        return new IndexDefinition($kind, null, $name, [$part], null, null, null, null, null, null, null);
+        return new CreateIndexStatement($kind, 'i', new TableName(null, 't'), [$part], null, null, null, null, null, null, null, null, null);
     }
 
     /**

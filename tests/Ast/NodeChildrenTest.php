@@ -61,16 +61,16 @@ final class NodeChildrenTest extends TestCase
         self::assertSame([], array_values(array_diff(self::getNodeClasses(includeAbstract: false), array_keys($testedClasses))), 'accepted.sql must contain each node class.');
     }
 
-    public function testChildrenAreInSourceOrderAndInsideParent(): void
+    public function testChildrenAreInSourceOrderWithoutOverlapAndInsideParent(): void
     {
         foreach (self::getNodes() as $node) {
-            $previousOffset = $node->getStartOffset();
+            $previousEnd = $node->getStartOffset();
 
             foreach ($node->getChildren() as $child) {
                 $message = $child::class . ' in ' . $node::class . ': ' . $node->getSql();
-                self::assertGreaterThanOrEqual($previousOffset, $child->getStartOffset(), $message);
+                self::assertGreaterThanOrEqual($previousEnd, $child->getStartOffset(), $message);
                 self::assertLessThanOrEqual($node->getEndOffset(), $child->getEndOffset(), $message);
-                $previousOffset = $child->getStartOffset();
+                $previousEnd = $child->getEndOffset();
             }
         }
     }
