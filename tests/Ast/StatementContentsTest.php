@@ -218,7 +218,7 @@ final class StatementContentsTest extends TestCase
         self::assertSame(StatementKind::CreateFunction, $statement->kind);
         self::assertSame(['db.f'], array_map(static fn (StoredProgramName $name): string => $name->getFullName(), $statement->find(StoredProgramName::class)));
         self::assertSame(['INT', 'VARCHAR', 'DECIMAL'], array_map(static fn (DataType $type): string => $type->name, $statement->find(DataType::class)));
-        self::assertSame(['RETURN a'], array_map(static fn (Statement $body): string => $body->getSql(), $statement->find(GenericStatement::class) === [$statement] ? [] : array_slice($statement->find(Statement::class), 1)));
+        self::assertSame(['RETURN a'], array_map(static fn (Statement $body): string => $body->getSql(), array_slice($statement->find(Statement::class), 1)));
     }
 
     /**

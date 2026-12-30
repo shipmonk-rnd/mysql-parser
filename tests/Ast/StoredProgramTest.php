@@ -1,0 +1,279 @@
+<?php declare(strict_types = 1);
+
+namespace ShipMonk\MySqlParserTests\Ast;
+
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use ShipMonk\MySqlParser\Ast\Expression\Identifier;
+use ShipMonk\MySqlParser\Ast\Node;
+use ShipMonk\MySqlParser\Ast\Statement\DiagnosticsArea;
+use ShipMonk\MySqlParser\Ast\Statement\GetDiagnosticsStatement;
+use ShipMonk\MySqlParser\Ast\Statement\ResignalStatement;
+use ShipMonk\MySqlParser\Ast\Statement\SignalStatement;
+use ShipMonk\MySqlParser\Ast\Statement\Statement;
+use ShipMonk\MySqlParser\Ast\StoredProgram\BlockStatement;
+use ShipMonk\MySqlParser\Ast\StoredProgram\CaseStatement;
+use ShipMonk\MySqlParser\Ast\StoredProgram\CategoryCondition;
+use ShipMonk\MySqlParser\Ast\StoredProgram\ConditionCategory;
+use ShipMonk\MySqlParser\Ast\StoredProgram\ConditionDeclaration;
+use ShipMonk\MySqlParser\Ast\StoredProgram\ConditionValue;
+use ShipMonk\MySqlParser\Ast\StoredProgram\CursorDeclaration;
+use ShipMonk\MySqlParser\Ast\StoredProgram\Declaration;
+use ShipMonk\MySqlParser\Ast\StoredProgram\ErrorCodeCondition;
+use ShipMonk\MySqlParser\Ast\StoredProgram\FetchCursorStatement;
+use ShipMonk\MySqlParser\Ast\StoredProgram\HandlerAction;
+use ShipMonk\MySqlParser\Ast\StoredProgram\HandlerDeclaration;
+use ShipMonk\MySqlParser\Ast\StoredProgram\IfBranch;
+use ShipMonk\MySqlParser\Ast\StoredProgram\IfStatement;
+use ShipMonk\MySqlParser\Ast\StoredProgram\IterateStatement;
+use ShipMonk\MySqlParser\Ast\StoredProgram\LeaveStatement;
+use ShipMonk\MySqlParser\Ast\StoredProgram\LoopStatement;
+use ShipMonk\MySqlParser\Ast\StoredProgram\NamedCondition;
+use ShipMonk\MySqlParser\Ast\StoredProgram\RepeatStatement;
+use ShipMonk\MySqlParser\Ast\StoredProgram\SqlStateCondition;
+use ShipMonk\MySqlParser\Ast\StoredProgram\VariableDeclaration;
+use ShipMonk\MySqlParser\Ast\StoredProgram\WhileStatement;
+use ShipMonk\MySqlParserTests\TestParser;
+use function array_map;
+use function get_object_vars;
+use function is_array;
+use function str_repeat;
+
+final class StoredProgramTest extends TestCase
+{
+
+    #[DataProvider('provideDifferentBodies')]
+    public function testDifferentMeaningGivesDifferentTree(
+        string $first,
+        string $second,
+    ): void
+    {
+        self::assertNotEquals(self::describe(self::parseBody($first)), self::describe(self::parseBody($second)));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function provideDifferentBodies(): iterable
+    {
+        yield 'IF: branch of a statement' => ['IF a > 1 THEN SELECT 1; SELECT 2; ELSE SELECT 3; END IF', 'IF a > 1 THEN SELECT 1; ELSE SELECT 2; SELECT 3; END IF'];
+        yield 'IF: ELSEIF or a statement before ELSE' => ['IF a THEN SELECT 1; ELSEIF b THEN SELECT 2; END IF', 'IF a THEN SELECT 1; ELSE IF b THEN SELECT 2; END IF; END IF'];
+        yield 'IF: ELSE or no ELSE' => ['IF a THEN SELECT 1; ELSE SELECT 2; END IF', 'IF a THEN SELECT 1; SELECT 2; END IF'];
+        yield 'CASE: branch of a statement' => ['CASE a WHEN 1 THEN DO 1; DO 2; WHEN 2 THEN DO 3; END CASE', 'CASE a WHEN 1 THEN DO 1; WHEN 2 THEN DO 2; DO 3; END CASE'];
+        yield 'CASE: subject' => ['CASE a WHEN b THEN DO 1; END CASE', 'CASE WHEN b THEN DO 1; END CASE'];
+        yield 'CASE: ELSE or no ELSE' => ['CASE WHEN a THEN DO 1; ELSE DO 2; END CASE', 'CASE WHEN a THEN DO 1; DO 2; END CASE'];
+        yield 'label of a block' => ['l: BEGIN END', 'BEGIN END'];
+        yield 'label of LOOP' => ['l: LOOP DO 1; END LOOP', 'm: LOOP DO 1; END LOOP'];
+        yield 'label of REPEAT' => ['l: REPEAT DO 1; UNTIL a END REPEAT', 'REPEAT DO 1; UNTIL a END REPEAT'];
+        yield 'label of WHILE' => ['l: WHILE a DO DO 1; END WHILE', 'WHILE a DO DO 1; END WHILE'];
+        yield 'LEAVE: label' => ['a: LOOP b: LOOP LEAVE a; END LOOP; END LOOP', 'a: LOOP b: LOOP LEAVE b; END LOOP; END LOOP'];
+        yield 'ITERATE: label' => ['a: LOOP b: LOOP ITERATE a; END LOOP; END LOOP', 'a: LOOP b: LOOP ITERATE b; END LOOP; END LOOP'];
+        yield 'RETURN: value' => ['RETURN 1', 'RETURN 2'];
+        yield 'OPEN: cursor' => ['OPEN a', 'OPEN b'];
+        yield 'CLOSE: cursor' => ['CLOSE a', 'CLOSE b'];
+        yield 'FETCH: cursor' => ['FETCH a INTO v', 'FETCH b INTO v'];
+        yield 'FETCH: order of the variables' => ['FETCH c INTO v, w', 'FETCH c INTO w, v'];
+        yield 'variable: name' => ['BEGIN DECLARE a INT; END', 'BEGIN DECLARE b INT; END'];
+        yield 'variable: more names' => ['BEGIN DECLARE a, b INT; END', 'BEGIN DECLARE a INT; END'];
+        yield 'variable: type' => ['BEGIN DECLARE a INT; END', 'BEGIN DECLARE a BIGINT; END'];
+        yield 'variable: collation' => ['BEGIN DECLARE a TEXT CHARSET utf8mb4 COLLATE utf8mb4_bin; END', 'BEGIN DECLARE a TEXT CHARSET utf8mb4; END'];
+        yield 'variable: default' => ['BEGIN DECLARE a INT DEFAULT 1; END', 'BEGIN DECLARE a INT; END'];
+        yield 'declaration or statement' => ['BEGIN DECLARE EXIT HANDLER FOR NOT FOUND DO 1; END', 'BEGIN DO 1; END'];
+        yield 'block of a declaration' => ['BEGIN DECLARE a INT; BEGIN DO 1; END; END', 'BEGIN BEGIN DECLARE a INT; DO 1; END; END'];
+        yield 'condition: name' => ['BEGIN DECLARE a CONDITION FOR 1062; END', 'BEGIN DECLARE b CONDITION FOR 1062; END'];
+        yield 'condition: error code' => ['BEGIN DECLARE a CONDITION FOR 1062; END', 'BEGIN DECLARE a CONDITION FOR 1063; END'];
+        yield 'condition: SQLSTATE' => ["BEGIN DECLARE a CONDITION FOR SQLSTATE '45000'; END", "BEGIN DECLARE a CONDITION FOR SQLSTATE '45001'; END"];
+        yield 'cursor: name' => ['BEGIN DECLARE a CURSOR FOR SELECT 1; END', 'BEGIN DECLARE b CURSOR FOR SELECT 1; END'];
+        yield 'cursor: query' => ['BEGIN DECLARE a CURSOR FOR SELECT 1; END', 'BEGIN DECLARE a CURSOR FOR SELECT 2; END'];
+        yield 'handler: action' => ['BEGIN DECLARE EXIT HANDLER FOR NOT FOUND DO 1; END', 'BEGIN DECLARE CONTINUE HANDLER FOR NOT FOUND DO 1; END'];
+        yield 'handler: category' => ['BEGIN DECLARE EXIT HANDLER FOR SQLWARNING DO 1; END', 'BEGIN DECLARE EXIT HANDLER FOR SQLEXCEPTION DO 1; END'];
+        yield 'handler: more conditions' => ['BEGIN DECLARE EXIT HANDLER FOR 1062, NOT FOUND DO 1; END', 'BEGIN DECLARE EXIT HANDLER FOR 1062 DO 1; END'];
+        yield 'handler: name or category' => ['BEGIN DECLARE EXIT HANDLER FOR `SQLWARNING` DO 1; END', 'BEGIN DECLARE EXIT HANDLER FOR SQLWARNING DO 1; END'];
+        yield 'SIGNAL: SQLSTATE' => ["SIGNAL SQLSTATE '45000'", "SIGNAL SQLSTATE '45001'"];
+        yield 'SIGNAL: name' => ['SIGNAL a', 'SIGNAL b'];
+        yield 'SIGNAL: information' => ["SIGNAL a SET MESSAGE_TEXT = 'x'", 'SIGNAL a'];
+        yield 'RESIGNAL: condition' => ["RESIGNAL SQLSTATE '45000'", 'RESIGNAL'];
+        yield 'GET DIAGNOSTICS: area' => ['GET STACKED DIAGNOSTICS @a = NUMBER', 'GET DIAGNOSTICS @a = NUMBER'];
+        yield 'GET DIAGNOSTICS: condition' => ['GET DIAGNOSTICS CONDITION 1 @a = MESSAGE_TEXT', 'GET DIAGNOSTICS CONDITION 2 @a = MESSAGE_TEXT'];
+    }
+
+    #[DataProvider('provideEqualBodies')]
+    public function testSameMeaningGivesSameTree(
+        string $first,
+        string $second,
+    ): void
+    {
+        self::assertEquals(self::describe(self::parseBody($first)), self::describe(self::parseBody($second)));
+    }
+
+    /**
+     * @return iterable<array{string, string}>
+     */
+    public static function provideEqualBodies(): iterable
+    {
+        yield ['l: LOOP DO 1; END LOOP l', 'l: LOOP DO 1; END LOOP'];
+        yield ['l: BEGIN END l', 'l: BEGIN END'];
+        yield ['FETCH NEXT FROM c INTO v', 'FETCH c INTO v'];
+        yield ['FETCH FROM c INTO v', 'FETCH c INTO v'];
+        yield ["SIGNAL SQLSTATE VALUE '45000'", "SIGNAL SQLSTATE '45000'"];
+        yield ['GET CURRENT DIAGNOSTICS @a = NUMBER', 'GET DIAGNOSTICS @a = NUMBER'];
+    }
+
+    public function testBranchesHoldTheirStatements(): void
+    {
+        $if = self::parseBody('IF a THEN DO 1; DO 2; ELSEIF b THEN DO 3; ELSE DO 4; END IF');
+        self::assertInstanceOf(IfStatement::class, $if);
+        self::assertSame(['a', 'b'], array_map(static fn (IfBranch $branch): string => $branch->condition->getSql(), $if->branches));
+        self::assertSame(['DO 1', 'DO 2'], self::getTexts($if->branches[0]->statements));
+        self::assertSame(['DO 3'], self::getTexts($if->branches[1]->statements));
+        self::assertSame(['IF a THEN DO 1; DO 2;', 'ELSEIF b THEN DO 3;'], self::getTexts($if->branches));
+        self::assertSame(['DO 4'], self::getTexts($if->else ?? []));
+
+        $case = self::parseBody('CASE a WHEN 1 THEN DO 1; WHEN 2 THEN DO 2; DO 3; END CASE');
+        self::assertInstanceOf(CaseStatement::class, $case);
+        self::assertSame('a', $case->subject?->getSql());
+        self::assertSame(['WHEN 1 THEN DO 1;', 'WHEN 2 THEN DO 2; DO 3;'], self::getTexts($case->branches));
+        self::assertSame('2', $case->branches[1]->when->getSql());
+        self::assertSame(['DO 2', 'DO 3'], self::getTexts($case->branches[1]->statements));
+        self::assertNull($case->else);
+
+        $searched = self::parseBody('CASE WHEN a THEN DO 1; ELSE DO 2; END CASE');
+        self::assertInstanceOf(CaseStatement::class, $searched);
+        self::assertNull($searched->subject);
+        self::assertSame(['DO 2'], self::getTexts($searched->else ?? []));
+    }
+
+    public function testLoopsHoldTheirLabelAndCondition(): void
+    {
+        $block = self::parseBody('`a b`: BEGIN w: WHILE x > 0 DO ITERATE w; END WHILE w; REPEAT DO 1; UNTIL x < 0 END REPEAT; l: LOOP LEAVE `a b`; END LOOP; END');
+        self::assertInstanceOf(BlockStatement::class, $block);
+        self::assertSame('a b', $block->label);
+        [$while, $repeat, $loop] = $block->statements;
+
+        self::assertInstanceOf(WhileStatement::class, $while);
+        self::assertSame('w', $while->label);
+        self::assertSame('x > 0', $while->condition->getSql());
+        self::assertInstanceOf(IterateStatement::class, $while->statements[0]);
+        self::assertSame('w', $while->statements[0]->label);
+        self::assertSame('w: WHILE x > 0 DO ITERATE w; END WHILE w', $while->getSql());
+
+        self::assertInstanceOf(RepeatStatement::class, $repeat);
+        self::assertNull($repeat->label);
+        self::assertSame('x < 0', $repeat->until->getSql());
+
+        self::assertInstanceOf(LoopStatement::class, $loop);
+        self::assertInstanceOf(LeaveStatement::class, $loop->statements[0]);
+        self::assertSame('a b', $loop->statements[0]->label);
+    }
+
+    public function testBlockHoldsItsDeclarations(): void
+    {
+        $block = self::parseBody(
+            "BEGIN
+                DECLARE a, b CHAR(5) CHARSET utf8mb4 COLLATE utf8mb4_bin DEFAULT 'x';
+                DECLARE dup CONDITION FOR 1062;
+                DECLARE cur CURSOR FOR SELECT id FROM t;
+                DECLARE CONTINUE HANDLER FOR dup, SQLSTATE VALUE '23000', 1048, NOT FOUND SET a = b;
+                FETCH cur INTO a, b;
+            END",
+        );
+        self::assertInstanceOf(BlockStatement::class, $block);
+        self::assertSame($block->declarations, $block->find(Declaration::class));
+        [$variable, $condition, $cursor, $handler] = $block->declarations;
+
+        self::assertInstanceOf(VariableDeclaration::class, $variable);
+        self::assertSame(['a', 'b'], $variable->names);
+        self::assertSame('CHAR', $variable->type->name);
+        self::assertSame('utf8mb4_bin', $variable->collation);
+        self::assertSame("'x'", $variable->default?->getSql());
+
+        self::assertInstanceOf(ConditionDeclaration::class, $condition);
+        self::assertSame('dup', $condition->name);
+        self::assertInstanceOf(ErrorCodeCondition::class, $condition->condition);
+        self::assertSame('1062', $condition->condition->code);
+        self::assertSame('DECLARE dup CONDITION FOR 1062', $condition->getSql());
+
+        self::assertInstanceOf(CursorDeclaration::class, $cursor);
+        self::assertSame('cur', $cursor->name);
+        self::assertSame('SELECT id FROM t', $cursor->query->getSql());
+
+        self::assertInstanceOf(HandlerDeclaration::class, $handler);
+        self::assertSame(HandlerAction::Continue, $handler->action);
+        self::assertSame(['dup', "SQLSTATE VALUE '23000'", '1048', 'NOT FOUND'], self::getTexts($handler->conditions));
+        self::assertInstanceOf(NamedCondition::class, $handler->conditions[0]);
+        self::assertSame('dup', $handler->conditions[0]->name);
+        self::assertInstanceOf(SqlStateCondition::class, $handler->conditions[1]);
+        self::assertSame('23000', $handler->conditions[1]->sqlState);
+        self::assertInstanceOf(CategoryCondition::class, $handler->conditions[3]);
+        self::assertSame(ConditionCategory::NotFound, $handler->conditions[3]->category);
+        self::assertSame('SET a = b', $handler->statement->getSql());
+
+        self::assertCount(1, $block->statements);
+        $fetch = $block->statements[0];
+        self::assertInstanceOf(FetchCursorStatement::class, $fetch);
+        self::assertSame('cur', $fetch->cursor);
+        self::assertSame(['a', 'b'], array_map(static fn (Identifier $variable): string => $variable->getName(), $fetch->variables));
+    }
+
+    public function testSignalAndDiagnostics(): void
+    {
+        $signal = TestParser::create()->parseSingleStatement("SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'x', MYSQL_ERRNO = 1");
+        self::assertInstanceOf(SignalStatement::class, $signal);
+        self::assertInstanceOf(SqlStateCondition::class, $signal->condition);
+        self::assertSame('45000', $signal->condition->sqlState);
+        self::assertSame(["MESSAGE_TEXT = 'x'", 'MYSQL_ERRNO = 1'], self::getTexts($signal->information));
+
+        $resignal = TestParser::create()->parseSingleStatement("RESIGNAL SET MESSAGE_TEXT = 'x'");
+        self::assertInstanceOf(ResignalStatement::class, $resignal);
+        self::assertNull($resignal->condition);
+        self::assertSame([], $resignal->find(ConditionValue::class));
+        self::assertCount(1, $resignal->information);
+
+        $diagnostics = TestParser::create()->parseSingleStatement('GET STACKED DIAGNOSTICS CONDITION 1 @a = MESSAGE_TEXT');
+        self::assertInstanceOf(GetDiagnosticsStatement::class, $diagnostics);
+        self::assertSame(DiagnosticsArea::Stacked, $diagnostics->area);
+        self::assertSame('1', $diagnostics->conditionNumber?->getSql());
+        self::assertSame(['@a = MESSAGE_TEXT'], self::getTexts($diagnostics->assignments));
+
+        $statementDiagnostics = TestParser::create()->parseSingleStatement('GET DIAGNOSTICS @a = NUMBER');
+        self::assertInstanceOf(GetDiagnosticsStatement::class, $statementDiagnostics);
+        self::assertSame(DiagnosticsArea::Current, $statementDiagnostics->area);
+        self::assertNull($statementDiagnostics->conditionNumber);
+    }
+
+    public function testDeeplyNestedBody(): void
+    {
+        $depth = 2_000;
+        $body = self::parseBody(str_repeat('IF 1 THEN BEGIN ', $depth) . 'DO 1; ' . str_repeat('END; END IF; ', $depth - 1) . 'END; END IF');
+
+        self::assertCount($depth, $body->find(IfStatement::class));
+        self::assertCount($depth, $body->find(BlockStatement::class));
+    }
+
+    private static function parseBody(string $body): Statement
+    {
+        return TestParser::create()->parseSingleStatement("CREATE PROCEDURE p() {$body}")->find(Statement::class)[1];
+    }
+
+    /**
+     * @param list<Node> $nodes
+     * @return list<string>
+     */
+    private static function getTexts(array $nodes): array
+    {
+        return array_map(static fn (Node $node): string => $node->getSql(), $nodes);
+    }
+
+    /**
+     * Class and public properties of each node, without the source range
+     */
+    private static function describe(mixed $value): mixed
+    {
+        if (is_array($value)) {
+            return array_map(self::describe(...), $value);
+        }
+
+        return $value instanceof Node ? [$value::class => self::describe(get_object_vars($value))] : $value;
+    }
+
+}

@@ -80,6 +80,35 @@ $sql = 'SELECT MAX(price), GROUP_CONCAT(title), SUM(price) OVER (), (SELECT COUN
 printAggregates((new MySqlParser(new ParserOptions('8.0.40')))->parseSingleStatement($sql));
 ```
 
+## Stored programs
+
+The body of a procedure, a function, a trigger or an event is one statement in the `$parts` of its `CREATE` statement. `BEGIN ... END` is a `BlockStatement`: it holds its declarations and then its statements. In `IF`, `CASE` and the loops, each branch holds its own statements:
+
+```php
+use ShipMonk\MySqlParser\Ast\StoredProgram\IfStatement;
+use ShipMonk\MySqlParser\Ast\StoredProgram\VariableDeclaration;
+use ShipMonk\MySqlParser\MySqlParser;
+use ShipMonk\MySqlParser\ParserOptions;
+
+$sql = 'CREATE PROCEDURE p(a INT) BEGIN DECLARE b, c INT DEFAULT 0; IF a > 1 THEN SET b = 1; SET c = 2; ELSE SET b = 3; END IF; END';
+$procedure = (new MySqlParser(new ParserOptions('8.0.40')))->parseSingleStatement($sql);
+
+foreach ($procedure->find(VariableDeclaration::class) as $declaration) {
+    echo implode(', ', $declaration->names), "\n"; // b, c
+}
+foreach ($procedure->find(IfStatement::class) as $if) {
+    echo $if->branches[0]->condition->getSql(), "\n"; // a > 1
+    echo count($if->branches[0]->statements), "\n"; // 2
+    echo count($if->else ?? []), "\n"; // 1
+}
+```
+
+- `$else` is `null` without `ELSE`. An empty `ELSE` is a syntax error.
+- A `DECLARE` is a `Declaration`, not a `Statement`: `find(Statement::class)` does not return it, but it returns the statement of a handler.
+- The names of labels, cursors, conditions and declared variables are strings, as written. The server ignores the case of a label.
+- A variable that a statement reads or writes is an `Identifier`, also after `FETCH ... INTO`.
+- The label after `END` is not in the tree. The server rejects it when it is not the label of the statement.
+
 ## Function calls
 
 Every call extends `FunctionCall`. `$name` is the function name as written, in upper case: `Substr(a, 1)` has the name `SUBSTR`, not `SUBSTRING`. The name of the function decides the class:
