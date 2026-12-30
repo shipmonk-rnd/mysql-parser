@@ -12,13 +12,13 @@ final class ColumnDefinition extends TableElement
 {
 
     /**
-     * @param bool|null             $nullable    true for NULL, false for NOT NULL, null when not given
-     * @param Expression|null       $default     literal, NOW() form, or Parenthesized for `DEFAULT (expression)`
-     * @param Expression|null       $onUpdate    the CURRENT_TIMESTAMP form of ON UPDATE
-     * @param bool                  $primaryKey  `PRIMARY KEY` or `KEY`
-     * @param bool                  $uniqueKey   `UNIQUE` or `UNIQUE KEY`
-     * @param bool|null             $visible     true for VISIBLE, false for INVISIBLE, null when not given
-     * @param Expression|null       $generatedAs expression of a generated column
+     * @param bool|null             $nullable   true for NULL, false for NOT NULL, null when not given
+     * @param Expression|null       $default    literal, NOW() form, or Parenthesized for `DEFAULT (expression)`
+     * @param Expression|null       $onUpdate   the CURRENT_TIMESTAMP form of ON UPDATE
+     * @param bool                  $primaryKey `PRIMARY KEY` or `KEY`
+     * @param bool                  $uniqueKey  `UNIQUE` or `UNIQUE KEY`
+     * @param bool|null             $visible    true for VISIBLE, false for INVISIBLE, null when not given
+     * @param GeneratedColumn|null  $generated  null for a column that is not generated
      * @param list<CheckDefinition> $checks
      */
     public function __construct(
@@ -40,9 +40,7 @@ final class ColumnDefinition extends TableElement
         public readonly bool $notSecondary,
         public readonly ?string $engineAttribute,
         public readonly ?string $secondaryEngineAttribute,
-        public readonly ?Expression $generatedAs,
-        public readonly bool $generatedAlways,
-        public readonly ?GeneratedColumnStorage $generatedStorage,
+        public readonly ?GeneratedColumn $generated,
         public readonly array $checks,
         public readonly ?ReferenceDefinition $reference,
     )
@@ -51,7 +49,7 @@ final class ColumnDefinition extends TableElement
 
     public function getChildren(): array
     {
-        return self::collectInSourceOrder($this->type, $this->generatedAs, $this->default, $this->onUpdate, $this->checks, $this->reference);
+        return self::collectInSourceOrder($this->type, $this->generated, $this->default, $this->onUpdate, $this->checks, $this->reference);
     }
 
     public function hasDefault(): bool

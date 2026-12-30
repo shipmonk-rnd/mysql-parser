@@ -9,6 +9,7 @@ use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddForeignKey;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddIndex;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterAction;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterCheck;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterConstraint;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterIndex;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\ChangeColumn;
@@ -32,6 +33,7 @@ use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CheckDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\ColumnDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateIndexStatement;
+use ShipMonk\MySqlParser\Ast\Ddl\CreateTableLikeStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\DropIndexStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\DropTableStatement;
@@ -42,6 +44,7 @@ use ShipMonk\MySqlParser\Ast\Ddl\IndexPart;
 use ShipMonk\MySqlParser\Ast\Ddl\ReferenceDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\RemovePartitioning;
 use ShipMonk\MySqlParser\Ast\Ddl\RenameTableStatement;
+use ShipMonk\MySqlParser\Ast\Ddl\TableCreationStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\TableElement;
 use ShipMonk\MySqlParser\Ast\Ddl\TableOption;
 use ShipMonk\MySqlParser\Ast\Ddl\TableOptionValueKind;
@@ -164,6 +167,7 @@ final class SqlPrinter
 
         return match (true) {
             $statement instanceof CreateTableStatement => $this->printCreateTable($statement),
+            $statement instanceof CreateTableLikeStatement => $this->printTableCreationHead($statement) . ' LIKE ' . $this->printObjectName($statement->likeTable),
             $statement instanceof AlterTableStatement => $this->printAlterTable($statement),
             $statement instanceof CreateIndexStatement => $this->printCreateIndex($statement),
             $statement instanceof DropIndexStatement => $this->printDropIndex($statement),
@@ -208,7 +212,10 @@ final class SqlPrinter
             : $this->printName($name->schema) . '.' . $this->printName($name->name);
     }
 
-    private function printCreateTable(CreateTableStatement $statement): string
+    /**
+     * `CREATE [TEMPORARY] TABLE [IF NOT EXISTS] name`
+     */
+    private function printTableCreationHead(TableCreationStatement $statement): string
     {
         $result = 'CREATE ';
         if ($statement->temporary) {
@@ -218,15 +225,13 @@ final class SqlPrinter
         if ($statement->ifNotExists) {
             $result .= 'IF NOT EXISTS ';
         }
-        $result .= $this->printObjectName($statement->table);
 
-        if ($statement->like !== null) {
-            if ($statement->elements !== [] || $statement->options !== [] || $statement->partitioning !== null || $statement->query !== null) {
-                throw new LogicException('CREATE TABLE ... LIKE cannot have definitions, options, partitioning or a query.');
-            }
+        return $result . $this->printObjectName($statement->table);
+    }
 
-            return $result . ' LIKE ' . $this->printObjectName($statement->like);
-        }
+    private function printCreateTable(CreateTableStatement $statement): string
+    {
+        $result = $this->printTableCreationHead($statement);
 
         if ($statement->elements !== []) {
             $elements = array_map($this->printTableElement(...), $statement->elements);
@@ -241,15 +246,11 @@ final class SqlPrinter
             $result .= ' ' . $this->printFragment($statement->partitioning);
         }
 
-        if ($statement->query === null && $statement->duplicateHandling !== null) {
-            throw new LogicException('CREATE TABLE cannot have duplicate handling without a query.');
-        }
-
-        if ($statement->query !== null) {
-            if ($statement->duplicateHandling !== null) {
-                $result .= "\n" . $statement->duplicateHandling->value;
+        if ($statement->asQuery !== null) {
+            if ($statement->asQuery->duplicateHandling !== null) {
+                $result .= "\n" . $statement->asQuery->duplicateHandling->value;
             }
-            $result .= "\nAS " . $this->printSource($statement->query, breakClauses: true);
+            $result .= "\nAS " . $this->printSource($statement->asQuery->query, breakClauses: true);
         }
 
         return $result;
@@ -273,10 +274,10 @@ final class SqlPrinter
         if ($column->collation !== null) {
             $result .= ' COLLATE ' . $this->printName($column->collation);
         }
-        if ($column->generatedAs !== null) {
-            $result .= ' GENERATED ALWAYS AS (' . $this->printExpression($column->generatedAs) . ')';
-            if ($column->generatedStorage !== null) {
-                $result .= ' ' . $column->generatedStorage->value;
+        if ($column->generated !== null) {
+            $result .= ' GENERATED ALWAYS AS (' . $this->printExpression($column->generated->expression) . ')';
+            if ($column->generated->storage !== null) {
+                $result .= ' ' . $column->generated->storage->value;
             }
         }
 
@@ -360,15 +361,15 @@ final class SqlPrinter
 
     private function printIndexDefinition(IndexDefinition $index): string
     {
-        $result = '';
-        if ($index->hasConstraintKeyword) {
-            $result .= 'CONSTRAINT ';
-            if ($index->constraintName !== null) {
-                $result .= $this->printName($index->constraintName) . ' ';
-            }
-        }
+        return $this->printConstraintName($index->constraintName) . $this->printIndexHead($index) . ' ' . $this->printIndexTail($index);
+    }
 
-        return $result . $this->printIndexHead($index) . ' ' . $this->printIndexTail($index);
+    /**
+     * `CONSTRAINT` without a name has no effect on the server, thus the printer leaves it out
+     */
+    private function printConstraintName(?string $name): string
+    {
+        return $name === null ? '' : 'CONSTRAINT ' . $this->printName($name) . ' ';
     }
 
     /**
@@ -398,8 +399,8 @@ final class SqlPrinter
     {
         $result = '(' . implode(', ', array_map($this->printIndexPart(...), $index->parts)) . ')';
 
-        if ($index->algorithm !== null) {
-            $result .= ' USING ' . $index->algorithm->value;
+        if ($index->type !== null) {
+            $result .= ' USING ' . $index->type->value;
         }
         if ($index->keyBlockSize !== null) {
             $result .= ' KEY_BLOCK_SIZE ' . $index->keyBlockSize;
@@ -448,15 +449,7 @@ final class SqlPrinter
 
     private function printForeignKeyDefinition(ForeignKeyDefinition $foreignKey): string
     {
-        $result = '';
-        if ($foreignKey->hasConstraintKeyword) {
-            $result .= 'CONSTRAINT ';
-            if ($foreignKey->constraintName !== null) {
-                $result .= $this->printName($foreignKey->constraintName) . ' ';
-            }
-        }
-
-        $result .= 'FOREIGN KEY';
+        $result = $this->printConstraintName($foreignKey->constraintName) . 'FOREIGN KEY';
         if ($foreignKey->indexName !== null) {
             $result .= ' ' . $this->printName($foreignKey->indexName);
         }
@@ -486,15 +479,7 @@ final class SqlPrinter
 
     private function printCheckDefinition(CheckDefinition $check): string
     {
-        $result = '';
-        if ($check->hasConstraintKeyword) {
-            $result .= 'CONSTRAINT ';
-            if ($check->constraintName !== null) {
-                $result .= $this->printName($check->constraintName) . ' ';
-            }
-        }
-
-        $result .= 'CHECK (' . $this->printExpression($check->expression) . ')';
+        $result = $this->printConstraintName($check->constraintName) . 'CHECK (' . $this->printExpression($check->expression) . ')';
 
         if ($check->enforced !== null) {
             $result .= $check->enforced ? ' ENFORCED' : ' NOT ENFORCED';
@@ -602,7 +587,8 @@ final class SqlPrinter
             $action instanceof DropColumnDefault => 'ALTER COLUMN ' . $this->printName($action->name) . ' DROP DEFAULT',
             $action instanceof SetColumnVisibility => 'ALTER COLUMN ' . $this->printName($action->name) . ($action->visible ? ' SET VISIBLE' : ' SET INVISIBLE'),
             $action instanceof AlterIndex => 'ALTER INDEX ' . $this->printName($action->name) . ($action->visible ? ' VISIBLE' : ' INVISIBLE'),
-            $action instanceof AlterConstraint => 'ALTER ' . ($action->isCheckKeyword ? 'CHECK ' : 'CONSTRAINT ') . $this->printName($action->name) . ($action->enforced ? ' ENFORCED' : ' NOT ENFORCED'),
+            $action instanceof AlterCheck => 'ALTER CHECK ' . $this->printName($action->name) . ($action->enforced ? ' ENFORCED' : ' NOT ENFORCED'),
+            $action instanceof AlterConstraint => 'ALTER CONSTRAINT ' . $this->printName($action->name) . ($action->enforced ? ' ENFORCED' : ' NOT ENFORCED'),
             $action instanceof RenameTable => 'RENAME TO ' . $this->printObjectName($action->newName),
             $action instanceof RenameIndex => 'RENAME INDEX ' . $this->printName($action->oldName) . ' TO ' . $this->printName($action->newName),
             $action instanceof RenameColumn => 'RENAME COLUMN ' . $this->printName($action->oldName) . ' TO ' . $this->printName($action->newName),

@@ -3,7 +3,7 @@
 namespace ShipMonk\MySqlParser\Ast\Ddl\Alter;
 
 /**
- * `DROP CHECK name`
+ * `DROP CHECK name`: the server looks for the name only among the check constraints
  *
  * @api
  */

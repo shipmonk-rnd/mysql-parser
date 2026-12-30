@@ -2,52 +2,39 @@
 
 namespace ShipMonk\MySqlParser\Ast\Ddl;
 
-use ShipMonk\MySqlParser\Ast\Query\QueryExpression;
-use ShipMonk\MySqlParser\Ast\Statement\Statement;
-use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
 use ShipMonk\MySqlParser\Ast\TableName;
 use function array_filter;
 use function array_values;
 
 /**
+ * `CREATE TABLE` in all its forms except the LIKE form, which is CreateTableLikeStatement.
+ * The syntax permits a statement with neither definitions nor a query. The server rejects it when it creates the table.
+ *
  * @api
  */
-final class CreateTableStatement extends Statement
+final class CreateTableStatement extends TableCreationStatement
 {
 
     /**
-     * @param list<TableElement>     $elements          columns, indexes and constraints; empty when the statement has no definition list
-     * @param list<TableOption>      $options
-     * @param TableName|null         $like              table of the `LIKE table` form
-     * @param DuplicateHandling|null $duplicateHandling keyword before the query
-     * @param QueryExpression|null   $query             query of the `CREATE TABLE ... SELECT` form
+     * @param list<TableElement> $elements columns, indexes and constraints; empty when the statement has no definition list
+     * @param list<TableOption>  $options
      */
     public function __construct(
-        public readonly TableName $table,
-        public readonly bool $temporary,
-        public readonly bool $ifNotExists,
+        TableName $table,
+        bool $temporary,
+        bool $ifNotExists,
         public readonly array $elements,
         public readonly array $options,
         public readonly ?PartitioningClause $partitioning,
-        public readonly ?TableName $like,
-        public readonly ?DuplicateHandling $duplicateHandling,
-        public readonly ?QueryExpression $query,
+        public readonly ?CreateTableAsQuery $asQuery,
     )
     {
-        parent::__construct(StatementKind::CreateTable);
+        parent::__construct($table, $temporary, $ifNotExists);
     }
 
     public function getChildren(): array
     {
-        return self::collect($this->table, $this->like, $this->elements, $this->options, $this->partitioning, $this->query);
-    }
-
-    /**
-     * The server does not commit the open transaction for CREATE TEMPORARY TABLE.
-     */
-    public function isDdl(): bool
-    {
-        return !$this->temporary && parent::isDdl();
+        return self::collect($this->table, $this->elements, $this->options, $this->partitioning, $this->asQuery);
     }
 
     /**

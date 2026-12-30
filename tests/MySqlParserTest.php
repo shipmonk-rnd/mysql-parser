@@ -34,6 +34,7 @@ use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CheckDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\ColumnDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateIndexStatement;
+use ShipMonk\MySqlParser\Ast\Ddl\CreateTableLikeStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\DropBehavior;
 use ShipMonk\MySqlParser\Ast\Ddl\DropIndexStatement;
@@ -41,9 +42,9 @@ use ShipMonk\MySqlParser\Ast\Ddl\DropTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\DuplicateHandling;
 use ShipMonk\MySqlParser\Ast\Ddl\ForeignKeyDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\GeneratedColumnStorage;
-use ShipMonk\MySqlParser\Ast\Ddl\IndexAlgorithm;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexKind;
+use ShipMonk\MySqlParser\Ast\Ddl\IndexType;
 use ShipMonk\MySqlParser\Ast\Ddl\ReferenceAction;
 use ShipMonk\MySqlParser\Ast\Ddl\RenameTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\TableOption;
@@ -458,7 +459,7 @@ final class MySqlParserTest extends TestCase
 
         self::assertInstanceOf(AddIndex::class, $addIndex);
         self::assertSame(IndexKind::Index, $addIndex->index->kind);
-        self::assertFalse($addIndex->index->hasConstraintKeyword);
+        self::assertNull($addIndex->index->constraintName);
         self::assertSame('idx_note', $addIndex->index->name);
         self::assertCount(2, $addIndex->index->parts);
         self::assertSame('note', $addIndex->index->parts[0]->column);
@@ -470,14 +471,12 @@ final class MySqlParserTest extends TestCase
 
         self::assertInstanceOf(AddIndex::class, $addPrimaryKey);
         self::assertSame(IndexKind::PrimaryKey, $addPrimaryKey->index->kind);
-        self::assertFalse($addPrimaryKey->index->hasConstraintKeyword);
+        self::assertNull($addPrimaryKey->index->constraintName);
 
         self::assertInstanceOf(AddIndex::class, $addNamedPrimaryKey);
-        self::assertTrue($addNamedPrimaryKey->index->hasConstraintKeyword);
         self::assertNull($addNamedPrimaryKey->index->constraintName);
 
         self::assertInstanceOf(AddForeignKey::class, $addNamedForeignKey);
-        self::assertTrue($addNamedForeignKey->foreignKey->hasConstraintKeyword);
         self::assertSame('fk_user', $addNamedForeignKey->foreignKey->constraintName);
         self::assertSame(['user_id'], $addNamedForeignKey->foreignKey->columns);
         self::assertSame('users', $addNamedForeignKey->foreignKey->reference->table->name);
@@ -486,7 +485,7 @@ final class MySqlParserTest extends TestCase
         self::assertSame(ReferenceAction::SetNull, $addNamedForeignKey->foreignKey->reference->onUpdate);
 
         self::assertInstanceOf(AddForeignKey::class, $addForeignKey);
-        self::assertFalse($addForeignKey->foreignKey->hasConstraintKeyword);
+        self::assertNull($addForeignKey->foreignKey->constraintName);
         self::assertSame('crm', $addForeignKey->foreignKey->reference->table->schema);
 
         self::assertInstanceOf(AddCheck::class, $addNamedCheck);
@@ -495,7 +494,7 @@ final class MySqlParserTest extends TestCase
         self::assertSame('total > 0', $addNamedCheck->check->expression->getSql());
 
         self::assertInstanceOf(AddCheck::class, $addCheck);
-        self::assertFalse($addCheck->check->hasConstraintKeyword);
+        self::assertNull($addCheck->check->constraintName);
         self::assertNull($addCheck->check->enforced);
 
         self::assertInstanceOf(ChangeColumn::class, $change);
@@ -635,10 +634,8 @@ final class MySqlParserTest extends TestCase
         self::assertSame('CURRENT_TIMESTAMP(6)', $createdAt->default->getSql());
         self::assertNotNull($createdAt->onUpdate);
 
-        self::assertNotNull($total->generatedAs);
-        self::assertTrue($total->generatedAlways);
-        self::assertSame(GeneratedColumnStorage::Stored, $total->generatedStorage);
-        self::assertSame('(`id` * 2)', $total->generatedAs->getSql());
+        self::assertSame(GeneratedColumnStorage::Stored, $total->generated?->storage);
+        self::assertSame('(`id` * 2)', $total->generated->expression->getSql());
 
         self::assertInstanceOf(Parenthesized::class, $ratio->default);
         self::assertSame('(rand())', $ratio->default->getSql());
@@ -648,14 +645,14 @@ final class MySqlParserTest extends TestCase
         $indexes = [];
         foreach ($statement->elements as $element) {
             if ($element instanceof IndexDefinition) {
-                $indexes[] = [$element->kind, $element->name, $element->algorithm];
+                $indexes[] = [$element->kind, $element->name, $element->type];
             }
         }
         self::assertSame(
             [
                 [IndexKind::PrimaryKey, null, null],
                 [IndexKind::Unique, 'UNIQ_uuid', null],
-                [IndexKind::Index, 'IDX_name', IndexAlgorithm::Btree],
+                [IndexKind::Index, 'IDX_name', IndexType::Btree],
                 [IndexKind::Index, 'IDX_expr', null],
             ],
             $indexes,
@@ -716,22 +713,20 @@ final class MySqlParserTest extends TestCase
         $parser = new MySqlParser();
 
         $like = $parser->parseSingleStatement('CREATE TEMPORARY TABLE t LIKE db.u');
-        self::assertInstanceOf(CreateTableStatement::class, $like);
+        self::assertInstanceOf(CreateTableLikeStatement::class, $like);
         self::assertTrue($like->temporary);
-        self::assertSame('db.u', $like->like?->getFullName());
+        self::assertSame('db.u', $like->likeTable->getFullName());
 
         $select = $parser->parseSingleStatement('CREATE TABLE t (a INT) ENGINE=InnoDB IGNORE AS SELECT 1 AS a');
         self::assertInstanceOf(CreateTableStatement::class, $select);
-        self::assertSame(DuplicateHandling::Ignore, $select->duplicateHandling);
-        self::assertNotNull($select->query);
-        self::assertSame('SELECT 1 AS a', $select->query->getSql());
+        self::assertSame(DuplicateHandling::Ignore, $select->asQuery?->duplicateHandling);
+        self::assertSame('SELECT 1 AS a', $select->asQuery->query->getSql());
 
         $columnForeignKey = $parser->parseSingleStatement('CREATE TABLE t (a INT REFERENCES u (id), FOREIGN KEY (a) REFERENCES u (id))');
         self::assertInstanceOf(CreateTableStatement::class, $columnForeignKey);
         self::assertSame('u', $columnForeignKey->getColumns()[0]->reference?->table->name);
         self::assertCount(1, $columnForeignKey->getForeignKeys());
         self::assertInstanceOf(ForeignKeyDefinition::class, $columnForeignKey->elements[1]);
-        self::assertFalse($columnForeignKey->elements[1]->hasConstraintKeyword);
     }
 
     public function testLastEnforcementClauseOfColumnCheckWins(): void
@@ -797,7 +792,7 @@ final class MySqlParserTest extends TestCase
         self::assertInstanceOf(CreateIndexStatement::class, $createIndex);
         self::assertSame(IndexKind::Unique, $createIndex->index->kind);
         self::assertSame('idx', $createIndex->index->name);
-        self::assertSame(IndexAlgorithm::Hash, $createIndex->index->algorithm);
+        self::assertSame(IndexType::Hash, $createIndex->index->type);
         self::assertSame('c', $createIndex->index->comment);
         self::assertSame('db.t', $createIndex->table->getFullName());
         self::assertTrue($createIndex->isInplaceWithoutLock());

@@ -11,6 +11,7 @@ use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddIndex;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddPartitions;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddPartitionsByCount;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterAction;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterCheck;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterConstraint;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterIndex;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\ChangeColumn;
@@ -48,17 +49,20 @@ use ShipMonk\MySqlParser\Ast\Ddl\ColumnDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\ColumnFormat;
 use ShipMonk\MySqlParser\Ast\Ddl\ColumnStorage;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateIndexStatement;
+use ShipMonk\MySqlParser\Ast\Ddl\CreateTableAsQuery;
+use ShipMonk\MySqlParser\Ast\Ddl\CreateTableLikeStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\DropBehavior;
 use ShipMonk\MySqlParser\Ast\Ddl\DropIndexStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\DropTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\DuplicateHandling;
 use ShipMonk\MySqlParser\Ast\Ddl\ForeignKeyDefinition;
+use ShipMonk\MySqlParser\Ast\Ddl\GeneratedColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\GeneratedColumnStorage;
-use ShipMonk\MySqlParser\Ast\Ddl\IndexAlgorithm;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexKind;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexPart;
+use ShipMonk\MySqlParser\Ast\Ddl\IndexType;
 use ShipMonk\MySqlParser\Ast\Ddl\Partition\HashPartitioning;
 use ShipMonk\MySqlParser\Ast\Ddl\Partition\KeyPartitioning;
 use ShipMonk\MySqlParser\Ast\Ddl\Partition\ListPartitioning;
@@ -74,6 +78,7 @@ use ShipMonk\MySqlParser\Ast\Ddl\ReferenceDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\ReferenceMatch;
 use ShipMonk\MySqlParser\Ast\Ddl\RemovePartitioning;
 use ShipMonk\MySqlParser\Ast\Ddl\RenameTableStatement;
+use ShipMonk\MySqlParser\Ast\Ddl\TableCreationStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\TableElement;
 use ShipMonk\MySqlParser\Ast\Ddl\TableOption;
 use ShipMonk\MySqlParser\Ast\Ddl\TableOptionValueKind;
@@ -193,7 +198,7 @@ final class TableDdlParser
     /**
      * @throws SqlSyntaxException
      */
-    public function parseCreateTable(): CreateTableStatement
+    public function parseCreateTable(): TableCreationStatement
     {
         $tokens = $this->tokens;
         $queries = $this->session->queries;
@@ -207,21 +212,20 @@ final class TableDdlParser
         $elements = [];
         $options = [];
         $partitioning = null;
-        $duplicateHandling = null;
-        $query = null;
+        $asQuery = null;
 
         if ($tokens->tryKeyword('LIKE')) {
-            $like = $queries->parseTableName();
+            $likeTable = $queries->parseTableName();
 
-            return $tokens->locate(new CreateTableStatement($table, $temporary, $ifNotExists, elements: [], options: [], partitioning: null, like: $like, duplicateHandling: null, query: null), $start);
+            return $tokens->locate(new CreateTableLikeStatement($table, $temporary, $ifNotExists, $likeTable), $start);
         }
 
         if ($tokens->isSymbol('(') && $tokens->isKeyword('LIKE', 1)) {
             $tokens->skip(2);
-            $like = $queries->parseTableName();
+            $likeTable = $queries->parseTableName();
             $tokens->expectSymbol(')');
 
-            return $tokens->locate(new CreateTableStatement($table, $temporary, $ifNotExists, elements: [], options: [], partitioning: null, like: $like, duplicateHandling: null, query: null), $start);
+            return $tokens->locate(new CreateTableLikeStatement($table, $temporary, $ifNotExists, $likeTable), $start);
         }
 
         if ($tokens->isSymbol('(') && !$this->isParenthesizedQueryStart()) {
@@ -238,16 +242,14 @@ final class TableDdlParser
             $partitioning = $this->parsePartitioning();
         }
 
-        if ($tokens->isAnyKeyword('IGNORE', 'REPLACE')) {
-            $duplicateHandling = DuplicateHandling::from($tokens->next()->upper);
-            $tokens->tryKeyword('AS');
-            $query = $queries->parseQueryExpression();
-        } elseif ($tokens->tryKeyword('AS') || $queries->isQueryStart() || $tokens->isSymbol('(')) {
-            $query = $queries->parseQueryExpression();
+        $asStart = $tokens->getPosition();
+        $duplicateHandling = $tokens->tryKeywordOf(DuplicateHandling::class);
+        if ($tokens->tryKeyword('AS') || $duplicateHandling !== null || $queries->isQueryStart() || $tokens->isSymbol('(')) {
+            $asQuery = $tokens->locate(new CreateTableAsQuery($queries->parseQueryExpression(), $duplicateHandling), $asStart);
         }
 
         return $tokens->locate(
-            new CreateTableStatement($table, $temporary, $ifNotExists, $elements, $options, $partitioning, like: null, duplicateHandling: $duplicateHandling, query: $query),
+            new CreateTableStatement($table, $temporary, $ifNotExists, $elements, $options, $partitioning, $asQuery),
             $start,
         );
     }
@@ -332,12 +334,8 @@ final class TableDdlParser
         $tokens = $this->tokens;
         $start = $tokens->getPosition();
 
-        $hasConstraintKeyword = false;
-        $constraintName = null;
-        if ($tokens->tryKeyword('CONSTRAINT')) {
-            $hasConstraintKeyword = true;
-            $constraintName = $tokens->tryIdentifier();
-        }
+        $hasConstraintKeyword = $tokens->tryKeyword('CONSTRAINT');
+        $constraintName = $hasConstraintKeyword ? $tokens->tryIdentifier() : null;
 
         if ($tokens->tryKeyword('FOREIGN')) {
             $tokens->expectKeyword('KEY');
@@ -355,23 +353,23 @@ final class TableDdlParser
             $tokens->expectSymbol(')');
             $reference = $this->parseReference();
 
-            return $tokens->locate(new ForeignKeyDefinition($hasConstraintKeyword, $constraintName, $indexName, $columns, $reference), $start);
+            return $tokens->locate(new ForeignKeyDefinition($constraintName, $indexName, $columns, $reference), $start);
         }
 
         if ($tokens->isKeyword('CHECK')) {
-            return $this->parseCheck($start, $hasConstraintKeyword, $constraintName, enforcementAllowed: true);
+            return $this->parseCheck($start, $constraintName, enforcementAllowed: true);
         }
 
         if ($tokens->tryKeyword('PRIMARY')) {
             $tokens->expectKeyword('KEY');
 
-            return $this->parseIndexBody($start, IndexKind::PrimaryKey, $hasConstraintKeyword, $constraintName);
+            return $this->parseIndexBody($start, IndexKind::PrimaryKey, $constraintName);
         }
 
         if ($tokens->tryKeyword('UNIQUE')) {
             $tokens->tryAnyKeyword('KEY', 'INDEX');
 
-            return $this->parseIndexBody($start, IndexKind::Unique, $hasConstraintKeyword, $constraintName);
+            return $this->parseIndexBody($start, IndexKind::Unique, $constraintName);
         }
 
         if ($hasConstraintKeyword) {
@@ -383,12 +381,12 @@ final class TableDdlParser
             $kind = $specialKind === 'FULLTEXT' ? IndexKind::Fulltext : IndexKind::Spatial;
             $tokens->tryAnyKeyword('KEY', 'INDEX');
 
-            return $this->parseIndexBody($start, $kind, hasConstraintKeyword: false, constraintName: null);
+            return $this->parseIndexBody($start, $kind, constraintName: null);
         }
 
         $tokens->expectAnyKeyword('KEY', 'INDEX');
 
-        return $this->parseIndexBody($start, IndexKind::Index, hasConstraintKeyword: false, constraintName: null);
+        return $this->parseIndexBody($start, IndexKind::Index, constraintName: null);
     }
 
     /**
@@ -399,13 +397,12 @@ final class TableDdlParser
     private function parseIndexBody(
         int $start,
         IndexKind $kind,
-        bool $hasConstraintKeyword,
         ?string $constraintName,
     ): IndexDefinition
     {
         $tokens = $this->tokens;
         $hasType = $kind !== IndexKind::Fulltext && $kind !== IndexKind::Spatial;
-        $algorithm = null;
+        $type = null;
 
         $name = null;
         if (!$tokens->isSymbol('(') && !$tokens->isKeyword('USING')) {
@@ -414,7 +411,7 @@ final class TableDdlParser
 
         if ($hasType) {
             if ($tokens->tryKeyword('USING') || ($name !== null && $tokens->tryKeyword('TYPE'))) {
-                $algorithm = $tokens->expectKeywordOf(IndexAlgorithm::class);
+                $type = $tokens->expectKeywordOf(IndexType::class);
             }
         }
 
@@ -422,7 +419,7 @@ final class TableDdlParser
         $parts = $this->parseIndexParts();
         $tokens->expectSymbol(')');
 
-        return $this->parseIndexOptions($start, $kind, $hasConstraintKeyword, $constraintName, $name, $parts, $algorithm);
+        return $this->parseIndexOptions($start, $kind, $constraintName, $name, $parts, $type);
     }
 
     /**
@@ -467,11 +464,10 @@ final class TableDdlParser
     private function parseIndexOptions(
         int $start,
         IndexKind $kind,
-        bool $hasConstraintKeyword,
         ?string $constraintName,
         ?string $name,
         array $parts,
-        ?IndexAlgorithm $algorithm,
+        ?IndexType $type,
     ): IndexDefinition
     {
         $tokens = $this->tokens;
@@ -502,7 +498,7 @@ final class TableDdlParser
                 $tokens->expectKeyword('PARSER');
                 $parser = $tokens->expectIdentifier('parser name');
             } elseif ($kind !== IndexKind::Fulltext && $kind !== IndexKind::Spatial && $tokens->tryAnyKeyword('USING', 'TYPE') !== null) {
-                $algorithm = $tokens->expectKeywordOf(IndexAlgorithm::class);
+                $type = $tokens->expectKeywordOf(IndexType::class);
             } else {
                 break;
             }
@@ -511,11 +507,10 @@ final class TableDdlParser
         return $tokens->locate(
             new IndexDefinition(
                 $kind,
-                $hasConstraintKeyword,
                 $constraintName,
                 $name,
                 $parts,
-                $algorithm,
+                $type,
                 $keyBlockSize,
                 $comment,
                 $visible,
@@ -532,7 +527,6 @@ final class TableDdlParser
      */
     private function parseCheck(
         int $start,
-        bool $hasConstraintKeyword,
         ?string $constraintName,
         bool $enforcementAllowed,
     ): CheckDefinition
@@ -545,7 +539,7 @@ final class TableDdlParser
 
         $enforced = $enforcementAllowed ? $this->tryEnforcement() : null;
 
-        return $tokens->locate(new CheckDefinition($hasConstraintKeyword, $constraintName, $expression, $enforced), $start);
+        return $tokens->locate(new CheckDefinition($constraintName, $expression, $enforced), $start);
     }
 
     /**
@@ -638,9 +632,7 @@ final class TableDdlParser
         $notSecondary = false;
         $engineAttribute = null;
         $secondaryEngineAttribute = null;
-        $generatedAs = null;
-        $generatedAlways = false;
-        $generatedStorage = null;
+        $generated = null;
         $checks = [];
 
         // type [COLLATE name] [GENERATED ALWAYS] AS (expression) [VIRTUAL | STORED]
@@ -649,15 +641,15 @@ final class TableDdlParser
             if ($tokens->tryKeyword('COLLATE')) {
                 $collation = $dataTypes->parseCollationName();
             }
+            $generatedStart = $tokens->getPosition();
             if ($tokens->tryKeyword('GENERATED')) {
                 $tokens->expectKeyword('ALWAYS');
-                $generatedAlways = true;
             }
             $tokens->expectKeyword('AS');
             $tokens->expectSymbol('(');
-            $generatedAs = $expressions->parseExpression();
+            $expression = $expressions->parseExpression();
             $tokens->expectSymbol(')');
-            $generatedStorage = $tokens->tryKeywordOf(GeneratedColumnStorage::class);
+            $generated = $tokens->locate(new GeneratedColumn($expression, $tokens->tryKeywordOf(GeneratedColumnStorage::class)), $generatedStart);
         }
 
         $lastWasCheck = false;
@@ -776,9 +768,8 @@ final class TableDdlParser
                 case 'CONSTRAINT':
                 case 'CHECK':
                     $checkStart = $tokens->getPosition();
-                    $hasConstraintKeyword = $tokens->tryKeyword('CONSTRAINT');
-                    $constraintName = $hasConstraintKeyword ? $tokens->tryIdentifier() : null;
-                    $checks[] = $this->parseCheck($checkStart, $hasConstraintKeyword, $constraintName, enforcementAllowed: false);
+                    $constraintName = $tokens->tryKeyword('CONSTRAINT') ? $tokens->tryIdentifier() : null;
+                    $checks[] = $this->parseCheck($checkStart, $constraintName, enforcementAllowed: false);
                     $lastWasCheck = true;
                     continue 2;
 
@@ -831,9 +822,7 @@ final class TableDdlParser
                 $notSecondary,
                 $engineAttribute,
                 $secondaryEngineAttribute,
-                $generatedAs,
-                $generatedAlways,
-                $generatedStorage,
+                $generated,
                 $checks,
                 $reference,
             ),
@@ -847,7 +836,7 @@ final class TableDdlParser
     ): CheckDefinition
     {
         assert($check !== null);
-        $result = new CheckDefinition($check->hasConstraintKeyword, $check->constraintName, $check->expression, $enforced);
+        $result = new CheckDefinition($check->constraintName, $check->expression, $enforced);
         $this->tokens->locateFromOffset($result, $check->getStartOffset());
 
         return $result;
@@ -1609,15 +1598,15 @@ final class TableDdlParser
 
                     return $tokens->locate(new AlterIndex($name, $visible), $start);
                 }
-                if ($tokens->isAnyKeyword('CHECK', 'CONSTRAINT')) {
-                    $isCheckKeyword = $tokens->next()->upper === 'CHECK';
+                $constraintKeyword = $tokens->tryAnyKeyword('CHECK', 'CONSTRAINT');
+                if ($constraintKeyword !== null) {
                     $name = $tokens->expectIdentifier('constraint name');
                     $enforced = $this->tryEnforcement();
                     if ($enforced === null) {
                         throw $tokens->error('expected ENFORCED or NOT ENFORCED');
                     }
 
-                    return $tokens->locate(new AlterConstraint($name, $enforced, $isCheckKeyword), $start);
+                    return $tokens->locate($constraintKeyword === 'CHECK' ? new AlterCheck($name, $enforced) : new AlterConstraint($name, $enforced), $start);
                 }
                 $tokens->tryKeyword('COLUMN');
                 $name = $tokens->expectIdentifier('column name');
@@ -1837,9 +1826,9 @@ final class TableDdlParser
         $indexStart = $tokens->getPosition();
         $name = $tokens->expectIdentifier('index name');
 
-        $algorithm = null;
+        $type = null;
         if ($kind !== IndexKind::Fulltext && $kind !== IndexKind::Spatial && $tokens->tryAnyKeyword('USING', 'TYPE') !== null) {
-            $algorithm = $tokens->expectKeywordOf(IndexAlgorithm::class);
+            $type = $tokens->expectKeywordOf(IndexType::class);
         }
 
         $tokens->expectKeyword('ON');
@@ -1848,10 +1837,10 @@ final class TableDdlParser
         $parts = $this->parseIndexParts();
         $tokens->expectSymbol(')');
 
-        $index = $this->parseIndexOptions($indexStart, $kind, hasConstraintKeyword: false, constraintName: null, name: $name, parts: $parts, algorithm: $algorithm);
-        [$alterAlgorithm, $lock] = $this->parseIndexLockAndAlgorithm();
+        $index = $this->parseIndexOptions($indexStart, $kind, constraintName: null, name: $name, parts: $parts, type: $type);
+        [$algorithm, $lock] = $this->parseIndexLockAndAlgorithm();
 
-        return $tokens->locate(new CreateIndexStatement($index, $table, $alterAlgorithm, $lock), $start);
+        return $tokens->locate(new CreateIndexStatement($index, $table, $algorithm, $lock), $start);
     }
 
     /**

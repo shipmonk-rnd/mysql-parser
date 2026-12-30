@@ -3,11 +3,12 @@
 namespace ShipMonk\MySqlParser\Ast\Ddl;
 
 /**
- * Index type after USING
+ * Data structure of an index: the word after USING.
+ * IndexKind tells what the index is for: PRIMARY KEY, UNIQUE, FULLTEXT, SPATIAL or a plain index.
  *
  * @api
  */
-enum IndexAlgorithm: string
+enum IndexType: string
 {
 
     case Btree = 'BTREE';
