@@ -91,7 +91,7 @@ final class KeywordAsNameNodesTest extends TestCase
             $literal = self::findOne("SELECT {$number}", Literal::class);
 
             self::assertSame($type, $literal->type);
-            self::assertSame((string) $number, $literal->value);
+            self::assertSame($number, $literal->value);
         }
     }
 

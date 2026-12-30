@@ -112,11 +112,11 @@ final class FunctionCallTest extends TestCase
         yield ['Default(a)', "KeywordFunctionCall('Default', [a])"];
         yield ['NOW()', "KeywordFunctionCall('NOW', [])"];
         yield ['CURDATE()', "KeywordFunctionCall('CURDATE', [])"];
-        yield ['DATE_ADD(a, INTERVAL 2 MONTH)', 'TODO'];
-        yield ['SUBDATE(a, INTERVAL 2 MONTH)', 'TODO'];
-        yield ['ADDDATE(a, 2)', 'TODO'];
-        yield ['ADDDATE(a, INTERVAL(1, 2) + 3)', 'TODO'];
-        yield ['ADDDATE(a, INTERVAL 1 YEAR + 3)', 'TODO'];
+        yield ['DATE_ADD(a, INTERVAL 2 MONTH)', "KeywordFunctionCall('DATE_ADD', [a, IntervalExpression(2, IntervalUnit::Month)])"];
+        yield ['SUBDATE(a, INTERVAL 2 MONTH)', "KeywordFunctionCall('SUBDATE', [a, IntervalExpression(2, IntervalUnit::Month)])"];
+        yield ['ADDDATE(a, 2)', "KeywordFunctionCall('ADDDATE', [a, 2])"];
+        yield ['ADDDATE(a, INTERVAL(1, 2) + 3)', "KeywordFunctionCall('ADDDATE', [a, BinaryOperation(KeywordFunctionCall('INTERVAL', [1, 2]), BinaryOperator::Plus, 3, '+')])"];
+        yield ['ADDDATE(a, INTERVAL 1 YEAR + 3)', "KeywordFunctionCall('ADDDATE', [a, BinaryOperation(IntervalExpression(1, IntervalUnit::Year), BinaryOperator::Plus, 3, '+')])"];
         yield ['`Default`(a)', "NamedFunctionCall('Default', [a], NULL)"];
         yield ['`VALUES`(a)', "NamedFunctionCall('VALUES', [a], NULL)"];
         yield ['VALUES(a)', "KeywordFunctionCall('VALUES', [a])"];
