@@ -134,7 +134,7 @@ CREATE TABLE book (
 
 You can build a new table or index statement from parsed parts and print it:
 
-- Expressions must come from the parser, because the printer writes their source text. Literals can be new, for example `new Literal(LiteralType::Integer, '5', null)`. The last argument is the character set of an introducer, such as `latin1` for `_latin1'a'`. The printer adds the parentheses that the default value of a column needs.
+- Expressions must come from the parser, because the printer writes their source text. Literals can be new, for example `new Literal(LiteralType::Integer, '5', null)`. The last argument is the character set of an introducer, such as `latin1` for `_latin1'a'`.
 - Partition definitions, the query of `CREATE TABLE ... SELECT` and the `ALTER TABLE` actions `KeywordAction`, `OrderBy` and those of partitions must also come from the parser.
 - Comments between the parts are not printed.
 
@@ -149,8 +149,8 @@ The server is the reference. The tests send each statement to MySQL with a serve
 In the repository:
 
 - [accepted.sql](tests/Data/accepted.sql) and [rejected.sql](tests/Data/rejected.sql): the server and the parser must agree on each statement. The CI does this with the oldest supported version and with the newest 8.0 version. The subdirectories of [tests/Data](tests/Data) have the statements for other values of `sql_mode`.
-- Mutants: the test deletes, duplicates, swaps or replaces one token of each accepted statement. The parser must accept each mutant that the server accepts.
 - Printed definitions: the test runs the original text and the printed text of each table and index definition. Both must give the same tables, or the same error.
+- Mutants: the test deletes, duplicates, swaps or replaces one token of each accepted statement. The parser must accept each mutant that the server accepts.
 
 Outside of the repository, we compare the parser with the server on the statements of the MySQL 8.0.40 test suite:
 
