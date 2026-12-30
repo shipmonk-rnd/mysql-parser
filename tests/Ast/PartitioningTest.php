@@ -12,7 +12,6 @@ use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropPartitions;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\ExchangePartition;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\KeywordAction;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\KeywordActionKind;
-use ShipMonk\MySqlParser\Ast\Ddl\Alter\OrderBy;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\PartitionOperation;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\PartitionOperationKind;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\ReorganizePartitions;
@@ -33,7 +32,6 @@ use ShipMonk\MySqlParser\Ast\Ddl\TableOptionValueKind;
 use ShipMonk\MySqlParser\Ast\Expression\Expression;
 use ShipMonk\MySqlParser\Ast\Expression\Identifier;
 use ShipMonk\MySqlParser\Ast\Expression\MaxValueKeyword;
-use ShipMonk\MySqlParser\Ast\Query\SortDirection;
 use ShipMonk\MySqlParser\Ast\Statement\TableMaintenanceOption;
 use ShipMonk\MySqlParserTests\TestParser;
 use function array_map;
@@ -283,17 +281,6 @@ final class PartitioningTest extends TestCase
         yield [KeywordActionKind::ImportTablespace, true];
         yield [KeywordActionKind::SecondaryLoad, true];
         yield [KeywordActionKind::SecondaryUnload, true];
-    }
-
-    public function testOrderBy(): void
-    {
-        $orderBy = self::parseAction('ORDER BY a, t.b DESC');
-
-        self::assertInstanceOf(OrderBy::class, $orderBy);
-        self::assertFalse($orderBy->isStandalone());
-        self::assertSame(['a', 't.b'], [$orderBy->items[0]->expression->getSql(), $orderBy->items[1]->expression->getSql()]);
-        self::assertSame([null, SortDirection::Desc], [$orderBy->items[0]->direction, $orderBy->items[1]->direction]);
-        self::assertSame('t.b DESC', $orderBy->items[1]->getSql());
     }
 
     private static function parsePartitioning(string $sql): PartitioningClause

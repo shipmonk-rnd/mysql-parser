@@ -3,7 +3,8 @@
 namespace ShipMonk\MySqlParser\Ast\Ddl;
 
 /**
- * Index or key constraint: `{INDEX | KEY}`, `UNIQUE`, `PRIMARY KEY`, `FULLTEXT`, `SPATIAL`
+ * Index or key constraint: `{INDEX | KEY}`, `UNIQUE`, `PRIMARY KEY`, `FULLTEXT`, `SPATIAL`.
+ * CREATE INDEX is a CreateIndexStatement.
  *
  * @api
  */

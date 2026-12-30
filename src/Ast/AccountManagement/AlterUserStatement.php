@@ -40,4 +40,12 @@ final class AlterUserStatement extends Statement
         return self::collect($this->users, is_array($this->tlsRequirement) ? $this->tlsRequirement : null, $this->resourceLimits, $this->accountOptions, $this->attribute);
     }
 
+    /**
+     * With RANDOM PASSWORD, the server sends the generated passwords.
+     */
+    public function returnsRowset(): bool
+    {
+        return $this->find(RandomPassword::class) !== [];
+    }
+
 }

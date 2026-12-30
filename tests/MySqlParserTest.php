@@ -28,6 +28,7 @@ use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameIndex;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameTable;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetColumnDefault;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetColumnVisibility;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetTableOption;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterAlgorithm;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterLock;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
@@ -44,6 +45,7 @@ use ShipMonk\MySqlParser\Ast\Ddl\ForeignKeyDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\GeneratedColumnStorage;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexKind;
+use ShipMonk\MySqlParser\Ast\Ddl\IndexPart;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexType;
 use ShipMonk\MySqlParser\Ast\Ddl\ReferenceAction;
 use ShipMonk\MySqlParser\Ast\Ddl\RenameTableStatement;
@@ -506,6 +508,8 @@ final class MySqlParserTest extends TestCase
                 RenameTable::class,
                 ConvertToCharset::class,
                 KeywordAction::class,
+                SetTableOption::class,
+                SetTableOption::class,
             ],
             array_map(static fn (object $action): string => $action::class, $statement->actions),
         );
@@ -660,7 +664,7 @@ final class MySqlParserTest extends TestCase
 
         self::assertSame(
             [['ENGINE', 'InnoDB'], ['COMMENT', "the 'orders' table"]],
-            array_map(static fn (TableOption $option): array => [$option->name, $option->value], $statement->options),
+            array_map(static fn (TableOption $option): array => [$option->name, $option->value], $statement->getOptions()),
         );
     }
 
@@ -905,16 +909,18 @@ final class MySqlParserTest extends TestCase
 
         $createIndex = $parser->parseSingleStatement('CREATE UNIQUE INDEX idx USING HASH ON db.t (a, b(5) DESC) COMMENT \'c\' LOCK=none ALGORITHM=inplace');
         self::assertInstanceOf(CreateIndexStatement::class, $createIndex);
-        self::assertSame(IndexKind::Unique, $createIndex->index->kind);
-        self::assertSame('idx', $createIndex->index->name);
-        self::assertSame(IndexType::Hash, $createIndex->index->type);
-        self::assertSame('c', $createIndex->index->comment);
+        self::assertSame(IndexKind::Unique, $createIndex->indexKind);
+        self::assertSame('idx', $createIndex->indexName);
+        self::assertSame(IndexType::Hash, $createIndex->type);
+        self::assertSame('c', $createIndex->comment);
+        self::assertSame(['a', 'b'], array_map(static fn (IndexPart $part): ?string => $part->column, $createIndex->parts));
+        self::assertSame([$createIndex->table, ...$createIndex->parts], $createIndex->getChildren());
         self::assertSame('db.t', $createIndex->table->getFullName());
         self::assertTrue($createIndex->isInplaceWithoutLock());
 
         $dropIndex = $parser->parseSingleStatement('DROP INDEX idx ON t ALGORITHM=INPLACE');
         self::assertInstanceOf(DropIndexStatement::class, $dropIndex);
-        self::assertSame('idx', $dropIndex->index);
+        self::assertSame('idx', $dropIndex->indexName);
         self::assertSame(AlterAlgorithm::Inplace, $dropIndex->algorithm);
         self::assertNull($dropIndex->lock);
         self::assertFalse($dropIndex->isInplaceWithoutLock());

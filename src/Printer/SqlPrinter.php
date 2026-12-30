@@ -23,12 +23,12 @@ use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropForeignKey;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropIndex;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropPrimaryKey;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\ModifyColumn;
-use ShipMonk\MySqlParser\Ast\Ddl\Alter\OrderBy;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameIndex;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameTable;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetColumnDefault;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetColumnVisibility;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetTableOption;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CheckDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\ColumnDefinition;
@@ -57,6 +57,7 @@ use ShipMonk\MySqlParser\Ast\Expression\UnaryOperation;
 use ShipMonk\MySqlParser\Ast\Expression\UnaryOperator;
 use ShipMonk\MySqlParser\Ast\Node;
 use ShipMonk\MySqlParser\Ast\ObjectName;
+use ShipMonk\MySqlParser\Ast\Query\OrderByItem;
 use ShipMonk\MySqlParser\Ast\Statement\InsertStatement;
 use ShipMonk\MySqlParser\Ast\Statement\SelectStatement;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
@@ -67,7 +68,6 @@ use ShipMonk\MySqlParser\Lexer\TokenType;
 use ShipMonk\MySqlParser\ParserOptions;
 use ShipMonk\MySqlParser\SqlSyntaxException;
 use function array_map;
-use function array_shift;
 use function count;
 use function implode;
 use function preg_match;
@@ -436,7 +436,7 @@ final class SqlPrinter
 
     private function printIndexDefinition(IndexDefinition $index): string
     {
-        return $this->printConstraintName($index->constraintName) . $this->printIndexHead($index) . ' ' . $this->printIndexTail($index);
+        return $this->printConstraintName($index->constraintName) . $this->printIndexHead($index->kind, $index->name) . ' ' . $this->printIndexTail($index, $index->kind);
     }
 
     /**
@@ -450,9 +450,12 @@ final class SqlPrinter
     /**
      * Kind and name of an index: `UNIQUE INDEX name`, `PRIMARY KEY`
      */
-    private function printIndexHead(IndexDefinition $index): string
+    private function printIndexHead(
+        IndexKind $kind,
+        ?string $name,
+    ): string
     {
-        $result = match ($index->kind) {
+        $result = match ($kind) {
             IndexKind::Index => 'INDEX',
             IndexKind::Unique => 'UNIQUE INDEX',
             IndexKind::PrimaryKey => 'PRIMARY KEY',
@@ -460,18 +463,24 @@ final class SqlPrinter
             IndexKind::Spatial => 'SPATIAL INDEX',
         };
 
-        if ($index->name !== null) {
-            $result .= ' ' . $this->printName($index->name);
-        }
-
-        return $result;
+        return $name === null ? $result : $result . ' ' . $this->printName($name);
     }
 
     /**
      * Parts and options of an index: `(column, column) USING BTREE COMMENT '...'`
      */
-    private function printIndexTail(IndexDefinition $index): string
+    private function printIndexTail(
+        IndexDefinition|CreateIndexStatement $index,
+        IndexKind $kind,
+    ): string
     {
+        if ($index->parser !== null && $kind !== IndexKind::Fulltext) {
+            throw new LogicException('Only a FULLTEXT index can have a parser.');
+        }
+        if ($index->type !== null && ($kind === IndexKind::Fulltext || $kind === IndexKind::Spatial)) {
+            throw new LogicException('A FULLTEXT or SPATIAL index cannot have an index type.');
+        }
+
         $result = '(' . implode(', ', array_map($this->printIndexPart(...), $index->parts)) . ')';
 
         if ($index->type !== null) {
@@ -586,24 +595,13 @@ final class SqlPrinter
     private function printAlterTable(AlterTableStatement $statement): string
     {
         $lines = [];
-        $orderBy = null;
         $hasStandaloneAction = false;
-        $pendingOptions = $statement->options;
         foreach ($statement->actions as $action) {
-            // the order matters: CONVERT TO CHARACTER SET and a table CHARACTER SET or COLLATE option set the same value
-            while ($pendingOptions !== [] && $this->isBeforeInSource($pendingOptions[0], $action)) {
-                $lines[] = $this->printTableOption(array_shift($pendingOptions));
-            }
-            if ($action instanceof OrderBy) {
-                $orderBy = $this->printAlterAction($action);
-                continue;
+            if ($action->isStandalone() && (count($statement->actions) > 1 || $statement->orderBy !== [] || $statement->partitioning !== null)) {
+                throw new LogicException('ALTER TABLE cannot have ' . $action::class . ' with another action, ORDER BY or partitioning.');
             }
             $hasStandaloneAction = $hasStandaloneAction || $action->isStandalone();
             $lines[] = $this->printAlterAction($action);
-        }
-
-        foreach ($pendingOptions as $option) {
-            $lines[] = $this->printTableOption($option);
         }
 
         $modifiers = [];
@@ -620,9 +618,9 @@ final class SqlPrinter
         // the server accepts the modifiers only before a partition or tablespace action
         $lines = $hasStandaloneAction ? [...$modifiers, ...$lines] : [...$lines, ...$modifiers];
 
-        if ($orderBy !== null) {
+        if ($statement->orderBy !== []) {
             // the server reads every item after ORDER BY as a sort column, thus it must be the last item
-            $lines[] = $orderBy;
+            $lines[] = 'ORDER BY ' . implode(', ', array_map($this->printOrderByItem(...), $statement->orderBy));
         }
 
         $result = 'ALTER TABLE ' . $this->printObjectName($statement->table);
@@ -639,17 +637,9 @@ final class SqlPrinter
         return $result;
     }
 
-    /**
-     * A node that the parser did not create has no source position. Then the result is false.
-     */
-    private function isBeforeInSource(
-        Node $node,
-        Node $other,
-    ): bool
+    private function printOrderByItem(OrderByItem $item): string
     {
-        return $node->getEndOffset() > 0
-            && $other->getEndOffset() > 0
-            && $node->getStartOffset() < $other->getStartOffset();
+        return $this->printExpression($item->expression) . ($item->direction === null ? '' : ' ' . $item->direction->value);
     }
 
     private function printAlterAction(AlterAction $action): string
@@ -670,6 +660,7 @@ final class SqlPrinter
             $action instanceof SetColumnDefault => 'ALTER COLUMN ' . $this->printName($action->name) . ' SET DEFAULT ' . $this->printColumnDefaultValue($action->value),
             $action instanceof DropColumnDefault => 'ALTER COLUMN ' . $this->printName($action->name) . ' DROP DEFAULT',
             $action instanceof SetColumnVisibility => 'ALTER COLUMN ' . $this->printName($action->name) . ($action->visible ? ' SET VISIBLE' : ' SET INVISIBLE'),
+            $action instanceof SetTableOption => $this->printTableOption($action->option),
             $action instanceof AlterIndex => 'ALTER INDEX ' . $this->printName($action->name) . ($action->visible ? ' VISIBLE' : ' INVISIBLE'),
             $action instanceof AlterCheck => 'ALTER CHECK ' . $this->printName($action->name) . ' ' . $this->printEnforcement($action->enforced),
             $action instanceof AlterConstraint => 'ALTER CONSTRAINT ' . $this->printName($action->name) . ' ' . $this->printEnforcement($action->enforced),
@@ -694,16 +685,13 @@ final class SqlPrinter
 
     private function printCreateIndex(CreateIndexStatement $statement): string
     {
-        if ($statement->index->kind === IndexKind::PrimaryKey) {
+        if ($statement->indexKind === IndexKind::PrimaryKey) {
             throw new LogicException('CREATE INDEX cannot create a primary key.');
         }
-        if ($statement->index->name === null) {
-            throw new LogicException('CREATE INDEX needs an index name.');
-        }
 
-        $result = 'CREATE ' . $this->printIndexHead($statement->index)
+        $result = 'CREATE ' . $this->printIndexHead($statement->indexKind, $statement->indexName)
             . ' ON ' . $this->printObjectName($statement->table)
-            . ' ' . $this->printIndexTail($statement->index);
+            . ' ' . $this->printIndexTail($statement, $statement->indexKind);
 
         if ($statement->algorithm !== null) {
             $result .= ' ALGORITHM ' . $statement->algorithm->value;
@@ -717,7 +705,7 @@ final class SqlPrinter
 
     private function printDropIndex(DropIndexStatement $statement): string
     {
-        $result = 'DROP INDEX ' . $this->printName($statement->index) . ' ON ' . $this->printObjectName($statement->table);
+        $result = 'DROP INDEX ' . $this->printName($statement->indexName) . ' ON ' . $this->printObjectName($statement->table);
 
         if ($statement->algorithm !== null) {
             $result .= ' ALGORITHM ' . $statement->algorithm->value;

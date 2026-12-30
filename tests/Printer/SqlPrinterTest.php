@@ -15,6 +15,7 @@ use ShipMonk\MySqlParser\Ast\Ddl\Alter\KeywordAction;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\KeywordActionKind;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetColumnDefault;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetTableOption;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\ColumnDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateIndexStatement;
@@ -26,6 +27,7 @@ use ShipMonk\MySqlParser\Ast\Ddl\GeneratedColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexKind;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexPart;
+use ShipMonk\MySqlParser\Ast\Ddl\IndexType;
 use ShipMonk\MySqlParser\Ast\Ddl\Partition\HashPartitioning;
 use ShipMonk\MySqlParser\Ast\Ddl\PartitioningClause;
 use ShipMonk\MySqlParser\Ast\Ddl\TableElement;
@@ -573,8 +575,11 @@ final class SqlPrinterTest extends TestCase
                 "ALTER TABLE t\nRENAME COLUMN `max` TO b,\nCOMMENT '\\'",
                 $printer->print(new AlterTableStatement(
                     new TableName(null, 't'),
-                    [new RenameColumn('max', 'b')],
-                    [self::parseTableComment(new ParserOptions(TestParser::SERVER_VERSION, noBackslashEscapes: true, ignoreSpace: true))],
+                    [
+                        new RenameColumn('max', 'b'),
+                        new SetTableOption(self::parseTableComment(new ParserOptions(TestParser::SERVER_VERSION, noBackslashEscapes: true, ignoreSpace: true))),
+                    ],
+                    [],
                     null,
                     null,
                     null,
@@ -589,7 +594,7 @@ final class SqlPrinterTest extends TestCase
         $statement = (new MySqlParser($options))->parseSingleStatement("ALTER TABLE t COMMENT '\\'");
         self::assertInstanceOf(AlterTableStatement::class, $statement);
 
-        return $statement->options[0];
+        return $statement->getOptions()[0];
     }
 
     public function testPartsOfParsersWithDifferentOptionsCannotBePrinted(): void
@@ -657,7 +662,6 @@ final class SqlPrinterTest extends TestCase
         $table = new TableName(null, 't');
         $one = new Literal(LiteralType::Integer, '1', null);
         $query = new QueryExpression(null, new SelectSpecification([], [new SelectItem($one, null)], null, [], null, [], false, null, [], null), [], null, null, []);
-        $column = new IndexPart('a', null, null, null);
 
         yield 'SELECT' => [new SelectStatement($query), 'Cannot print ' . SelectStatement::class . ' that the parser did not create.'];
 
@@ -686,17 +690,25 @@ final class SqlPrinterTest extends TestCase
         yield 'keyword action' => [self::createAlterTable(new KeywordAction(KeywordActionKind::Force)), 'Cannot print ' . KeywordAction::class . ' that the parser did not create.'];
 
         yield 'CREATE INDEX of a primary key' => [
-            new CreateIndexStatement(self::createIndex(IndexKind::PrimaryKey, null, $column), $table, null, null),
+            self::createIndex(IndexKind::PrimaryKey, new IndexPart('a', null, null, null)),
             'CREATE INDEX cannot create a primary key.',
         ];
 
-        yield 'CREATE INDEX without a name' => [
-            new CreateIndexStatement(self::createIndex(IndexKind::Unique, null, $column), $table, null, null),
-            'CREATE INDEX needs an index name.',
+        foreach ([IndexKind::Index, IndexKind::Unique, IndexKind::Spatial] as $kind) {
+            yield "parser of {$kind->name}" => [self::createIndex($kind, new IndexPart('a', null, null, null), parser: 'ngram'), 'Only a FULLTEXT index can have a parser.'];
+        }
+
+        foreach ([IndexKind::Fulltext, IndexKind::Spatial] as $kind) {
+            yield "type of {$kind->name}" => [self::createIndex($kind, new IndexPart('a', null, null, null), type: IndexType::Btree), 'A FULLTEXT or SPATIAL index cannot have an index type.'];
+        }
+
+        yield 'parser of a primary key' => [
+            self::createTable([new IndexDefinition(IndexKind::PrimaryKey, null, null, [new IndexPart('a', null, null, null)], null, null, null, null, 'ngram', null, null)]),
+            'Only a FULLTEXT index can have a parser.',
         ];
 
         yield 'empty index part' => [
-            new CreateIndexStatement(self::createIndex(IndexKind::Index, 'i', new IndexPart(null, null, null, null)), $table, null, null),
+            self::createIndex(IndexKind::Index, new IndexPart(null, null, null, null)),
             'Index part has neither a column nor an expression.',
         ];
     }
@@ -815,11 +827,12 @@ final class SqlPrinterTest extends TestCase
 
     private static function createIndex(
         IndexKind $kind,
-        ?string $name,
         IndexPart $part,
-    ): IndexDefinition
+        ?IndexType $type = null,
+        ?string $parser = null,
+    ): CreateIndexStatement
     {
-        return new IndexDefinition($kind, null, $name, [$part], null, null, null, null, null, null, null);
+        return new CreateIndexStatement($kind, 'i', new TableName(null, 't'), [$part], $type, null, null, null, $parser, null, null, null, null);
     }
 
     /**
@@ -904,7 +917,7 @@ final class SqlPrinterTest extends TestCase
                 new AddColumn($addColumn->column, new ColumnPosition(after: 'a')),
                 new AddColumn($addColumn->column, new ColumnPosition(after: null)),
             ],
-            $alter->options,
+            $alter->orderBy,
             $alter->algorithm,
             $alter->lock,
             $alter->validation,
@@ -936,13 +949,13 @@ final class SqlPrinterTest extends TestCase
     {
         $alter = TestParser::create()->parseSingleStatement('ALTER TABLE t DEFAULT CHARSET utf8mb4, CONVERT TO CHARACTER SET utf8mb4, ADD COLUMN b INT, ENGINE=InnoDB');
         self::assertInstanceOf(AlterTableStatement::class, $alter);
-        $addColumn = $alter->actions[1];
+        [$charset, $convert, $addColumn, $engine] = $alter->actions;
         self::assertInstanceOf(AddColumn::class, $addColumn);
 
         $positioned = new AlterTableStatement(
             $alter->table,
-            [$alter->actions[0], new AddColumn($addColumn->column, new ColumnPosition(after: 'a'))],
-            $alter->options,
+            [$charset, $convert, new AddColumn($addColumn->column, new ColumnPosition(after: 'a')), $engine],
+            $alter->orderBy,
             $alter->algorithm,
             $alter->lock,
             $alter->validation,

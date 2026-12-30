@@ -134,7 +134,7 @@ CREATE TABLE book (
 You can build a new table or index statement from parsed parts and print it:
 
 - Expressions must come from the parser, because the printer writes their source text. Literals can be new, for example `new Literal(LiteralType::Integer, '5', null)`. The last argument is the character set of an introducer, such as `latin1` for `_latin1'a'`.
-- Partition definitions, the query of `CREATE TABLE ... SELECT` and the `ALTER TABLE` actions `KeywordAction`, `OrderBy` and those of partitions must also come from the parser.
+- Partition definitions and the query of `CREATE TABLE ... SELECT` must also come from the parser. In `ALTER TABLE`, this is also true for `KeywordAction` and the actions of partitions.
 - Comments between the parts are not printed.
 
 The printer takes the options from the parsed nodes. It throws `LogicException` when parsers with different options created them. A statement without a parsed part, `printName()` and `printString()` need the options in the printer: `new SqlPrinter(options: $options)`.
@@ -143,7 +143,7 @@ The printer throws `LogicException` when it cannot write a node. All other state
 
 ## Verification
 
-The server is the reference. The tests send each statement to MySQL with a server-side `PREPARE`, which checks the syntax and does not run the statement.
+The server is the reference. The tests send each statement to MySQL with a server-side `PREPARE`, which checks the syntax and does not run the statement. One test runs statements, see [Development](#development).
 
 In the repository:
 
@@ -182,6 +182,8 @@ composer check:server   # compares the parser with the MySQL server
 ```
 
 `MYSQL_DSN`, `MYSQL_USER` and `MYSQL_PASSWORD` select another server. `MYSQL_VERSION` selects the image of `docker compose`, for example `MYSQL_VERSION=8.0.34`.
+
+`RowsetAgreementTest` runs statements on the server to check `returnsRowset()`. It creates accounts and tables with random names, and it drops them after each test. It needs a user that can create accounts. With `MYSQL_DSN`, this test is skipped. Set `MYSQL_RUN_STATEMENTS=1` to run it on that server.
 
 ## License
 

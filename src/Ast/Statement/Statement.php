@@ -38,7 +38,10 @@ abstract class Statement extends Node
 
     /**
      * Does the server send a result set for the statement.
-     * The result is false for EXECUTE: its result set depends on the prepared statement.
+     * For some statements, only the server knows the answer when it runs them:
+     * - The result is false for EXECUTE, but its result set depends on the prepared statement.
+     * - The result is true for CALL, but a procedure can also send no result set, or more than one.
+     * - The result is true for CREATE USER IF NOT EXISTS with RANDOM PASSWORD, but the server sends no result set when it creates no user.
      */
     public function returnsRowset(): bool
     {

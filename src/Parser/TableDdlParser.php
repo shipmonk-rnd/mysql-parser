@@ -30,7 +30,6 @@ use ShipMonk\MySqlParser\Ast\Ddl\Alter\ExchangePartition;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\KeywordAction;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\KeywordActionKind;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\ModifyColumn;
-use ShipMonk\MySqlParser\Ast\Ddl\Alter\OrderBy;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\PartitionAction;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\PartitionOperation;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\PartitionOperationKind;
@@ -41,6 +40,7 @@ use ShipMonk\MySqlParser\Ast\Ddl\Alter\ReorganizePartitions;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\ReorganizePartitionsWithoutInto;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetColumnDefault;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetColumnVisibility;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetTableOption;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterAlgorithm;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterLock;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
@@ -426,7 +426,18 @@ final class TableDdlParser
         $parts = $this->parseIndexParts();
         $tokens->expectSymbol(')');
 
-        return $this->parseIndexOptions($start, $kind, $constraintName, $name, $parts, $type);
+        $options = $this->parseIndexOptions($kind, $type);
+
+        return $tokens->locate(
+            new IndexDefinition(
+                $kind,
+                $constraintName,
+                $name,
+                $parts,
+                ...$options,
+            ),
+            $start,
+        );
     }
 
     /**
@@ -464,18 +475,17 @@ final class TableDdlParser
     }
 
     /**
-     * @param non-empty-list<IndexPart> $parts
+     * The keys are the names of the constructor parameters of IndexDefinition and CreateIndexStatement.
+     *
+     * @param IndexType|null $type type before the index parts; a type in the options overrides it
+     * @return array{type: IndexType|null, keyBlockSize: string|null, comment: string|null, visible: bool|null, parser: string|null, engineAttribute: string|null, secondaryEngineAttribute: string|null}
      *
      * @throws SqlSyntaxException
      */
     private function parseIndexOptions(
-        int $start,
         IndexKind $kind,
-        ?string $constraintName,
-        ?string $name,
-        array $parts,
         ?IndexType $type,
-    ): IndexDefinition
+    ): array
     {
         $tokens = $this->tokens;
         $keyBlockSize = null;
@@ -507,26 +517,17 @@ final class TableDdlParser
             } elseif ($kind !== IndexKind::Fulltext && $kind !== IndexKind::Spatial && $tokens->tryAnyKeyword('USING', 'TYPE') !== null) {
                 $type = $tokens->expectKeywordOf(IndexType::class);
             } else {
-                break;
+                return [
+                    'type' => $type,
+                    'keyBlockSize' => $keyBlockSize,
+                    'comment' => $comment,
+                    'visible' => $visible,
+                    'parser' => $parser,
+                    'engineAttribute' => $engineAttribute,
+                    'secondaryEngineAttribute' => $secondaryEngineAttribute,
+                ];
             }
         }
-
-        return $tokens->locate(
-            new IndexDefinition(
-                $kind,
-                $constraintName,
-                $name,
-                $parts,
-                $type,
-                $keyBlockSize,
-                $comment,
-                $visible,
-                $parser,
-                $engineAttribute,
-                $secondaryEngineAttribute,
-            ),
-            $start,
-        );
     }
 
     /**
@@ -1400,10 +1401,10 @@ final class TableDdlParser
         $table = $this->session->queries->parseTableName();
 
         $actions = [];
-        $options = [];
         $algorithm = null;
         $lock = null;
         $validation = null;
+        $orderBy = [];
         $partitioning = null;
         $hasStandaloneAction = false;
         $hasListItem = false;
@@ -1438,7 +1439,9 @@ final class TableDdlParser
 
                 if ($this->isTableOptionStart()) {
                     foreach ($this->parseTableOptions(commaSeparated: false) as $option) {
-                        $options[] = $option;
+                        $action = new SetTableOption($option);
+                        $action->setSource($tokens->source, $option->getStartOffset(), $option->getEndOffset());
+                        $actions[] = $action;
                     }
                     $hasListItem = true;
                     continue;
@@ -1448,6 +1451,12 @@ final class TableDdlParser
                     foreach ($this->parseAddList() as $action) {
                         $actions[] = $action;
                     }
+                    $hasListItem = true;
+                    continue;
+                }
+
+                if ($tokens->isKeyword('ORDER')) {
+                    $orderBy = $this->parseAlterOrder();
                     $hasListItem = true;
                     continue;
                 }
@@ -1476,9 +1485,31 @@ final class TableDdlParser
         }
 
         return $tokens->locate(
-            new AlterTableStatement($table, $actions, $options, $algorithm, $lock, $validation, $partitioning),
+            new AlterTableStatement($table, $actions, $orderBy, $algorithm, $lock, $validation, $partitioning),
             $start,
         );
+    }
+
+    /**
+     * `ORDER BY column [ASC | DESC], ...`: each item after a comma is a column, thus no action can follow
+     *
+     * @return non-empty-list<OrderByItem>
+     *
+     * @throws SqlSyntaxException
+     */
+    private function parseAlterOrder(): array
+    {
+        $tokens = $this->tokens;
+        $tokens->expectKeywords('ORDER', 'BY');
+        $items = [];
+
+        do {
+            $start = $tokens->getPosition();
+            $column = $this->session->expressions->parseIdentifier(allowJsonOperator: false);
+            $items[] = $tokens->locate(new OrderByItem($column, $tokens->tryKeywordOf(SortDirection::class)), $start);
+        } while ($tokens->trySymbol(','));
+
+        return $items;
     }
 
     private function isAddListStart(): bool
@@ -1692,18 +1723,6 @@ final class TableDdlParser
 
                 return $tokens->locate(new KeywordAction(KeywordActionKind::Force), $start);
 
-            case 'ORDER':
-                $tokens->next();
-                $tokens->expectKeyword('BY');
-                $items = [];
-                do {
-                    $itemStart = $tokens->getPosition();
-                    $column = $this->session->expressions->parseIdentifier(allowJsonOperator: false);
-                    $items[] = $tokens->locate(new OrderByItem($column, $tokens->tryKeywordOf(SortDirection::class)), $itemStart);
-                } while ($tokens->trySymbol(','));
-
-                return $tokens->locate(new OrderBy($items), $start);
-
             case 'DISCARD':
             case 'IMPORT':
                 $tokens->next();
@@ -1845,7 +1864,6 @@ final class TableDdlParser
             default => IndexKind::Index,
         };
         $tokens->expectKeyword('INDEX');
-        $indexStart = $tokens->getPosition();
         $name = $tokens->expectIdentifier('index name');
 
         $type = null;
@@ -1859,10 +1877,21 @@ final class TableDdlParser
         $parts = $this->parseIndexParts();
         $tokens->expectSymbol(')');
 
-        $index = $this->parseIndexOptions($indexStart, $kind, constraintName: null, name: $name, parts: $parts, type: $type);
+        $options = $this->parseIndexOptions($kind, $type);
         [$algorithm, $lock] = $this->parseIndexLockAndAlgorithm();
 
-        return $tokens->locate(new CreateIndexStatement($index, $table, $algorithm, $lock), $start);
+        return $tokens->locate(
+            new CreateIndexStatement(
+                $kind,
+                $name,
+                $table,
+                $parts,
+                ...$options,
+                algorithm: $algorithm,
+                lock: $lock,
+            ),
+            $start,
+        );
     }
 
     /**
