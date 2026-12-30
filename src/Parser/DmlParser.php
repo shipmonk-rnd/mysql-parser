@@ -4,15 +4,22 @@ namespace ShipMonk\MySqlParser\Parser;
 
 use ShipMonk\MySqlParser\Ast\Expression\Identifier;
 use ShipMonk\MySqlParser\Ast\Query\LimitClause;
+use ShipMonk\MySqlParser\Ast\Query\NamedTable;
 use ShipMonk\MySqlParser\Ast\Query\WithClause;
 use ShipMonk\MySqlParser\Ast\Statement\CallStatement;
 use ShipMonk\MySqlParser\Ast\Statement\ColumnAssignment;
 use ShipMonk\MySqlParser\Ast\Statement\DeleteStatement;
 use ShipMonk\MySqlParser\Ast\Statement\DmlOption;
 use ShipMonk\MySqlParser\Ast\Statement\GenericStatement;
+use ShipMonk\MySqlParser\Ast\Statement\InsertAssignments;
+use ShipMonk\MySqlParser\Ast\Statement\InsertQuery;
 use ShipMonk\MySqlParser\Ast\Statement\InsertRowAlias;
+use ShipMonk\MySqlParser\Ast\Statement\InsertSource;
 use ShipMonk\MySqlParser\Ast\Statement\InsertStatement;
+use ShipMonk\MySqlParser\Ast\Statement\InsertValues;
+use ShipMonk\MySqlParser\Ast\Statement\MultiTableDeleteStatement;
 use ShipMonk\MySqlParser\Ast\Statement\SelectStatement;
+use ShipMonk\MySqlParser\Ast\Statement\SingleTableDeleteStatement;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
 use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
 use ShipMonk\MySqlParser\Ast\Statement\UpdateStatement;
@@ -99,39 +106,7 @@ final class DmlParser
         $table = $queries->parseTableName();
         $partitions = $tokens->tryKeyword('PARTITION') ? $queries->parseIdentifierList() : [];
 
-        $columns = null;
-        $rows = [];
-        $assignments = [];
-        $query = null;
-        $aliasAllowed = false;
-
-        if ($tokens->tryKeyword('SET')) {
-            $assignments = $this->parseAssignments();
-            $aliasAllowed = true;
-        } else {
-            if ($tokens->isSymbol('(') && !$this->isParenthesizedQueryStart()) {
-                $tokens->next();
-                $columns = [];
-                if (!$tokens->isSymbol(')')) {
-                    do {
-                        $columns[] = $this->parseColumnReference();
-                    } while ($tokens->trySymbol(','));
-                }
-                $tokens->expectSymbol(')');
-            }
-
-            if ($tokens->isAnyKeyword('VALUES', 'VALUE') && !$tokens->isKeyword('ROW', 1)) {
-                $tokens->next();
-                do {
-                    $rows[] = $queries->parseValuesRow();
-                } while ($tokens->trySymbol(','));
-                $aliasAllowed = true;
-            } else {
-                $query = $queries->parseQueryExpression();
-            }
-        }
-
-        $rowAlias = $aliasAllowed && !$isReplace && $tokens->isKeyword('AS') ? $this->parseRowAlias() : null;
+        $source = $this->parseInsertSource($isReplace);
 
         $onDuplicateKeyUpdate = [];
         if (!$isReplace && $tokens->tryKeyword('ON')) {
@@ -139,10 +114,46 @@ final class DmlParser
             $onDuplicateKeyUpdate = $this->parseAssignments();
         }
 
-        return $tokens->locate(
-            new InsertStatement($isReplace, $options, $table, $partitions, $columns, $rows, $assignments, $query, $rowAlias, $onDuplicateKeyUpdate, $optimizerHints),
-            $start,
-        );
+        return $tokens->locate(new InsertStatement($isReplace, $options, $table, $partitions, $source, $onDuplicateKeyUpdate, $optimizerHints), $start);
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    private function parseInsertSource(bool $isReplace): InsertSource
+    {
+        $tokens = $this->tokens;
+        $queries = $this->session->queries;
+        $start = $tokens->getPosition();
+
+        if ($tokens->tryKeyword('SET')) {
+            $assignments = $this->parseAssignments();
+
+            return $tokens->locate(new InsertAssignments($assignments, $isReplace ? null : $this->tryParseRowAlias()), $start);
+        }
+
+        $columns = [];
+        if ($tokens->isSymbol('(') && !$this->isParenthesizedQueryStart()) {
+            $tokens->next();
+            if (!$tokens->isSymbol(')')) {
+                do {
+                    $columns[] = $this->parseColumnReference();
+                } while ($tokens->trySymbol(','));
+            }
+            $tokens->expectSymbol(')');
+        }
+
+        if ($tokens->isAnyKeyword('VALUES', 'VALUE') && !$tokens->isKeyword('ROW', 1)) {
+            $tokens->next();
+            $rows = [];
+            do {
+                $rows[] = $queries->parseValuesRow();
+            } while ($tokens->trySymbol(','));
+
+            return $tokens->locate(new InsertValues($columns, $rows, $isReplace ? null : $this->tryParseRowAlias()), $start);
+        }
+
+        return $tokens->locate(new InsertQuery($columns, $queries->parseQueryExpression()), $start);
     }
 
     /**
@@ -150,11 +161,13 @@ final class DmlParser
      *
      * @throws SqlSyntaxException
      */
-    private function parseRowAlias(): InsertRowAlias
+    private function tryParseRowAlias(): ?InsertRowAlias
     {
         $tokens = $this->tokens;
         $start = $tokens->getPosition();
-        $tokens->expectKeyword('AS');
+        if (!$tokens->tryKeyword('AS')) {
+            return null;
+        }
         $name = $tokens->expectIdentifier('alias');
         $columns = $tokens->isSymbol('(') ? $this->session->queries->parseIdentifierList() : [];
 
@@ -234,30 +247,20 @@ final class DmlParser
             $options[] = DmlOption::from($option);
         }
 
-        $alias = null;
-        $partitions = [];
-        $references = [];
-        $orderBy = [];
-        $limit = null;
-
         if (!$tokens->tryKeyword('FROM')) {
             // DELETE t1, t2 FROM table_references
             $targets = $this->parseDeleteTargets();
             $tokens->expectKeyword('FROM');
-            $references = $queries->parseTableReferenceList();
-            $where = $tokens->tryKeyword('WHERE') ? $this->session->expressions->parseExpression() : null;
 
-            return $tokens->locate(new DeleteStatement($with, $options, $targets, $alias, $partitions, $references, $where, $orderBy, $limit, $optimizerHints), $start);
+            return $this->parseMultiTableDelete($with, $options, $targets, $optimizerHints, $start);
         }
 
+        $tableStart = $tokens->getPosition();
         $targets = $this->parseDeleteTargets();
 
         if ($tokens->tryKeyword('USING')) {
             // DELETE FROM t1, t2 USING table_references
-            $references = $queries->parseTableReferenceList();
-            $where = $tokens->tryKeyword('WHERE') ? $this->session->expressions->parseExpression() : null;
-
-            return $tokens->locate(new DeleteStatement($with, $options, $targets, $alias, $partitions, $references, $where, $orderBy, $limit, $optimizerHints), $start);
+            return $this->parseMultiTableDelete($with, $options, $targets, $optimizerHints, $start);
         }
 
         if (count($targets) > 1 || $this->lastTargetHadWildcard) {
@@ -265,12 +268,12 @@ final class DmlParser
         }
 
         $alias = $queries->tryParseAlias(allowString: false);
-        if ($tokens->tryKeyword('PARTITION')) {
-            $partitions = $queries->parseIdentifierList();
-        }
+        $partitions = $tokens->tryKeyword('PARTITION') ? $queries->parseIdentifierList() : [];
+        $table = $tokens->locate(new NamedTable($targets[0], $alias, $partitions, indexHints: []), $tableStart);
 
         $where = $tokens->tryKeyword('WHERE') ? $this->session->expressions->parseExpression() : null;
 
+        $orderBy = [];
         if ($tokens->tryKeyword('ORDER')) {
             $tokens->expectKeyword('BY');
             $orderBy = $queries->parseOrderList();
@@ -278,7 +281,30 @@ final class DmlParser
 
         $limit = $tokens->isKeyword('LIMIT') ? $this->parseSimpleLimit() : null;
 
-        return $tokens->locate(new DeleteStatement($with, $options, $targets, $alias, $partitions, $references, $where, $orderBy, $limit, $optimizerHints), $start);
+        return $tokens->locate(new SingleTableDeleteStatement($with, $options, $table, $where, $orderBy, $limit, $optimizerHints), $start);
+    }
+
+    /**
+     * `table_references [WHERE ...]` after FROM or USING
+     *
+     * @param list<DmlOption>           $options
+     * @param non-empty-list<TableName> $targets
+     *
+     * @throws SqlSyntaxException
+     */
+    private function parseMultiTableDelete(
+        ?WithClause $with,
+        array $options,
+        array $targets,
+        ?string $optimizerHints,
+        int $start,
+    ): MultiTableDeleteStatement
+    {
+        $tokens = $this->tokens;
+        $tables = $this->session->queries->parseTableReferenceList();
+        $where = $tokens->tryKeyword('WHERE') ? $this->session->expressions->parseExpression() : null;
+
+        return $tokens->locate(new MultiTableDeleteStatement($with, $options, $targets, $tables, $where, $optimizerHints), $start);
     }
 
     /**

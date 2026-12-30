@@ -77,11 +77,15 @@ use ShipMonk\MySqlParser\Ast\Query\SetOperator;
 use ShipMonk\MySqlParser\Ast\Query\SetQuantifier;
 use ShipMonk\MySqlParser\Ast\Query\SortDirection;
 use ShipMonk\MySqlParser\Ast\Query\TableReference;
-use ShipMonk\MySqlParser\Ast\Statement\DeleteStatement;
 use ShipMonk\MySqlParser\Ast\Statement\DmlOption;
 use ShipMonk\MySqlParser\Ast\Statement\GenericStatement;
+use ShipMonk\MySqlParser\Ast\Statement\InsertAssignments;
+use ShipMonk\MySqlParser\Ast\Statement\InsertQuery;
 use ShipMonk\MySqlParser\Ast\Statement\InsertStatement;
+use ShipMonk\MySqlParser\Ast\Statement\InsertValues;
+use ShipMonk\MySqlParser\Ast\Statement\MultiTableDeleteStatement;
 use ShipMonk\MySqlParser\Ast\Statement\SelectStatement;
+use ShipMonk\MySqlParser\Ast\Statement\SingleTableDeleteStatement;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
 use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
 use ShipMonk\MySqlParser\Ast\Statement\UpdateStatement;
@@ -1052,7 +1056,7 @@ final class MySqlParserTest extends TestCase
         $reference = match (true) {
             $statement instanceof SelectStatement && $statement->query->body instanceof SelectSpecification => $statement->query->body->from[0],
             $statement instanceof UpdateStatement => $statement->tables[0],
-            $statement instanceof DeleteStatement => $statement->references[0],
+            $statement instanceof MultiTableDeleteStatement => $statement->tables[0],
             default => self::fail('unexpected statement ' . $statement::class),
         };
 
@@ -1265,26 +1269,26 @@ final class MySqlParserTest extends TestCase
 
         $insert = $parser->parseSingleStatement('INSERT IGNORE INTO db.t (a, b) VALUES (1, DEFAULT), (?, :b) ON DUPLICATE KEY UPDATE b = VALUES(b)');
         self::assertInstanceOf(InsertStatement::class, $insert);
-        self::assertFalse($insert->isReplace);
+        self::assertSame(StatementKind::Insert, $insert->kind);
         self::assertSame([DmlOption::Ignore], $insert->options);
         self::assertSame('db.t', $insert->table->getFullName());
-        self::assertNotNull($insert->columns);
-        self::assertCount(2, $insert->columns);
-        self::assertCount(2, $insert->rows);
-        self::assertNull($insert->query);
+        self::assertInstanceOf(InsertValues::class, $insert->source);
+        self::assertCount(2, $insert->source->columns);
+        self::assertCount(2, $insert->source->rows);
         self::assertCount(1, $insert->onDuplicateKeyUpdate);
         self::assertSame('b', $insert->onDuplicateKeyUpdate[0]->column->getName());
         self::assertSame('VALUES(b)', $insert->onDuplicateKeyUpdate[0]->value->getSql());
 
         $insertSelect = $parser->parseSingleStatement('INSERT INTO t SELECT * FROM u');
         self::assertInstanceOf(InsertStatement::class, $insertSelect);
-        self::assertNull($insertSelect->columns);
-        self::assertNotNull($insertSelect->query);
+        self::assertInstanceOf(InsertQuery::class, $insertSelect->source);
+        self::assertSame([], $insertSelect->source->columns);
 
         $replace = $parser->parseSingleStatement('REPLACE INTO t SET a = 1');
         self::assertInstanceOf(InsertStatement::class, $replace);
-        self::assertTrue($replace->isReplace);
-        self::assertCount(1, $replace->assignments);
+        self::assertSame(StatementKind::Replace, $replace->kind);
+        self::assertInstanceOf(InsertAssignments::class, $replace->source);
+        self::assertCount(1, $replace->source->assignments);
 
         $update = $parser->parseSingleStatement('UPDATE t SET a = a + 1, b = DEFAULT WHERE c = 1 ORDER BY d LIMIT 5');
         self::assertInstanceOf(UpdateStatement::class, $update);
@@ -1301,14 +1305,13 @@ final class MySqlParserTest extends TestCase
         self::assertNull($multiUpdate->limit);
 
         $delete = $parser->parseSingleStatement('DELETE FROM t WHERE a = 1 LIMIT 2');
-        self::assertInstanceOf(DeleteStatement::class, $delete);
-        self::assertSame('t', $delete->targets[0]->name);
-        self::assertSame([], $delete->references);
+        self::assertInstanceOf(SingleTableDeleteStatement::class, $delete);
+        self::assertSame('t', $delete->table->table->name);
 
         $multiDelete = $parser->parseSingleStatement('DELETE a, b.* FROM a JOIN b ON a.id = b.id');
-        self::assertInstanceOf(DeleteStatement::class, $multiDelete);
+        self::assertInstanceOf(MultiTableDeleteStatement::class, $multiDelete);
         self::assertCount(2, $multiDelete->targets);
-        self::assertCount(1, $multiDelete->references);
+        self::assertCount(1, $multiDelete->tables);
     }
 
     public function testWordsAreIdentifiersOrKeywordsByPosition(): void

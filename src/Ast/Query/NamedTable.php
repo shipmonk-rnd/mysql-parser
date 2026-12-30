@@ -5,7 +5,8 @@ namespace ShipMonk\MySqlParser\Ast\Query;
 use ShipMonk\MySqlParser\Ast\TableName;
 
 /**
- * `table [PARTITION (...)] [[AS] alias] [index hints]`
+ * `table [PARTITION (...)] [[AS] alias] [index hints]`.
+ * In a SingleTableDeleteStatement, the alias is before PARTITION and index hints are not valid.
  *
  * @api
  */

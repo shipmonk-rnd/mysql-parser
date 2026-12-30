@@ -34,14 +34,18 @@ use ShipMonk\MySqlParser\Ast\Expression\Expression;
 use ShipMonk\MySqlParser\Ast\Expression\Literal;
 use ShipMonk\MySqlParser\Ast\Expression\LiteralType;
 use ShipMonk\MySqlParser\Ast\Expression\PlainFunctionCall;
+use ShipMonk\MySqlParser\Ast\Query\NamedTable;
 use ShipMonk\MySqlParser\Ast\Query\QueryExpression;
 use ShipMonk\MySqlParser\Ast\Query\SelectItem;
 use ShipMonk\MySqlParser\Ast\Query\SelectSpecification;
 use ShipMonk\MySqlParser\Ast\Statement\CallStatement;
-use ShipMonk\MySqlParser\Ast\Statement\DeleteStatement;
 use ShipMonk\MySqlParser\Ast\Statement\GenericStatement;
+use ShipMonk\MySqlParser\Ast\Statement\InsertQuery;
+use ShipMonk\MySqlParser\Ast\Statement\InsertSource;
 use ShipMonk\MySqlParser\Ast\Statement\InsertStatement;
+use ShipMonk\MySqlParser\Ast\Statement\InsertValues;
 use ShipMonk\MySqlParser\Ast\Statement\SelectStatement;
+use ShipMonk\MySqlParser\Ast\Statement\SingleTableDeleteStatement;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
 use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
 use ShipMonk\MySqlParser\Ast\TableName;
@@ -661,11 +665,11 @@ final class SqlPrinterTest extends TestCase
 
         yield 'SELECT' => [new SelectStatement($query), 'Cannot print ' . SelectStatement::class . ' that the parser did not create.'];
 
-        yield 'DELETE' => [new DeleteStatement(null, [], [$table], null, [], [], null, [], null, null), 'Cannot print ' . DeleteStatement::class . ' that the parser did not create.'];
+        yield 'DELETE' => [new SingleTableDeleteStatement(null, [], new NamedTable($table, null, [], []), null, [], null, null), 'Cannot print ' . SingleTableDeleteStatement::class . ' that the parser did not create.'];
 
-        yield 'INSERT ... VALUES' => [self::createInsert($table, [[$one]], null), 'Cannot print ' . InsertStatement::class . ' that the parser did not create.'];
+        yield 'INSERT ... VALUES' => [self::createInsert($table, new InsertValues([], [[$one]], null)), 'Cannot print ' . InsertStatement::class . ' that the parser did not create.'];
 
-        yield 'INSERT ... SELECT' => [self::createInsert($table, [], $query), 'Cannot print ' . InsertStatement::class . ' that the parser did not create.'];
+        yield 'INSERT ... SELECT' => [self::createInsert($table, new InsertQuery([], $query)), 'Cannot print ' . InsertStatement::class . ' that the parser did not create.'];
 
         yield 'generic statement' => [new GenericStatement(StatementKind::Show, isChecked: false, parts: [], returnsRowset: false), 'Cannot print ' . GenericStatement::class . ' that the parser did not create.'];
 
@@ -822,16 +826,12 @@ final class SqlPrinterTest extends TestCase
         return new IndexDefinition($kind, null, $name, [$part], null, null, null, null, null, null, null);
     }
 
-    /**
-     * @param list<list<Expression>> $rows
-     */
     private static function createInsert(
         TableName $table,
-        array $rows,
-        ?QueryExpression $query,
+        InsertSource $source,
     ): InsertStatement
     {
-        return new InsertStatement(false, [], $table, [], null, $rows, [], $query, null, [], null);
+        return new InsertStatement(false, [], $table, [], $source, [], null);
     }
 
     public function testWritesColumnDefaultExpressionInParentheses(): void

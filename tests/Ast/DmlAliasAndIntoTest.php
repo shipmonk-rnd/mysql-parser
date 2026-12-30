@@ -14,8 +14,6 @@ use ShipMonk\MySqlParser\Ast\Query\IntoVariables;
 use ShipMonk\MySqlParser\Ast\Query\LockedRowsAction;
 use ShipMonk\MySqlParser\Ast\Query\LockingClause;
 use ShipMonk\MySqlParser\Ast\Query\LockStrength;
-use ShipMonk\MySqlParser\Ast\Statement\DeleteStatement;
-use ShipMonk\MySqlParser\Ast\Statement\InsertStatement;
 use ShipMonk\MySqlParser\Ast\Statement\SelectStatement;
 use ShipMonk\MySqlParser\Ast\TableName;
 use ShipMonk\MySqlParserTests\TestParser;
@@ -23,41 +21,6 @@ use function array_map;
 
 final class DmlAliasAndIntoTest extends TestCase
 {
-
-    public function testDeleteKeepsAliasAndPartitions(): void
-    {
-        $delete = self::parseDelete('DELETE FROM s.t AS old PARTITION (p0, `p 1`) WHERE old.a = 1');
-        self::assertSame('s.t', $delete->targets[0]->getFullName());
-        self::assertSame('old', $delete->alias);
-        self::assertSame(['p0', 'p 1'], $delete->partitions);
-
-        $implicitAlias = self::parseDelete('DELETE FROM t old');
-        self::assertSame('old', $implicitAlias->alias);
-        self::assertSame([], $implicitAlias->partitions);
-
-        $plain = self::parseDelete('DELETE FROM t WHERE a = 1');
-        self::assertNull($plain->alias);
-        self::assertSame([], $plain->partitions);
-
-        $multiTable = self::parseDelete('DELETE FROM x USING t AS x JOIN u ON u.id = x.id');
-        self::assertNull($multiTable->alias);
-        self::assertCount(1, $multiTable->references);
-    }
-
-    public function testInsertKeepsRowAlias(): void
-    {
-        $insert = self::parseInsert('INSERT INTO t (a, b) VALUES (1, 2) AS new (x, `y z`) ON DUPLICATE KEY UPDATE b = x');
-        self::assertNotNull($insert->rowAlias);
-        self::assertSame('new', $insert->rowAlias->name);
-        self::assertSame(['x', 'y z'], $insert->rowAlias->columns);
-        self::assertSame('AS new (x, `y z`)', $insert->rowAlias->getSql());
-
-        $set = self::parseInsert('INSERT INTO t SET a = 1 AS new');
-        self::assertSame('new', $set->rowAlias?->name);
-        self::assertSame([], $set->rowAlias->columns);
-
-        self::assertNull(self::parseInsert('INSERT INTO t VALUES (1)')->rowAlias);
-    }
 
     public function testIntoVariables(): void
     {
@@ -171,22 +134,6 @@ final class DmlAliasAndIntoTest extends TestCase
         $wildcard = TestParser::create()->parseSingleStatement('SELECT * FROM t FOR UPDATE OF s.t.*, u . *')->find(LockingClause::class)[0];
         self::assertSame(['s.t', 'u'], array_map(static fn (TableName $table): string => $table->getFullName(), $wildcard->tables));
         self::assertSame(['s.t', 'u'], array_map(static fn (TableName $table): string => $table->getSql(), $wildcard->tables));
-    }
-
-    private static function parseDelete(string $sql): DeleteStatement
-    {
-        $statement = TestParser::create()->parseSingleStatement($sql);
-        self::assertInstanceOf(DeleteStatement::class, $statement);
-
-        return $statement;
-    }
-
-    private static function parseInsert(string $sql): InsertStatement
-    {
-        $statement = TestParser::create()->parseSingleStatement($sql);
-        self::assertInstanceOf(InsertStatement::class, $statement);
-
-        return $statement;
     }
 
     private static function parseInto(string $sql): IntoClause

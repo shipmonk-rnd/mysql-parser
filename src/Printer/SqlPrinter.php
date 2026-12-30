@@ -57,6 +57,7 @@ use ShipMonk\MySqlParser\Ast\Expression\UnaryOperation;
 use ShipMonk\MySqlParser\Ast\Expression\UnaryOperator;
 use ShipMonk\MySqlParser\Ast\Node;
 use ShipMonk\MySqlParser\Ast\ObjectName;
+use ShipMonk\MySqlParser\Ast\Statement\InsertQuery;
 use ShipMonk\MySqlParser\Ast\Statement\InsertStatement;
 use ShipMonk\MySqlParser\Ast\Statement\SelectStatement;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
@@ -187,7 +188,7 @@ final class SqlPrinter
             $statement instanceof RenameTableStatement => $this->printRenameTable($statement),
             $statement instanceof TruncateTableStatement => 'TRUNCATE TABLE ' . $this->printObjectName($statement->table),
             $statement instanceof SelectStatement => $this->printSource($statement, breakClauses: true),
-            $statement instanceof InsertStatement && $statement->query !== null => $this->printSource($statement, breakClauses: true),
+            $statement instanceof InsertStatement && $statement->source instanceof InsertQuery => $this->printSource($statement, breakClauses: true),
             default => $this->printSource($statement, breakClauses: false),
         };
     }
