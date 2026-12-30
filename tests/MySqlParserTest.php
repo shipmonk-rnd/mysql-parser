@@ -1127,6 +1127,8 @@ final class MySqlParserTest extends TestCase
         yield ['SELECT ' . self::nest('1', '((SELECT %s) + 1)', 24)];
         yield ['SELECT ' . self::nest('1', 'a IN ((SELECT %s) + 1)', 24)];
         yield ['SELECT ' . self::nest('1', 'INTERVAL(%s) DAY + 1', 24)];
+        yield ['SELECT ' . self::nest('1', 'ADDDATE(a, INTERVAL %s DAY + 1)', 24)];
+        yield ['SELECT ' . self::nest('1', 'INTERVAL(%s, 1) + 1', 24)];
     }
 
     #[DataProvider('provideDeeplyNestedErrors')]

@@ -258,6 +258,13 @@ final class ExpressionParser
      */
     private array $parenthesizedResults = [];
 
+    /**
+     * Results of parseIntervalValue() by token position: ADDDATE reads the interval again when `+` follows it.
+     *
+     * @var array<int, array{IntervalExpression, int}>
+     */
+    private array $intervalResults = [];
+
     public function __construct(
         private readonly ParserSession $session,
     )
@@ -995,7 +1002,8 @@ final class ExpressionParser
     }
 
     /**
-     * The function `INTERVAL(expr, expr, ...)` or the date addition `INTERVAL expr unit + expr`
+     * The function `INTERVAL(expr, expr, ...)` or the date addition `INTERVAL expr unit + expr`.
+     * The right operand of the date addition is a full expression, but it ends before AND, OR and XOR.
      *
      * @throws SqlSyntaxException
      */
@@ -1014,7 +1022,7 @@ final class ExpressionParser
 
         $interval = $this->parseIntervalValue();
         $tokens->expectSymbol('+');
-        $right = $this->parseSimpleExpression();
+        $right = $this->parseNotLevel();
 
         return $tokens->locate(new BinaryOperation($interval, BinaryOperator::Plus, $right, '+'), $start);
     }
@@ -1109,6 +1117,13 @@ final class ExpressionParser
     public function parseIntervalValue(): IntervalExpression
     {
         $start = $this->tokens->getPosition();
+        $result = $this->intervalResults[$start] ?? null;
+        if ($result !== null) {
+            $this->tokens->rewind($result[1]);
+
+            return $result[0];
+        }
+
         $this->tokens->expectKeyword('INTERVAL');
         $value = $this->parseExpression();
         $unit = $this->tokens->tryKeywordOf(IntervalUnit::class);
@@ -1116,7 +1131,10 @@ final class ExpressionParser
             throw $this->tokens->error('expected interval unit');
         }
 
-        return $this->tokens->locate(new IntervalExpression($value, $unit), $start);
+        $interval = $this->tokens->locate(new IntervalExpression($value, $unit), $start);
+        $this->intervalResults[$start] = [$interval, $this->tokens->getPosition()];
+
+        return $interval;
     }
 
     /**
@@ -1513,14 +1531,23 @@ final class ExpressionParser
 
     /**
      * The interval argument of ADDDATE, SUBDATE, DATE_ADD and DATE_SUB.
-     * ADDDATE(expr, INTERVAL(a, b)) passes the result of the INTERVAL function.
+     * In ADDDATE and SUBDATE, it can also be an expression that starts with INTERVAL: `INTERVAL(a, b)` or `INTERVAL 1 DAY + a`.
      *
      * @throws SqlSyntaxException
      */
-    private function parseIntervalArgument(bool $functionAllowed): Expression
+    private function parseIntervalArgument(bool $expressionAllowed): Expression
     {
-        if (!$functionAllowed || !$this->isIntervalFunction()) {
+        if (!$expressionAllowed) {
             return $this->parseIntervalValue();
+        }
+
+        if (!$this->isIntervalFunction()) {
+            $position = $this->tokens->getPosition();
+            $interval = $this->parseIntervalValue();
+            if (!$this->tokens->isSymbol('+')) {
+                return $interval;
+            }
+            $this->tokens->rewind($position);
         }
 
         return $this->parseExpression();

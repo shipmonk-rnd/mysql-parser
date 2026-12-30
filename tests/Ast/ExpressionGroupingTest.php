@@ -34,6 +34,13 @@ final class ExpressionGroupingTest extends TestCase
     {
         yield 'INTERVAL function before *' => ['1 + INTERVAL(1, 1, 2) * 2', '(1 + (INTERVAL(1, 1, 2) * 2))', '((1 + INTERVAL(1, 1, 2)) * 2)'];
         yield 'INTERVAL function before ^' => ['10 - INTERVAL(1, 1) ^ 3', '(10 - (INTERVAL(1, 1) ^ 3))', '((10 - INTERVAL(1, 1)) ^ 3)'];
+        yield 'comparison after a date interval' => ["INTERVAL 1 DAY + '2020-01-01' = '2020-01-02'", "(INTERVAL 1 DAY + ('2020-01-01' = '2020-01-02'))", "((INTERVAL 1 DAY + '2020-01-01') = '2020-01-02')"];
+        yield 'arithmetic after a date interval' => ['INTERVAL 1 DAY + 20200101 + 1', '(INTERVAL 1 DAY + (20200101 + 1))', '((INTERVAL 1 DAY + 20200101) + 1)'];
+        yield 'IS after a date interval' => ['INTERVAL 1 DAY + 20200101 IS NULL', '(INTERVAL 1 DAY + (20200101 IS NULL))', '((INTERVAL 1 DAY + 20200101) IS NULL)'];
+        yield 'two IS after a date interval' => ['INTERVAL 1 DAY + 20200101 IS TRUE IS NOT TRUE', '((INTERVAL 1 DAY + (20200101 IS TRUE)) IS NOT TRUE)', '(INTERVAL 1 DAY + ((20200101 IS TRUE) IS NOT TRUE))'];
+        yield 'NOT after a date interval' => ['INTERVAL 1 DAY + NOT 1 IS NULL', '(INTERVAL 1 DAY + (NOT (1 IS NULL)))', '((INTERVAL 1 DAY + (NOT 1)) IS NULL)'];
+        yield 'AND after a date interval' => ['INTERVAL 1 DAY + 20200101 AND 1', '((INTERVAL 1 DAY + 20200101) AND 1)', '(INTERVAL 1 DAY + (20200101 AND 1))'];
+        yield 'operator before a date interval' => ['2 * INTERVAL 1 DAY + 20200101 + 1', '(2 * (INTERVAL 1 DAY + (20200101 + 1)))', '((2 * (INTERVAL 1 DAY + 20200101)) + 1)'];
         yield 'date interval before *' => ['2 * INTERVAL 1 DAY + 20200101', '(2 * (INTERVAL 1 DAY + 20200101))', '(2 * 20200101)'];
         yield 'date interval with parentheses' => ["'2020-01-01' + INTERVAL (1) DAY", "('2020-01-01' + INTERVAL (1) DAY)", "'2020-01-01'"];
         yield 'date interval that starts with parentheses' => ["'2020-01-01' + INTERVAL (1) + 1 DAY", "('2020-01-01' + INTERVAL ((1) + 1) DAY)", "('2020-01-01' + INTERVAL 1 DAY)"];
