@@ -910,7 +910,7 @@ final class MySqlParserTest extends TestCase
         $createIndex = $parser->parseSingleStatement('CREATE UNIQUE INDEX idx USING HASH ON db.t (a, b(5) DESC) COMMENT \'c\' LOCK=none ALGORITHM=inplace');
         self::assertInstanceOf(CreateIndexStatement::class, $createIndex);
         self::assertSame(IndexKind::Unique, $createIndex->indexKind);
-        self::assertSame('idx', $createIndex->index);
+        self::assertSame('idx', $createIndex->indexName);
         self::assertSame(IndexType::Hash, $createIndex->type);
         self::assertSame('c', $createIndex->comment);
         self::assertSame(['a', 'b'], array_map(static fn (IndexPart $part): ?string => $part->column, $createIndex->parts));
@@ -920,7 +920,7 @@ final class MySqlParserTest extends TestCase
 
         $dropIndex = $parser->parseSingleStatement('DROP INDEX idx ON t ALGORITHM=INPLACE');
         self::assertInstanceOf(DropIndexStatement::class, $dropIndex);
-        self::assertSame('idx', $dropIndex->index);
+        self::assertSame('idx', $dropIndex->indexName);
         self::assertSame(AlterAlgorithm::Inplace, $dropIndex->algorithm);
         self::assertNull($dropIndex->lock);
         self::assertFalse($dropIndex->isInplaceWithoutLock());

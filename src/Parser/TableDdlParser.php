@@ -435,13 +435,7 @@ final class TableDdlParser
                 $constraintName,
                 $name,
                 $parts,
-                $options['type'],
-                $options['keyBlockSize'],
-                $options['comment'],
-                $options['visible'],
-                $options['parser'],
-                $options['engineAttribute'],
-                $options['secondaryEngineAttribute'],
+                ...$options,
             ),
             $start,
         );
@@ -482,6 +476,8 @@ final class TableDdlParser
     }
 
     /**
+     * The keys are the names of the constructor parameters of IndexDefinition and CreateIndexStatement.
+     *
      * @param IndexType|null $type type before the index parts; a type in the options overrides it
      * @return array{type: IndexType|null, keyBlockSize: string|null, comment: string|null, visible: bool|null, parser: string|null, engineAttribute: string|null, secondaryEngineAttribute: string|null}
      *
@@ -1874,15 +1870,9 @@ final class TableDdlParser
                 $name,
                 $table,
                 $parts,
-                $options['type'],
-                $options['keyBlockSize'],
-                $options['comment'],
-                $options['visible'],
-                $options['parser'],
-                $options['engineAttribute'],
-                $options['secondaryEngineAttribute'],
-                $algorithm,
-                $lock,
+                ...$options,
+                algorithm: $algorithm,
+                lock: $lock,
             ),
             $start,
         );

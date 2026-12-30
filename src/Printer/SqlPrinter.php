@@ -676,7 +676,7 @@ final class SqlPrinter
             throw new LogicException('CREATE INDEX cannot create a primary key.');
         }
 
-        $result = 'CREATE ' . $this->printIndexHead($statement->indexKind, $statement->index)
+        $result = 'CREATE ' . $this->printIndexHead($statement->indexKind, $statement->indexName)
             . ' ON ' . $this->printObjectName($statement->table)
             . ' ' . $this->printIndexTail($statement);
 
@@ -692,7 +692,7 @@ final class SqlPrinter
 
     private function printDropIndex(DropIndexStatement $statement): string
     {
-        $result = 'DROP INDEX ' . $this->printName($statement->index) . ' ON ' . $this->printObjectName($statement->table);
+        $result = 'DROP INDEX ' . $this->printName($statement->indexName) . ' ON ' . $this->printObjectName($statement->table);
 
         if ($statement->algorithm !== null) {
             $result .= ' ALGORITHM ' . $statement->algorithm->value;

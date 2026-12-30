@@ -13,7 +13,7 @@ final class DropIndexStatement extends Statement
 {
 
     public function __construct(
-        public readonly string $index,
+        public readonly string $indexName,
         public readonly TableName $table,
         public readonly ?AlterAlgorithm $algorithm,
         public readonly ?AlterLock $lock,

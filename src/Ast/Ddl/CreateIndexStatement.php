@@ -17,13 +17,12 @@ final class CreateIndexStatement extends Statement
 
     /**
      * @param IndexKind                 $indexKind every kind except PrimaryKey
-     * @param string                    $index     name of the index
      * @param non-empty-list<IndexPart> $parts
      * @param bool|null                 $visible   true for VISIBLE, false for INVISIBLE, null when not given
      */
     public function __construct(
         public readonly IndexKind $indexKind,
-        public readonly string $index,
+        public readonly string $indexName,
         public readonly TableName $table,
         public readonly array $parts,
         public readonly ?IndexType $type,
