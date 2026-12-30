@@ -47,6 +47,7 @@ use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CheckDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\ColumnDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\ColumnFormat;
+use ShipMonk\MySqlParser\Ast\Ddl\ColumnNullability;
 use ShipMonk\MySqlParser\Ast\Ddl\ColumnStorage;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateIndexStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateTableAsQuery;
@@ -56,7 +57,6 @@ use ShipMonk\MySqlParser\Ast\Ddl\DropBehavior;
 use ShipMonk\MySqlParser\Ast\Ddl\DropIndexStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\DropTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\DuplicateHandling;
-use ShipMonk\MySqlParser\Ast\Ddl\ForeignKeyColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\ForeignKeyDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\GeneratedColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\GeneratedColumnStorage;
@@ -64,6 +64,7 @@ use ShipMonk\MySqlParser\Ast\Ddl\IndexDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexKind;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexPart;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexType;
+use ShipMonk\MySqlParser\Ast\Ddl\KeyColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Partition\HashPartitioning;
 use ShipMonk\MySqlParser\Ast\Ddl\Partition\KeyPartitioning;
 use ShipMonk\MySqlParser\Ast\Ddl\Partition\ListPartitioning;
@@ -97,7 +98,10 @@ use ShipMonk\MySqlParser\Ast\Query\SortDirection;
 use ShipMonk\MySqlParser\Lexer\TokenType;
 use ShipMonk\MySqlParser\SqlSyntaxException;
 use function array_column;
+use function array_filter;
 use function array_pop;
+use function array_reverse;
+use function array_values;
 use function assert;
 use function implode;
 use function preg_match;
@@ -359,7 +363,7 @@ final class TableDdlParser
                     $length = $tokens->expectUnsignedInteger('length');
                     $tokens->expectSymbol(')');
                 }
-                $columns[] = $tokens->locate(new ForeignKeyColumn($column, $length, $tokens->tryKeywordOf(SortDirection::class)), $columnStart);
+                $columns[] = $tokens->locate(new KeyColumn($column, $length, $tokens->tryKeywordOf(SortDirection::class)), $columnStart);
             } while ($tokens->trySymbol(','));
             $tokens->expectSymbol(')');
             $reference = $this->parseReference();
@@ -630,10 +634,8 @@ final class TableDdlParser
         $name = $tokens->expectIdentifier('column name');
         $type = $dataTypes->parseDataType();
 
-        $nullable = null;
-        $hasNull = false;
-        $default = null;
-        $defaultExpression = null;
+        $nullability = null;
+        $defaults = [];
         $onUpdate = null;
         $autoIncrement = false;
         $serialDefaultValue = false;
@@ -683,14 +685,13 @@ final class TableDdlParser
             switch ($keyword) {
                 case 'NULL':
                     $tokens->next();
-                    $nullable = true;
-                    $hasNull = true;
+                    $nullability = ColumnNullability::Null;
                     continue 2;
 
                 case 'NOT':
                     if ($tokens->isKeyword('NULL', 1)) {
                         $tokens->skip(2);
-                        $nullable = false;
+                        $nullability = $nullability === null || $nullability === ColumnNullability::NotNull ? ColumnNullability::NotNull : ColumnNullability::OverriddenNull;
                         continue 2;
                     }
                     if ($tokens->isKeyword('SECONDARY', 1)) {
@@ -718,13 +719,7 @@ final class TableDdlParser
 
                 case 'DEFAULT':
                     $tokens->next();
-                    $value = $this->parseDefaultValue();
-                    if ($value instanceof Parenthesized) {
-                        $defaultExpression = $value;
-                    }
-                    // DEFAULT NULL removes a literal, but it does not remove an expression
-                    $isNull = $value instanceof Literal && $value->type === LiteralType::Null;
-                    $default = $isNull && $defaultExpression !== null ? $defaultExpression : $value;
+                    $defaults[] = $this->parseDefaultValue();
                     continue 2;
 
                 case 'ON':
@@ -738,14 +733,14 @@ final class TableDdlParser
                 case 'AUTO_INCREMENT':
                     $tokens->next();
                     $autoIncrement = true;
-                    $nullable = $nullable === null ? null : false;
+                    $nullability = $nullability === ColumnNullability::Null ? ColumnNullability::OverriddenNull : $nullability;
                     continue 2;
 
                 case 'SERIAL':
                     $tokens->next();
                     $tokens->expectKeywords('DEFAULT', 'VALUE');
                     $serialDefaultValue = true;
-                    $nullable = $nullable === null ? null : false;
+                    $nullability = $nullability === ColumnNullability::Null ? ColumnNullability::OverriddenNull : $nullability;
                     continue 2;
 
                 case 'PRIMARY':
@@ -830,17 +825,15 @@ final class TableDdlParser
 
         $reference = $referenceAllowed && $tokens->isKeyword('REFERENCES') ? $this->parseReference() : null;
 
-        if ($primaryKey && $hasNull) {
-            // the server rejects a primary key with NULL, also when NOT NULL follows
-            $nullable = true;
-        }
+        $default = $this->findEffectiveDefault($defaults);
 
         return $tokens->locate(
             new ColumnDefinition(
                 $name,
                 $type,
-                $nullable,
+                $nullability,
                 $default,
+                array_values(array_filter($defaults, static fn (Expression $value): bool => $value !== $default)),
                 $onUpdate,
                 $autoIncrement,
                 $serialDefaultValue,
@@ -861,6 +854,27 @@ final class TableDdlParser
             ),
             $start,
         );
+    }
+
+    /**
+     * The last value wins, but DEFAULT NULL does not override an expression
+     *
+     * @param list<Expression> $defaults
+     */
+    private function findEffectiveDefault(array $defaults): ?Expression
+    {
+        $last = array_pop($defaults);
+        if (!$last instanceof Literal || $last->type !== LiteralType::Null) {
+            return $last;
+        }
+
+        foreach (array_reverse($defaults) as $value) {
+            if ($value instanceof Parenthesized) {
+                return $value;
+            }
+        }
+
+        return $last;
     }
 
     private function withEnforcement(
@@ -1118,6 +1132,7 @@ final class TableDdlParser
                     $tokens->rewind($position);
                     throw $tokens->error('expected size, a number or a number with K, M or G');
                 }
+                $kind = preg_match('~^\d*[KMG]$~Di', $size) === 1 ? TableOptionValueKind::Number : TableOptionValueKind::Name;
 
                 return $tokens->locate(new TableOption($name, $size, $kind, []), $start);
 
@@ -1132,7 +1147,6 @@ final class TableDdlParser
      * @return array{string, TableOptionValueKind}
      *
      * @throws SqlSyntaxException
-                $kind = preg_match('~^\d*[KMG]$~Di', $size) === 1 ? TableOptionValueKind::Number : TableOptionValueKind::Name;
      */
     private function parseNameOrString(string $what): array
     {

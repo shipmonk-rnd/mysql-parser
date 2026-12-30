@@ -6,19 +6,19 @@ use ShipMonk\MySqlParser\Ast\Node;
 use ShipMonk\MySqlParser\Ast\Query\SortDirection;
 
 /**
- * Column of a foreign key: `name[(length)] [ASC | DESC]`. The server uses the direction for the index that it creates for the foreign key.
+ * Column of a key: `name[(prefix length)] [ASC | DESC]`. The server uses the direction for the index that it creates for a foreign key.
  *
  * @api
  */
-final class ForeignKeyColumn extends Node
+final class KeyColumn extends Node
 {
 
     /**
-     * @param string|null $length prefix length. The grammar accepts it, but the server does not create a foreign key with it.
+     * @param string|null $prefixLength digits as written. The grammar of a foreign key accepts it, but the server does not create a foreign key with it.
      */
     public function __construct(
         public readonly string $name,
-        public readonly ?string $length,
+        public readonly ?string $prefixLength,
         public readonly ?SortDirection $direction,
     )
     {

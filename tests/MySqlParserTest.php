@@ -33,6 +33,7 @@ use ShipMonk\MySqlParser\Ast\Ddl\AlterLock;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CheckDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\ColumnDefinition;
+use ShipMonk\MySqlParser\Ast\Ddl\ColumnNullability;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateIndexStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateTableLikeStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateTableStatement;
@@ -548,7 +549,7 @@ final class MySqlParserTest extends TestCase
         self::assertSame('note', $addNote->column->name);
         self::assertSame('VARCHAR', $addNote->column->type->name);
         self::assertSame(['255'], $addNote->column->type->parameters);
-        self::assertFalse($addNote->column->nullable);
+        self::assertFalse($addNote->column->isNullable());
         self::assertInstanceOf(Literal::class, $addNote->column->default);
         self::assertSame('', $addNote->column->default->value);
         self::assertSame("it's a note", $addNote->column->comment);
@@ -560,7 +561,7 @@ final class MySqlParserTest extends TestCase
         self::assertSame('DECIMAL', $addTotal->column->type->name);
         self::assertSame(['10', '2'], $addTotal->column->type->parameters);
         self::assertTrue($addTotal->column->type->isUnsigned());
-        self::assertTrue($addTotal->column->nullable);
+        self::assertTrue($addTotal->column->isNullable());
         self::assertNull($addTotal->column->default);
         self::assertNotNull($addTotal->position);
         self::assertTrue($addTotal->position->isFirst());
@@ -727,7 +728,7 @@ final class MySqlParserTest extends TestCase
         self::assertSame('BIGINT', $id->type->name);
         self::assertSame([DataTypeAttribute::Unsigned], $id->type->attributes);
         self::assertTrue($id->autoIncrement);
-        self::assertFalse($id->nullable);
+        self::assertSame(ColumnNullability::NotNull, $id->nullability);
         self::assertFalse($id->hasDefault());
         self::assertTrue($name->hasDefault());
 
@@ -737,7 +738,7 @@ final class MySqlParserTest extends TestCase
 
         self::assertSame('utf8mb4', $name->type->charset);
         self::assertSame('utf8mb4_bin', $name->collation);
-        self::assertNull($name->nullable);
+        self::assertNull($name->nullability);
         self::assertInstanceOf(Literal::class, $name->default);
         self::assertSame(LiteralType::Null, $name->default->type);
 

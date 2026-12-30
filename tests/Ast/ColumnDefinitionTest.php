@@ -6,9 +6,14 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ShipMonk\MySqlParser\Ast\DataType;
 use ShipMonk\MySqlParser\Ast\Ddl\ColumnDefinition;
+use ShipMonk\MySqlParser\Ast\Ddl\ColumnNullability;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateTableStatement;
+use ShipMonk\MySqlParser\Ast\Expression\Expression;
+use ShipMonk\MySqlParser\Ast\Expression\Placeholder;
 use ShipMonk\MySqlParser\Printer\SqlPrinter;
 use ShipMonk\MySqlParserTests\TestParser;
+use function array_map;
+use function implode;
 
 final class ColumnDefinitionTest extends TestCase
 {
@@ -36,55 +41,108 @@ final class ColumnDefinitionTest extends TestCase
     }
 
     #[DataProvider('provideNullability')]
-    public function testLastClauseDecidesAboutNull(
-        string $clauses,
-        ?bool $isNullable,
-        string $printedClauses,
+    public function testNullability(
+        string $definition,
+        ?ColumnNullability $nullability,
+        bool $isNullable,
+        string $printed,
     ): void
     {
-        $column = self::parseColumn("a INT {$clauses}");
+        $column = self::parseColumn("a {$definition}");
 
-        self::assertSame($isNullable, $column->nullable);
-        self::assertSame("a INT {$printedClauses}", (new SqlPrinter())->printColumnDefinition($column));
+        self::assertSame($nullability, $column->nullability);
+        self::assertSame($isNullable, $column->isNullable());
+        self::assertSame("a {$printed}", (new SqlPrinter())->printColumnDefinition($column));
     }
 
     /**
-     * @return iterable<string, array{string, bool|null, string}>
+     * @return iterable<string, array{string, ColumnNullability|null, bool, string}>
      */
     public static function provideNullability(): iterable
     {
-        yield 'only AUTO_INCREMENT' => ['AUTO_INCREMENT', null, 'AUTO_INCREMENT'];
-        yield 'NOT NULL after NULL' => ['NULL NOT NULL', false, 'NOT NULL'];
-        yield 'NULL after NOT NULL' => ['NOT NULL NULL', true, 'NULL'];
-        yield 'AUTO_INCREMENT after NULL' => ['NULL AUTO_INCREMENT UNIQUE', false, 'NOT NULL AUTO_INCREMENT UNIQUE'];
-        yield 'NULL after AUTO_INCREMENT' => ['AUTO_INCREMENT UNIQUE NULL', true, 'AUTO_INCREMENT NULL UNIQUE'];
-        yield 'SERIAL DEFAULT VALUE after NULL' => ['NULL SERIAL DEFAULT VALUE', false, 'NOT NULL SERIAL DEFAULT VALUE'];
-        yield 'NULL after SERIAL DEFAULT VALUE' => ['SERIAL DEFAULT VALUE NULL', true, 'SERIAL DEFAULT VALUE NULL'];
-        yield 'NOT NULL after NULL in a primary key' => ['NULL NOT NULL PRIMARY KEY', true, 'NULL PRIMARY KEY'];
-        yield 'AUTO_INCREMENT after NULL in a primary key' => ['KEY NULL AUTO_INCREMENT', true, 'AUTO_INCREMENT NULL PRIMARY KEY'];
-    }
+        $unchanged = [
+            'INT' => [null, true],
+            'INT NULL' => [ColumnNullability::Null, true],
+            'INT NOT NULL' => [ColumnNullability::NotNull, false],
+            'INT NULL NOT NULL' => [ColumnNullability::OverriddenNull, false],
+            'INT AUTO_INCREMENT' => [null, false],
+            'INT AUTO_INCREMENT NULL' => [ColumnNullability::Null, true],
+            'INT NULL AUTO_INCREMENT' => [ColumnNullability::OverriddenNull, false],
+            'INT NOT NULL AUTO_INCREMENT' => [ColumnNullability::NotNull, false],
+            'INT SERIAL DEFAULT VALUE' => [null, false],
+            'INT SERIAL DEFAULT VALUE NULL' => [ColumnNullability::Null, true],
+            'INT NULL SERIAL DEFAULT VALUE' => [ColumnNullability::OverriddenNull, false],
+            'INT PRIMARY KEY' => [null, false],
+            'INT NULL NOT NULL PRIMARY KEY' => [ColumnNullability::OverriddenNull, false],
+            'SERIAL' => [null, false],
+            'SERIAL NULL' => [ColumnNullability::Null, true],
+        ];
+        foreach ($unchanged as $definition => [$nullability, $isNullable]) {
+            yield $definition => [$definition, $nullability, $isNullable, $definition];
+        }
 
-    #[DataProvider('provideRepeatedDefaults')]
-    public function testLastDefaultWins(
-        string $clauses,
-        string $expected,
-    ): void
-    {
-        self::assertSame("a INT DEFAULT {$expected}", (new SqlPrinter())->printColumnDefinition(self::parseColumn("a INT {$clauses}")));
+        $changed = [
+            'INT NOT NULL NULL' => [ColumnNullability::Null, true, 'INT NULL'],
+            'INT NULL NOT NULL NULL' => [ColumnNullability::Null, true, 'INT NULL'],
+            'INT NULL NOT NULL NOT NULL' => [ColumnNullability::OverriddenNull, false, 'INT NULL NOT NULL'],
+            'INT AUTO_INCREMENT NOT NULL' => [ColumnNullability::NotNull, false, 'INT NOT NULL AUTO_INCREMENT'],
+            'INT AUTO_INCREMENT NULL NOT NULL' => [ColumnNullability::OverriddenNull, false, 'INT NULL AUTO_INCREMENT'],
+        ];
+        foreach ($changed as $definition => [$nullability, $isNullable, $printed]) {
+            yield $definition => [$definition, $nullability, $isNullable, $printed];
+        }
     }
 
     /**
-     * @return iterable<array{string, string}>
+     * @param list<string> $overridden
+     */
+    #[DataProvider('provideRepeatedDefaults')]
+    public function testRepeatedDefault(
+        string $clauses,
+        string $default,
+        array $overridden,
+    ): void
+    {
+        $column = self::parseColumn("a INT {$clauses}");
+        $printed = (new SqlPrinter())->printColumnDefinition($column);
+
+        self::assertSame($default, $column->default?->getSql());
+        self::assertSame($overridden, array_map(static fn (Expression $value): string => $value->getSql(), $column->overriddenDefaults));
+        self::assertSame('a INT DEFAULT ' . implode(' DEFAULT ', [...$overridden, $default]), $printed);
+        self::assertSame($printed, (new SqlPrinter())->printColumnDefinition(self::parseColumn($printed)));
+    }
+
+    /**
+     * @return iterable<array{string, string, list<string>}>
      */
     public static function provideRepeatedDefaults(): iterable
     {
-        yield ['DEFAULT 1 DEFAULT 2', '2'];
-        yield ['DEFAULT 1 DEFAULT NULL', 'NULL'];
-        yield ['DEFAULT NULL DEFAULT 1', '1'];
-        yield ['DEFAULT (1) DEFAULT (2)', '(2)'];
-        yield ['DEFAULT NULL DEFAULT (1)', '(1)'];
-        yield ['DEFAULT (1) DEFAULT NULL', '(1)'];
-        yield ['DEFAULT (1) DEFAULT 2 DEFAULT NULL', '(1)'];
+        yield ['DEFAULT 1', '1', []];
+        yield ['DEFAULT 1 DEFAULT 2', '2', ['1']];
+        yield ['DEFAULT 1 DEFAULT NULL', 'NULL', ['1']];
+        yield ['DEFAULT NULL DEFAULT 1', '1', ['NULL']];
+        yield ['DEFAULT (1) DEFAULT 2', '2', ['(1)']];
+        yield ['DEFAULT 2 DEFAULT (1)', '(1)', ['2']];
+        yield ['DEFAULT (1) DEFAULT (2)', '(2)', ['(1)']];
+        yield ['DEFAULT NULL DEFAULT (1)', '(1)', ['NULL']];
+        yield ['DEFAULT (1) DEFAULT NULL', '(1)', ['NULL']];
+        yield ['DEFAULT (1) DEFAULT (2) DEFAULT NULL', '(2)', ['(1)', 'NULL']];
+        yield ['DEFAULT (1) DEFAULT 2 DEFAULT NULL', '(1)', ['2', 'NULL']];
+    }
+
+    public function testFindReturnsPartsOfEachDefault(): void
+    {
+        self::assertCount(2, self::parseColumn('a INT DEFAULT (?) DEFAULT (?)')->find(Placeholder::class));
+    }
+
+    public function testEnumAndSetMembers(): void
+    {
+        $enum = self::parseColumn("a ENUM('x', X'41', 0x42, b'01000011', 0b01000100)");
+        $set = self::parseColumn("a SET(0x43, 'y')");
+
+        self::assertSame(['x', "X'41'", '0x42', "b'01000011'", '0b01000100'], $enum->type->getValueTexts());
+        self::assertSame("a ENUM('x', X'41', 0x42, b'01000011', 0b01000100)", (new SqlPrinter())->printColumnDefinition($enum));
+        self::assertSame("a SET(0x43, 'y')", (new SqlPrinter())->printColumnDefinition($set));
     }
 
     /**
@@ -101,8 +159,9 @@ final class ColumnDefinitionTest extends TestCase
         $column = new ColumnDefinition(
             name: 'a',
             type: new DataType('INT', [], values: [], attributes: [], charset: null),
-            nullable: null,
+            nullability: null,
             default: $value,
+            overriddenDefaults: [],
             onUpdate: null,
             autoIncrement: false,
             serialDefaultValue: false,

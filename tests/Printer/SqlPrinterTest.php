@@ -808,8 +808,9 @@ final class SqlPrinterTest extends TestCase
         return new ColumnDefinition(
             name: 'g',
             type: new DataType('INT', [], values: [], attributes: [], charset: null),
-            nullable: null,
+            nullability: null,
             default: null,
+            overriddenDefaults: [],
             onUpdate: null,
             autoIncrement: false,
             serialDefaultValue: false,

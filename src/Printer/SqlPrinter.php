@@ -32,16 +32,17 @@ use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetColumnVisibility;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CheckDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\ColumnDefinition;
+use ShipMonk\MySqlParser\Ast\Ddl\ColumnNullability;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateIndexStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateTableLikeStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\DropIndexStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\DropTableStatement;
-use ShipMonk\MySqlParser\Ast\Ddl\ForeignKeyColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\ForeignKeyDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexKind;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexPart;
+use ShipMonk\MySqlParser\Ast\Ddl\KeyColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\ReferenceDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\RemovePartitioning;
 use ShipMonk\MySqlParser\Ast\Ddl\RenameTableStatement;
@@ -345,7 +346,6 @@ final class SqlPrinter
         return $this->withOptionsOf($column)->printColumn($column);
     }
 
-    private function printColumn(ColumnDefinition $column): string
     /**
      * Column definition of CHANGE COLUMN and MODIFY COLUMN
      */
@@ -358,6 +358,7 @@ final class SqlPrinter
         return $this->printColumnDefinition($column);
     }
 
+    private function printColumn(ColumnDefinition $column): string
     {
         $result = $this->printName($column->name) . ' ' . $this->printDataType($column->type);
 
@@ -376,17 +377,24 @@ final class SqlPrinter
         }
 
         // AUTO_INCREMENT and SERIAL DEFAULT VALUE make the column NOT NULL, unless NULL follows
-        $isNullLast = $column->nullable === true && ($column->autoIncrement || $column->serialDefaultValue);
-        if ($column->nullable !== null && !$isNullLast) {
-            $result .= $column->nullable ? ' NULL' : ' NOT NULL';
+        $hasImpliedNotNull = $column->autoIncrement || $column->serialDefaultValue;
+        $isNullLast = $column->nullability === ColumnNullability::Null && $hasImpliedNotNull;
+        if (!$isNullLast) {
+            $result .= match ($column->nullability) {
+                ColumnNullability::Null => ' NULL',
+                ColumnNullability::NotNull => ' NOT NULL',
+                ColumnNullability::OverriddenNull => $hasImpliedNotNull ? ' NULL' : ' NULL NOT NULL',
+                null => '',
+            };
         }
         if ($column->notSecondary) {
             $result .= ' NOT SECONDARY';
         }
+        foreach ($column->overriddenDefaults as $value) {
+            $result .= $this->printColumnDefault($value);
+        }
         if ($column->default !== null) {
-            $result .= ' DEFAULT ' . ($this->isCurrentTimestamp($column->default)
-                ? $this->printExpression($column->default)
-                : $this->printColumnDefaultValue($column->default));
+            $result .= $this->printColumnDefault($column->default);
         }
         if ($column->serialDefaultValue) {
             $result .= ' SERIAL DEFAULT VALUE';
@@ -523,34 +531,33 @@ final class SqlPrinter
 
     private function printIndexPart(IndexPart $part): string
     {
-        $result = match (true) {
-            $part->expression !== null => '(' . $this->printExpression($part->expression) . ')',
-            $part->column !== null => $this->printKeyColumnName($part->column, $part->length),
-            default => throw new LogicException('Index part has neither a column nor an expression.'),
-        };
+        if ($part->expression === null) {
+            return $part->column === null
+                ? throw new LogicException('Index part has neither a column nor an expression.')
+                : $this->printKeyColumn(new KeyColumn($part->column, $part->length, $part->direction));
+        }
+        if ($part->length !== null) {
+            throw new LogicException('An index part with an expression has no prefix length.');
+        }
 
-        return $result . $this->printLengthAndDirection($part);
+        return '(' . $this->printExpression($part->expression) . ')' . ($part->direction === null ? '' : " {$part->direction->value}");
     }
 
-    private function printForeignKeyColumn(ForeignKeyColumn $column): string
-    {
-        return $this->printKeyColumnName($column->name, $column->length) . $this->printLengthAndDirection($column);
-    }
-
-    private function printKeyColumnName(
-        string $name,
-        ?string $length,
-    ): string
+    private function printKeyColumn(KeyColumn $column): string
     {
         // the server reads a name like `count` directly before `(` as a function call
-        return $length !== null && Keywords::isFunctionOnlyBeforeParenthesis(strtoupper($name))
-            ? $this->quoteName($name)
-            : $this->printName($name);
-    }
+        $result = $column->prefixLength !== null && Keywords::isFunctionOnlyBeforeParenthesis(strtoupper($column->name))
+            ? $this->quoteName($column->name)
+            : $this->printName($column->name);
 
-    private function printLengthAndDirection(IndexPart|ForeignKeyColumn $part): string
-    {
-        return ($part->length === null ? '' : "({$part->length})") . ($part->direction === null ? '' : " {$part->direction->value}");
+        if ($column->prefixLength !== null) {
+            $result .= '(' . $column->prefixLength . ')';
+        }
+        if ($column->direction !== null) {
+            $result .= ' ' . $column->direction->value;
+        }
+
+        return $result;
     }
 
     private function printForeignKeyDefinition(ForeignKeyDefinition $foreignKey): string
@@ -560,7 +567,7 @@ final class SqlPrinter
             $result .= ' ' . $this->printName($foreignKey->indexName);
         }
 
-        return $result . ' (' . implode(', ', array_map($this->printForeignKeyColumn(...), $foreignKey->columns)) . ') ' . $this->printReference($foreignKey->reference);
+        return $result . ' (' . implode(', ', array_map($this->printKeyColumn(...), $foreignKey->columns)) . ') ' . $this->printReference($foreignKey->reference);
     }
 
     private function printReference(ReferenceDefinition $reference): string
@@ -808,6 +815,11 @@ final class SqlPrinter
         }
 
         return $this->printFragment($expression);
+    }
+
+    private function printColumnDefault(Expression $value): string
+    {
+        return ' DEFAULT ' . ($this->isCurrentTimestamp($value) ? $this->printExpression($value) : $this->printColumnDefaultValue($value));
     }
 
     /**

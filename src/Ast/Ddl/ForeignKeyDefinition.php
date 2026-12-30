@@ -11,9 +11,9 @@ final class ForeignKeyDefinition extends TableElement
 {
 
     /**
-     * @param string|null                      $constraintName name after CONSTRAINT
-     * @param string|null                      $indexName      name after FOREIGN KEY
-     * @param non-empty-list<ForeignKeyColumn> $columns
+     * @param string|null               $constraintName name after CONSTRAINT
+     * @param string|null               $indexName      name after FOREIGN KEY
+     * @param non-empty-list<KeyColumn> $columns
      */
     public function __construct(
         public readonly ?string $constraintName,
@@ -25,7 +25,7 @@ final class ForeignKeyDefinition extends TableElement
     }
 
     /**
-     * @return list<ForeignKeyColumn|ReferenceDefinition>
+     * @return list<KeyColumn|ReferenceDefinition>
      */
     public function getChildren(): array
     {
@@ -37,7 +37,7 @@ final class ForeignKeyDefinition extends TableElement
      */
     public function getColumnNames(): array
     {
-        return array_map(static fn (ForeignKeyColumn $column): string => $column->name, $this->columns);
+        return array_map(static fn (KeyColumn $column): string => $column->name, $this->columns);
     }
 
 }
