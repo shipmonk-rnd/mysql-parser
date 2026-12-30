@@ -381,7 +381,11 @@ final class SchemaDdlParser
                 'ALTER' => null, // the server does not have this statement
                 'DROP' => StatementKind::DropSpatialReferenceSystem,
             },
-            $tokens->isKeywords('RESOURCE', 'GROUP') => StatementKind::ServerAdministration,
+            $tokens->isKeywords('RESOURCE', 'GROUP') => match ($verb) {
+                'CREATE' => StatementKind::CreateResourceGroup,
+                'ALTER' => StatementKind::AlterResourceGroup,
+                'DROP' => StatementKind::DropResourceGroup,
+            },
             default => null,
         };
     }

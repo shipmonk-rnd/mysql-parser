@@ -295,7 +295,9 @@ final class MySqlParserTest extends TestCase
         yield 'create spatial reference system' => ['CREATE SPATIAL REFERENCE SYSTEM 4120 NAME \'x\' DEFINITION \'y\'', StatementKind::CreateSpatialReferenceSystem, $ddl, $noRowset];
         yield 'create or replace spatial reference system' => ['CREATE OR REPLACE SPATIAL REFERENCE SYSTEM 4120 NAME \'x\' DEFINITION \'y\'', StatementKind::CreateSpatialReferenceSystem, $ddl, $noRowset];
         yield 'drop spatial reference system' => ['DROP SPATIAL REFERENCE SYSTEM 4120', StatementKind::DropSpatialReferenceSystem, $ddl, $noRowset];
-        yield 'drop resource group' => ['DROP RESOURCE GROUP g', StatementKind::ServerAdministration, $notDdl, $noRowset];
+        yield 'create resource group' => ['CREATE RESOURCE GROUP g TYPE = USER', StatementKind::CreateResourceGroup, $notDdl, $noRowset];
+        yield 'alter resource group' => ['ALTER RESOURCE GROUP g VCPU = 0', StatementKind::AlterResourceGroup, $notDdl, $noRowset];
+        yield 'drop resource group' => ['DROP RESOURCE GROUP g', StatementKind::DropResourceGroup, $notDdl, $noRowset];
         yield 'set names' => ['SET NAMES utf8mb4', StatementKind::SetNames, $notDdl, $noRowset];
         yield 'set names and a variable' => ['SET NAMES utf8mb4, @a = 1', StatementKind::SetVariable, $notDdl, $noRowset];
         yield 'set a variable and names' => ['SET @a = 1, NAMES utf8mb4', StatementKind::SetVariable, $notDdl, $noRowset];

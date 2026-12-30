@@ -106,6 +106,9 @@ enum StatementKind
     case SetRole;
     case SetDefaultRole;
     case SetResourceGroup;
+    case CreateResourceGroup;
+    case AlterResourceGroup;
+    case DropResourceGroup;
 
     /**
      * All SHOW statements. The subclasses of ShowStatement tell them apart.
@@ -211,7 +214,7 @@ enum StatementKind
     case Replication;
 
     /**
-     * FLUSH, RESET, INSTALL, UNINSTALL, SHUTDOWN, RESTART, CLONE, BINLOG, and CREATE, ALTER and DROP of a resource group
+     * FLUSH, RESET, INSTALL, UNINSTALL, SHUTDOWN, RESTART, CLONE and BINLOG
      */
     case ServerAdministration;
     case Signal;
@@ -298,6 +301,9 @@ enum StatementKind
             self::SetRole,
             self::SetDefaultRole,
             self::SetResourceGroup,
+            self::CreateResourceGroup,
+            self::AlterResourceGroup,
+            self::DropResourceGroup,
             self::Show,
             self::Explain,
             self::Describe,
