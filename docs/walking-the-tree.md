@@ -82,7 +82,7 @@ printAggregates((new MySqlParser(new ParserOptions('8.0.40')))->parseSingleState
 
 ## Stored programs
 
-The body of a procedure, a function, a trigger or an event is one statement in the `$parts` of its `CREATE` statement. `BEGIN ... END` is a `BlockStatement`: it holds its declarations and then its statements. In `IF`, `CASE` and the loops, each branch holds its own statements:
+The body of a procedure, a function, a trigger or an event is one statement in the `$parts` of its `CREATE` statement. `BEGIN ... END` is a `BlockStatement`: it holds its declarations and then its statements. Each branch of `IF` and `CASE` holds its own statements, and so does each loop:
 
 ```php
 use ShipMonk\MySqlParser\Ast\StoredProgram\IfStatement;
@@ -105,7 +105,7 @@ foreach ($procedure->find(IfStatement::class) as $if) {
 
 - `$else` is `null` without `ELSE`. An empty `ELSE` is a syntax error.
 - A `DECLARE` is a `Declaration`, not a `Statement`: `find(Statement::class)` does not return it, but it returns the statement of a handler.
-- The names of labels, cursors, conditions and declared variables are strings, as written. The server ignores the case of a label.
+- The names of labels, cursors, conditions and declared variables are strings, as written but without quotes. The server ignores the case of a label.
 - A variable that a statement reads or writes is an `Identifier`, also after `FETCH ... INTO`.
 - The label after `END` is not in the tree. The server rejects it when it is not the label of the statement.
 

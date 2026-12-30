@@ -255,6 +255,10 @@ final class StoredProgramTest extends TestCase
         self::assertSame('45000', $signal->condition->sqlState);
         self::assertSame(["MESSAGE_TEXT = 'x'", 'MYSQL_ERRNO = 1'], self::getTexts($signal->information));
 
+        $named = TestParser::create()->parseSingleStatement('SIGNAL x');
+        self::assertInstanceOf(SignalStatement::class, $named);
+        self::assertSame('x', $named->condition->getSql());
+
         $resignal = TestParser::create()->parseSingleStatement("RESIGNAL SET MESSAGE_TEXT = 'x'");
         self::assertInstanceOf(ResignalStatement::class, $resignal);
         self::assertNull($resignal->condition);
