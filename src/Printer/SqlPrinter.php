@@ -64,17 +64,20 @@ use ShipMonk\MySqlParser\Lexer\Keywords;
 use ShipMonk\MySqlParser\Lexer\Lexer;
 use ShipMonk\MySqlParser\Lexer\Token;
 use ShipMonk\MySqlParser\Lexer\TokenType;
+use ShipMonk\MySqlParser\Parser\SourceText;
 use ShipMonk\MySqlParser\ParserOptions;
 use ShipMonk\MySqlParser\SqlSyntaxException;
+use function array_filter;
 use function array_map;
 use function array_shift;
+use function array_slice;
+use function array_values;
 use function count;
 use function implode;
 use function preg_match;
 use function str_contains;
 use function str_replace;
 use function strlen;
-use function strpos;
 use function strtoupper;
 use function strtr;
 use function substr;
@@ -87,7 +90,7 @@ use function trim;
  * - Queries keep their text; each clause starts on a new line.
  * - Other statements keep their text on one line.
  *
- * A statement that contains a comment always keeps its text, thus the comment is not lost.
+ * A statement that contains a comment keeps its text unchanged, also the whitespace. Thus no comment is lost, and no comment gets a new meaning.
  *
  * The options of the parser decide how the printer writes strings and names, and how it reads the source text again.
  * The printer takes them from the parsed nodes of the statement. It throws LogicException when parsers with different options
@@ -100,6 +103,8 @@ use function trim;
  */
 final class SqlPrinter
 {
+
+    private const WHITESPACE = " \t\n\r\f\v";
 
     private const STRING_ESCAPES = [
         '\\' => '\\\\',
@@ -164,7 +169,7 @@ final class SqlPrinter
     }
 
     /**
-     * @return string the statement without a trailing semicolon
+     * @return string the statement without a trailing semicolon. A semicolon in a version comment stays, as in `/*!80000 SELECT 1; *\/`.
      */
     public function print(Statement $statement): string
     {
@@ -173,8 +178,9 @@ final class SqlPrinter
 
     private function printStatement(Statement $statement): string
     {
-        if ($this->hasComment($statement->getSql())) {
-            return $this->formatSource($statement->getSql(), breakClauses: false);
+        $textWithComments = $this->findTextWithComments($statement);
+        if ($textWithComments !== null) {
+            return $textWithComments;
         }
 
         return match (true) {
@@ -836,76 +842,73 @@ final class SqlPrinter
             throw new LogicException('Cannot print ' . $node::class . ' that the parser did not create.');
         }
 
-        return $this->formatSource($this->completeVersionComments($sql), $breakClauses);
+        return $this->findTextWithComments($node) ?? $this->formatSource($sql, $breakClauses);
     }
 
     /**
+     * Source text of a node, unchanged, when it contains a comment. A changed space can make other tokens next to a comment.
+     *
      * A version comment can start inside a node and end after it, e.g. the expression in `CHECK (1 /*!80000 + 1 *\/)`.
      * It can also start before a node and end inside it. The missing start or end is added.
      */
-    private function completeVersionComments(string $sql): string
+    private function findTextWithComments(Node $node): ?string
     {
-        if (!str_contains($sql, '/*!') && !str_contains($sql, '*/')) {
-            return $sql;
+        $sql = $node->getSql();
+        $source = $node->getSourceText();
+        if ($source === null || (!str_contains($sql, '/*') && !str_contains($sql, '*/') && !str_contains($sql, '#') && !str_contains($sql, '--'))) {
+            return null;
         }
 
-        $tokenCount = count($this->tokenize($sql, isFragment: true));
+        $commentAtStart = $source->findVersionComment($node->getStartOffset());
+        $commentAtEnd = $source->findVersionComment($node->getEndOffset());
+        if ($commentAtStart !== null || $commentAtEnd !== null) {
+            $opening = $commentAtStart === null ? '' : substr($source->text, $commentAtStart[0], $commentAtStart[1] - $commentAtStart[0]) . ' ';
+            $text = $opening . $sql . ($commentAtEnd === null ? '' : ' */');
+            $this->checkTokens($text, $node, $source);
 
-        // a comment end that closes nothing is the tokens `*` and `/`
-        if (count($this->tokenize("/*! {$sql}", isFragment: true)) < $tokenCount) {
-            $sql = "/*! {$sql}";
-            $tokenCount -= 2;
+            return $text;
         }
 
-        return count($this->tokenize("{$sql} */", isFragment: true)) === $tokenCount ? "{$sql} */" : $sql;
-    }
-
-    private function hasComment(string $sql): bool
-    {
-        foreach ($this->getGaps($sql) as $gap) {
-            if (trim($gap) !== '') {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * Texts between the tokens: whitespace and comments
-     *
-     * @return list<string> one more item than the token count: the text before each token and the text after the last one
-     */
-    private function getGaps(string $sql): array
-    {
-        $gaps = [];
         $position = 0;
         foreach ($this->tokenize($sql) as $token) {
-            $gaps[] = substr($sql, $position, $token->offset - $position);
+            if (trim(substr($sql, $position, $token->offset - $position), self::WHITESPACE) !== '') {
+                return $sql;
+            }
             $position = $token->offset + strlen($token->text);
         }
 
-        return $gaps;
+        return null;
+    }
+
+    private function checkTokens(
+        string $text,
+        Node $node,
+        SourceText $source,
+    ): void
+    {
+        $describe = static fn (Token $token): array => [$token->type, $token->text, $token->upper];
+        $isInNode = static fn (Token $token): bool => $token->offset >= $node->getStartOffset() && $token->offset < $node->getEndOffset();
+        $expected = array_map($describe, array_values(array_filter($this->tokenize($source->text), $isInNode)));
+        $actual = array_map($describe, array_slice($this->tokenize($text), 0, -1));
+        if ($actual !== $expected) {
+            throw new LogicException('Cannot complete the version comments of ' . $node::class . '.');
+        }
     }
 
     /**
      * @return list<Token>
      */
-    private function tokenize(
-        string $sql,
-        bool $isFragment = false,
-    ): array
+    private function tokenize(string $sql): array
     {
         try {
-            return (new Lexer($this->getOptions()))->tokenize($sql, $isFragment);
+            return (new Lexer($this->getOptions()))->tokenize($sql);
         } catch (SqlSyntaxException $e) {
-            throw new LogicException('Text of a parsed statement must be valid: ' . $e->getMessage(), previous: $e);
+            throw new LogicException('Text of a parsed node must be valid: ' . $e->getMessage(), previous: $e);
         }
     }
 
     /**
-     * Writes source text with each run of whitespace replaced by one space, or by a line break before a clause.
-     * Tokens and comments keep their text.
+     * Writes source text without comments. Each run of whitespace is replaced by one space, or by a line break before a clause.
      */
     private function formatSource(
         string $sql,
@@ -922,12 +925,9 @@ final class SqlPrinter
 
         for ($i = 0; $i < $tokenCount; $i++) {
             $token = $tokens[$i];
-            $rawGap = substr($sql, $position, $token->offset - $position);
-            $gap = trim($rawGap);
-            $hadSpace = $token->offset > $position;
+            $separator = $token->offset > $position ? ' ' : '';
             $position = $token->offset + strlen($token->text);
 
-            $separator = $hadSpace && $i > 0 ? ' ' : '';
             // the server reads a keyword after a dot as a name only when no whitespace is between them
             $isAfterDot = $i > 0 && $tokens[$i - 1]->type === TokenType::Symbol && $tokens[$i - 1]->text === '.';
             if ($breakClauses && $depth === 0 && $i > 0 && $token->type === TokenType::Word && !$isAfterDot) {
@@ -936,14 +936,6 @@ final class SqlPrinter
                     $isInFromClause = $token->upper === 'FROM';
                 } elseif ($isInFromClause && $this->isJoinStart($tokens, $i)) {
                     $separator = "\n" . $this->indent;
-                }
-            }
-
-            if ($gap !== '') {
-                $result .= ($i > 0 ? ' ' : '') . $gap;
-                $separator = $separator === '' ? ' ' : $separator;
-                if ($this->endsWithLineComment($rawGap)) {
-                    $separator = "\n";
                 }
             }
 
@@ -958,43 +950,7 @@ final class SqlPrinter
             }
         }
 
-        $trailing = trim(substr($sql, $position));
-
-        return $trailing === '' ? $result : $result . ' ' . $trailing;
-    }
-
-    /**
-     * A `#` or `-- ` comment ends at the end of its line. Thus the next token must start on a new line.
-     *
-     * @param string $gap text between two tokens: whitespace, comments, and the start or the end of version comments
-     */
-    private function endsWithLineComment(string $gap): bool
-    {
-        $length = strlen($gap);
-        $position = 0;
-        $endsWithLineComment = false;
-
-        while ($position < $length) {
-            $char = $gap[$position];
-            $twoChars = substr($gap, $position, 2);
-
-            if (str_contains(" \n\t\r\f\v", $char)) {
-                $position++;
-            } elseif ($char === '#' || $twoChars === '--') {
-                $lineEnd = strpos($gap, "\n", $position);
-                $position = $lineEnd === false ? $length : $lineEnd + 1;
-                $endsWithLineComment = true;
-            } elseif ($twoChars === '/*' && substr($gap, $position + 2, 1) !== '!') {
-                $commentEnd = strpos($gap, '*/', $position + 2);
-                $position = $commentEnd === false ? $length : $commentEnd + 2;
-                $endsWithLineComment = false;
-            } else {
-                $position += $twoChars === '/*' || $twoChars === '*/' ? 2 : 1;
-                $endsWithLineComment = false;
-            }
-        }
-
-        return $endsWithLineComment;
+        return $result;
     }
 
     /**

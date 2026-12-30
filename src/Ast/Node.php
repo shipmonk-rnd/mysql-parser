@@ -147,6 +147,16 @@ abstract class Node
     }
 
     /**
+     * Source text that contains the node, null for a node that the parser did not create
+     *
+     * @internal
+     */
+    public function getSourceText(): ?SourceText
+    {
+        return $this->source;
+    }
+
+    /**
      * Options of the parser that created the node, null for a node that the parser did not create
      *
      * @internal

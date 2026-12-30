@@ -262,9 +262,8 @@ final class SchemaDdlParser
         }
 
         if ($tokens->tryKeyword('DATABASE')) {
-            if ($tokens->isIdentifier() && !$this->isDatabaseOptionStart()) {
-                $tokens->next();
-            }
+            // CHARSET and ENCRYPTION are not reserved, thus the server reads them here as the name and not as an option
+            $tokens->tryIdentifier();
             $this->parseDatabaseOptions(alter: true);
 
             return $tokens->locate(new GenericStatement(StatementKind::AlterDatabase, isChecked: true, parts: [], returnsRowset: false), $start);

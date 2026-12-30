@@ -107,6 +107,14 @@ final class TokenStream
         return $token;
     }
 
+    /**
+     * Is the current token in a version comment that the server reads
+     */
+    public function isInVersionComment(): bool
+    {
+        return $this->source->findVersionComment($this->tokens[$this->position]->offset) !== null;
+    }
+
     public function isEnd(): bool
     {
         return $this->position >= $this->lastIndex;

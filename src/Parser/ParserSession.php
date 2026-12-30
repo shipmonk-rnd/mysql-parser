@@ -5,34 +5,37 @@ namespace ShipMonk\MySqlParser\Parser;
 /**
  * Parsers of one source text. They share the token stream and call each other.
  *
+ * Each parser holds the session, thus the session and its parsers are a reference cycle. The caller must close() the session after its last use.
+ * The properties are not readonly only because close() unsets them.
+ *
  * @internal
  */
 final class ParserSession
 {
 
-    public readonly ExpressionParser $expressions;
+    public ExpressionParser $expressions;
 
-    public readonly QueryParser $queries;
+    public QueryParser $queries;
 
-    public readonly DataTypeParser $dataTypes;
+    public DataTypeParser $dataTypes;
 
-    public readonly DmlParser $dml;
+    public DmlParser $dml;
 
-    public readonly TableDdlParser $tableDdl;
+    public TableDdlParser $tableDdl;
 
-    public readonly TableMaintenanceParser $tableMaintenance;
+    public TableMaintenanceParser $tableMaintenance;
 
-    public readonly SchemaDdlParser $schemaDdl;
+    public SchemaDdlParser $schemaDdl;
 
-    public readonly CompoundStatementParser $compound;
+    public CompoundStatementParser $compound;
 
-    public readonly UtilityParser $utility;
+    public UtilityParser $utility;
 
-    public readonly ShowParser $show;
+    public ShowParser $show;
 
-    public readonly AccountParser $accounts;
+    public AccountParser $accounts;
 
-    public readonly StatementParser $statements;
+    public StatementParser $statements;
 
     public function __construct(
         public readonly TokenStream $tokens,
@@ -50,6 +53,28 @@ final class ParserSession
         $this->show = new ShowParser($this);
         $this->accounts = new AccountParser($this);
         $this->statements = new StatementParser($this);
+    }
+
+    /**
+     * Breaks the reference cycle. PHP then frees the tokens and the parsers immediately, and not in a later run of its cycle collector.
+     * The source text stays in memory as long as a node of the result, because each node refers to it.
+     */
+    public function close(): void
+    {
+        unset(
+            $this->expressions,
+            $this->queries,
+            $this->dataTypes,
+            $this->dml,
+            $this->tableDdl,
+            $this->tableMaintenance,
+            $this->schemaDdl,
+            $this->compound,
+            $this->utility,
+            $this->show,
+            $this->accounts,
+            $this->statements,
+        );
     }
 
 }

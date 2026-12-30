@@ -114,20 +114,25 @@ final class Lexer
     }
 
     /**
-     * @param bool $isFragment the text is a part of a statement, thus a version comment can be open at its end
+     * @param list<array{int, int, int}>|null $versionComments the method sets it: offsets of the version comments that contain a token, see SourceText
      * @return list<Token> the last token is always of type End
      *
+     * @param-out list<array{int, int, int}> $versionComments
      * @throws SqlSyntaxException
      */
     public function tokenize(
         string $sql,
-        bool $isFragment = false,
+        ?array &$versionComments = null,
     ): array
     {
+        $versionComments = [];
         $tokens = [];
         $length = strlen($sql);
         $position = 0;
         $inExecutableComment = false;
+        $commentStart = 0;
+        $commentContentStart = 0;
+        $tokenBeforeComment = null;
         $previous = null;
         $serverVersionId = $this->options->getServerVersionId();
         $ansiQuotes = $this->options->ansiQuotes;
@@ -155,6 +160,7 @@ final class Lexer
                 $next = $position + 2 < $length ? $sql[$position + 2] : '';
 
                 if ($next === '!') {
+                    $openingStart = $position;
                     $position += 3;
                     // MySQL 8.0 reads a version of exactly 5 digits; a sixth digit is a part of the SQL text
                     if (strspn($sql, self::DIGITS, $position, 5) === 5) {
@@ -164,7 +170,12 @@ final class Lexer
                         }
                         $position += 5;
                     }
-                    $inExecutableComment = true;
+                    if (!$inExecutableComment) {
+                        $inExecutableComment = true;
+                        $commentStart = $openingStart;
+                        $commentContentStart = $position;
+                        $tokenBeforeComment = $previous;
+                    }
                     continue;
                 }
 
@@ -182,6 +193,9 @@ final class Lexer
 
             if ($inExecutableComment && $char === '*' && $position + 1 < $length && $sql[$position + 1] === '/') {
                 $inExecutableComment = false;
+                if ($previous !== $tokenBeforeComment) {
+                    $versionComments[] = [$commentStart, $commentContentStart, $position];
+                }
                 $position += 2;
                 continue;
             }
@@ -352,7 +366,7 @@ final class Lexer
             throw SqlSyntaxException::create('unexpected character', $sql, $position);
         }
 
-        if ($inExecutableComment && !$isFragment) {
+        if ($inExecutableComment) {
             throw SqlSyntaxException::create('unterminated comment', $sql, $length);
         }
 

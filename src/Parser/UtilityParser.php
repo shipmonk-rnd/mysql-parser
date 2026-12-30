@@ -324,9 +324,9 @@ final class UtilityParser
         $start = $tokens->getPosition();
         $tokens->expectKeyword('SET');
 
-        // `SET role = ...` assigns a variable named role, as in a stored program
-        $isSetRole = $tokens->isKeyword('ROLE') && !$tokens->isSymbol('=', 1) && !$tokens->isSymbol(':=', 1) && !$tokens->isSymbol('.', 1);
-        if ($tokens->isKeyword('PASSWORD') || $isSetRole || $tokens->isKeywords('DEFAULT', 'ROLE')) {
+        $isSetPassword = $tokens->isKeyword('PASSWORD') && !$tokens->isSymbol('.', 1);
+        $isSetRole = $tokens->isKeyword('ROLE') && !$this->isFollowedByAssignmentOrDot();
+        if ($isSetPassword || $isSetRole || $tokens->isKeywords('DEFAULT', 'ROLE')) {
             return $this->session->accounts->parseSet($start);
         }
         if ($tokens->isKeywords('RESOURCE', 'GROUP')) {
@@ -335,9 +335,9 @@ final class UtilityParser
             return $tokens->locate(new GenericStatement(StatementKind::SetResourceGroup, isChecked: false, parts: [], returnsRowset: false), $start);
         }
 
-        $hasScope = $tokens->isAnyKeyword(...self::VARIABLE_SCOPES);
-        if ($tokens->isKeyword('TRANSACTION', $hasScope ? 1 : 0)) {
-            $tokens->skip($hasScope ? 2 : 1);
+        $transactionAhead = $tokens->isAnyKeyword(...self::VARIABLE_SCOPES) ? 1 : 0;
+        if ($tokens->isKeyword('TRANSACTION', $transactionAhead) && !$this->isFollowedByAssignmentOrDot($transactionAhead)) {
+            $tokens->skip($transactionAhead + 1);
             $this->parseTransactionCharacteristics();
 
             return $tokens->locate(new GenericStatement(StatementKind::SetTransaction, isChecked: true, parts: [], returnsRowset: false), $start);
@@ -361,6 +361,17 @@ final class UtilityParser
         };
 
         return $tokens->locate(new GenericStatement($kind, isChecked: true, parts: $parts, returnsRowset: false), $start);
+    }
+
+    /**
+     * ROLE, TRANSACTION, NAMES and CHARSET start a form of SET, but they are not reserved, and a variable can have such a name.
+     * Then `=`, `:=` or `.` follows the word.
+     */
+    private function isFollowedByAssignmentOrDot(int $ahead = 0): bool
+    {
+        $tokens = $this->tokens;
+
+        return $tokens->isSymbol('=', $ahead + 1) || $tokens->isSymbol(':=', $ahead + 1) || $tokens->isSymbol('.', $ahead + 1);
     }
 
     /**
@@ -410,7 +421,7 @@ final class UtilityParser
         $dataTypes = $this->session->dataTypes;
         $start = $tokens->getPosition();
 
-        if ($tokens->isKeyword('NAMES') && !$tokens->isSymbol('=', 1) && !$tokens->isSymbol(':=', 1)) {
+        if ($tokens->isKeyword('NAMES') && !$this->isFollowedByAssignmentOrDot()) {
             $tokens->next();
             if (!$tokens->tryKeyword('DEFAULT')) {
                 $dataTypes->parseCharsetName();
@@ -422,7 +433,7 @@ final class UtilityParser
             return null;
         }
 
-        if ($dataTypes->isCharacterSetKeyword() && !$tokens->isSymbol('=', 1) && !$tokens->isSymbol(':=', 1)) {
+        if ($dataTypes->isCharacterSetKeyword() && !$this->isFollowedByAssignmentOrDot()) {
             $dataTypes->tryCharacterSetKeyword();
             if (!$tokens->tryKeyword('DEFAULT')) {
                 $dataTypes->parseCharsetName();
@@ -440,6 +451,10 @@ final class UtilityParser
 
         if ($target === null) {
             $targetStart = $tokens->getPosition();
+            // the server grammar rejects `SET names = ...`, but not `SET GLOBAL names = ...` and `SET names . name = ...`
+            if ($tokens->isKeyword('NAMES') && !$tokens->isSymbol('.', 1)) {
+                throw $tokens->error('expected variable name');
+            }
             // a scope keyword is not usable as the variable name
             if ($tokens->isAnyKeyword(...self::VARIABLE_SCOPES)) {
                 $scope = match ($tokens->next()->upper) {
@@ -449,7 +464,7 @@ final class UtilityParser
                     default => VariableScope::Session,
                 };
             }
-            if ($tokens->isAnyKeyword('NAMES', ...self::VARIABLE_SCOPES)) {
+            if ($tokens->isAnyKeyword(...self::VARIABLE_SCOPES)) {
                 throw $tokens->error('expected variable name');
             }
 

@@ -43,6 +43,9 @@ foreach ($parser->parse('ALTER TABLE book ADD COLUMN price DECIMAL(10, 2) NOT NU
 - `parseSingleStatement()` returns one statement. It throws when the text does not have exactly one.
 - `$statement->kind`, `isDdl()` and `returnsRowset()` work for every statement. The kind names the verb of the statement and the type of its object, for example `StatementKind::Commit`, `StatementKind::CreateUser` or `StatementKind::SetNames`.
 - `getSql()`, `getStartOffset()` and `getEndOffset()` of a node give its source text and position. The text includes comments.
+  - The text of a top-level statement goes from semicolon to semicolon. It includes a semicolon inside a version comment, as in `/*!80000 SELECT 1; */`.
+  - The text of any other node goes from its first to its last token. Thus a version comment can start or end outside of it. The printer adds the missing part.
+  - A node keeps the whole source text of its `parse()` call in memory. If you keep only the text of a node, store the result of `getSql()`.
 - `$statement->find(Placeholder::class)` returns all nodes of a class, see [Walking the tree](docs/walking-the-tree.md).
 
 Both methods throw `SqlSyntaxException`:
@@ -129,7 +132,7 @@ CREATE TABLE book (
 - Table and index statements are written from their structure. `KEY` is printed as `INDEX`, and `CONSTRAINT` without a name is left out.
 - `SELECT` and `INSERT ... SELECT` keep their text, and each clause starts on a new line.
 - All other statements keep their text on one line.
-- A statement with a comment keeps its text, thus no comment is lost.
+- A statement with a comment keeps its text unchanged, also its whitespace. Thus no comment is lost, and no comment gets a new meaning.
 
 You can build a new table or index statement from parsed parts and print it:
 
