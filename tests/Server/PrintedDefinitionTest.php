@@ -9,12 +9,16 @@ use PHPUnit\Framework\TestCase;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateIndexStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\TableCreationStatement;
+use ShipMonk\MySqlParser\Ast\Statement\Statement;
+use ShipMonk\MySqlParser\Ast\TableName;
 use ShipMonk\MySqlParser\MySqlParser;
 use ShipMonk\MySqlParser\ParserOptions;
 use ShipMonk\MySqlParser\Printer\SqlPrinter;
 use ShipMonk\MySqlParserTests\StatementFile;
+use function bin2hex;
 use function getenv;
 use function is_string;
+use function random_bytes;
 
 /**
  * Runs the original text and the printed text of each table and index definition on the server.
@@ -22,8 +26,6 @@ use function is_string;
  */
 final class PrintedDefinitionTest extends TestCase
 {
-
-    private const SCHEMA = 'printed_definition';
 
     /**
      * Tables that ALTER TABLE and CREATE INDEX change. No single table is good for all statements of accepted.sql.
@@ -33,6 +35,20 @@ final class PrintedDefinitionTest extends TestCase
         'CREATE TABLE t (id INT, a INT, b INT, c VARCHAR(20), d TEXT, e INT, f INT, g POINT NOT NULL SRID 0, INDEX idx (e), INDEX i (f), INDEX k (e, f), CONSTRAINT chk CHECK (e > 0), CONSTRAINT con CHECK (f > 0))',
         'CREATE TABLE t (id INT NOT NULL, c INT) PARTITION BY RANGE (id) (PARTITION p0 VALUES LESS THAN (1), PARTITION p1 VALUES LESS THAN (5))',
     ];
+
+    private string $schema;
+
+    protected function setUp(): void
+    {
+        // the server can be shared, thus the test changes only a schema of its own
+        $this->schema = 'printed_definition_' . bin2hex(random_bytes(8));
+        self::createPdo('')->exec("CREATE DATABASE {$this->schema}");
+    }
+
+    protected function tearDown(): void
+    {
+        self::createPdo('')->exec("DROP DATABASE {$this->schema}");
+    }
 
     public function testPrintedTextGivesSameTables(): void
     {
@@ -45,11 +61,14 @@ final class PrintedDefinitionTest extends TestCase
             if (!$statement instanceof TableCreationStatement && !$statement instanceof AlterTableStatement && !$statement instanceof CreateIndexStatement) {
                 continue;
             }
+            if ($this->usesSchema($statement)) {
+                continue;
+            }
             $printed = (new SqlPrinter())->print($statement);
 
             foreach ($statement instanceof TableCreationStatement ? [null] : self::ALTERED_TABLES as $alteredTable) {
-                $expected = self::execute($pdo, $alteredTable, $statement->getSql());
-                $actual = self::execute($pdo, $alteredTable, $printed);
+                $expected = $this->execute($pdo, $alteredTable, $statement->getSql());
+                $actual = $this->execute($pdo, $alteredTable, $printed);
 
                 if ($expected['error'] === null) {
                     $executed++;
@@ -60,8 +79,6 @@ final class PrintedDefinitionTest extends TestCase
             }
         }
 
-        self::createPdo('')->exec('DROP DATABASE ' . self::SCHEMA);
-
         self::assertSame([], $differences);
         self::assertGreaterThan(100, $executed, 'Most of the statements must run without an error.');
     }
@@ -69,15 +86,15 @@ final class PrintedDefinitionTest extends TestCase
     /**
      * @return array{error: string|null, tables: list<string>, columns: list<array<mixed>>, indexes: list<array<mixed>>}
      */
-    private static function execute(
+    private function execute(
         PDO $pdo,
         ?string $alteredTable,
         string $sql,
     ): array
     {
-        $pdo->exec('DROP DATABASE IF EXISTS ' . self::SCHEMA);
-        $pdo->exec('CREATE DATABASE ' . self::SCHEMA);
-        $pdo->exec('USE ' . self::SCHEMA);
+        $pdo->exec("DROP DATABASE {$this->schema}");
+        $pdo->exec("CREATE DATABASE {$this->schema}");
+        $pdo->exec("USE {$this->schema}");
         $pdo->exec('CREATE TABLE u (id INT NOT NULL PRIMARY KEY, a INT)');
         if ($alteredTable !== null) {
             $pdo->exec($alteredTable);
@@ -105,6 +122,20 @@ final class PrintedDefinitionTest extends TestCase
         ];
     }
 
+    /**
+     * A table name with a schema can be a table that the test did not create
+     */
+    private function usesSchema(Statement $statement): bool
+    {
+        foreach ($statement->find(TableName::class) as $table) {
+            if ($table->schema !== null) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static function createPdo(string $sqlMode): PDO
     {
         $pdo = new PDO(
@@ -129,7 +160,13 @@ final class PrintedDefinitionTest extends TestCase
         $statement = $pdo->query($sql);
         self::assertInstanceOf(PDOStatement::class, $statement);
 
-        return $statement->columnCount() === 0 ? [] : $statement->fetchAll(PDO::FETCH_NUM);
+        $rows = [];
+        foreach ($statement->columnCount() === 0 ? [] : $statement->fetchAll(PDO::FETCH_NUM) as $row) {
+            self::assertIsArray($row);
+            $rows[] = $row;
+        }
+
+        return $rows;
     }
 
     private static function fetchString(
