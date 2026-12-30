@@ -3,7 +3,8 @@
 namespace ShipMonk\MySqlParser\Ast\Statement;
 
 /**
- * What a statement does. Several statement forms share one kind where no caller needs to tell them apart.
+ * What a statement does. Some kinds cover several statement forms, for example Show, Prepared and Xa.
+ * There, the class of the statement or its source text tells the forms apart.
  *
  * @api
  */
@@ -68,16 +69,22 @@ enum StatementKind
 
     /**
      * START TRANSACTION and BEGIN [WORK]. The block BEGIN ... END of a stored program is Compound.
+     * The server first commits an open transaction.
      */
     case StartTransaction;
 
     /**
      * COMMIT, also COMMIT AND CHAIN, which starts a new transaction after the commit
+     * With RELEASE, the server closes the connection.
+     * The system variable completion_type changes the plain form: 1 adds AND CHAIN, 2 adds RELEASE.
+     * AND NO CHAIN overrides the value 1, and NO RELEASE overrides the value 2.
+     * The tree does not hold CHAIN and RELEASE. Read them from the source text.
      */
     case Commit;
 
     /**
      * ROLLBACK of the whole transaction, also ROLLBACK AND CHAIN, which starts a new transaction after the rollback
+     * RELEASE and completion_type have the same effect as for Commit. The tree does not hold CHAIN and RELEASE.
      */
     case Rollback;
     case Savepoint;
@@ -89,7 +96,12 @@ enum StatementKind
     case ReleaseSavepoint;
 
     /**
-     * All XA statements: XA START, XA END, XA PREPARE, XA COMMIT, XA ROLLBACK, XA RECOVER
+     * All XA statements. The kind does not tell if the statement starts or ends a transaction.
+     * A caller that tracks transactions must read the source text:
+     * - XA START and XA BEGIN start a transaction.
+     * - XA COMMIT and XA ROLLBACK end it, also XA COMMIT ... ONE PHASE.
+     * - XA PREPARE ends it for the session. When xa_detach_on_prepare is OFF, the session keeps it until XA COMMIT or XA ROLLBACK.
+     * - XA END and XA RECOVER do not start or end a transaction.
      */
     case Xa;
     case LockTables;
