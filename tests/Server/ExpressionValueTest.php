@@ -24,8 +24,6 @@ use function mt_srand;
 final class ExpressionValueTest extends TestCase
 {
 
-    private const ER_PARSE_ERROR = 1_064;
-
     private const GENERATED_EXPRESSIONS = 1_500;
 
     private const OPERANDS = ['0', '1', '2', '3', '10', '1.5', 'NULL', "'1'", "'a'", "'%'", '20200101', "'2020-01-31'", '(1 + 1)', '(2)', 'INTERVAL(1, 1, 2)', 'INTERVAL(2, 1)', 'CONCAT(1, 2)', 'IF(1, 2, 3)'];
@@ -73,7 +71,7 @@ final class ExpressionValueTest extends TestCase
                 $groupingResult = self::evaluate($pdo, $grouping);
             } catch (SqlSyntaxException $e) {
                 $grouping = $e->getMessage();
-                $groupingResult = [null, self::ER_PARSE_ERROR];
+                $groupingResult = [null, ServerErrors::PARSE_ERROR];
             }
 
             if ($result !== $groupingResult) {
@@ -140,7 +138,7 @@ final class ExpressionValueTest extends TestCase
     }
 
     /**
-     * @return array{mixed, mixed} the value and the error code of the server
+     * @return array{mixed, int|null} the value and the error code of the server
      */
     private static function evaluate(
         PDO $pdo,
@@ -153,7 +151,7 @@ final class ExpressionValueTest extends TestCase
 
             return [$statement->fetchColumn(), null];
         } catch (PDOException $e) {
-            return [null, $e->errorInfo[1] ?? null];
+            return [null, ServerErrors::getCode($e)];
         }
     }
 

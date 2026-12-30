@@ -10,21 +10,22 @@ use ShipMonk\MySqlParser\MySqlParser;
 use ShipMonk\MySqlParser\ParserOptions;
 use ShipMonk\MySqlParser\SqlSyntaxException;
 use function array_filter;
+use function array_slice;
 use function array_values;
 use function count;
+use function explode;
 use function getenv;
+use function implode;
 use function is_string;
-use function str_replace;
 use function strtolower;
 
 /**
  * Most keywords are not reserved, thus they are also names. A rule that starts with such a word must look at the token after it.
- * This test puts each keyword of the server into each place `§` of the statements. The parser and the server must agree.
+ * This test puts each keyword of the server into each place `§` of the statements, one place at a time.
+ * The other places get a plain name, thus an error in one place does not hide another one. The parser and the server must agree.
  */
 final class KeywordAsNameTest extends TestCase
 {
-
-    private const ER_PARSE_ERROR = 1_064;
 
     /**
      * Names of functions with a rule of their own that the server does not list as keywords
@@ -60,7 +61,7 @@ final class KeywordAsNameTest extends TestCase
         'SELECT * FROM §(a)',
         'SELECT * FROM (SELECT 1) AS §(§)',
         'SELECT * FROM t USE INDEX (§)',
-        "SELECT * FROM JSON_TABLE(§, '$' COLUMNS (§ INT PATH '$')) §",
+        "SELECT * FROM JSON_TABLE(§, '$' COLUMNS (§ INT PATH '$')) AS §",
         "SELECT * FROM JSON_TABLE(a, '$' COLUMNS (§ FOR ORDINALITY)) a",
         'SELECT * FROM t WHERE § GROUP BY § HAVING § ORDER BY § LIMIT §',
         'SELECT * FROM t ORDER BY a §',
@@ -93,8 +94,7 @@ final class KeywordAsNameTest extends TestCase
         $differences = [];
 
         foreach ([...$keywords, ...self::FUNCTION_NAMES] as $word) {
-            foreach (self::STATEMENTS as $statement) {
-                $sql = str_replace('§', strtolower($word), $statement);
+            foreach (self::provideStatements(strtolower($word)) as $sql) {
                 $serverError = self::isServerSyntaxError($pdo, $sql);
                 $parserError = self::getParserError($parser, $sql);
 
@@ -105,6 +105,19 @@ final class KeywordAsNameTest extends TestCase
         }
 
         self::assertSame([], $differences);
+    }
+
+    /**
+     * @return iterable<string>
+     */
+    private static function provideStatements(string $word): iterable
+    {
+        foreach (self::STATEMENTS as $statement) {
+            $parts = explode('§', $statement);
+            for ($place = 1; $place < count($parts); $place++) {
+                yield implode('x', array_slice($parts, 0, $place)) . $word . implode('x', array_slice($parts, $place));
+            }
+        }
     }
 
     /**
@@ -131,7 +144,7 @@ final class KeywordAsNameTest extends TestCase
 
             return false;
         } catch (PDOException $e) {
-            return ($e->errorInfo[1] ?? null) === self::ER_PARSE_ERROR;
+            return ServerErrors::getCode($e) === ServerErrors::PARSE_ERROR;
         }
     }
 
