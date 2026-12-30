@@ -1303,6 +1303,8 @@ SELECT ADDDATE(a, INTERVAL(1, 2) + 1), a + INTERVAL(1, 2) COLLATE utf8mb4_bin
 ;
 SELECT INTERVAL(1, 2) DAY
 ;
+WITH RECURSIVE rollup AS (SELECT 1), `rollup` AS (SELECT 2) SELECT rollup FROM rollup GROUP BY rollup WITH ROLLUP
+;
 SELECT 1 = any, 1 > some + 1, 1 = any.a, 1 = ANY (SELECT 1), 1 = any FROM t any
 ;
 SELECT * FROM t some JOIN u any ON some.a = any.a WHERE 1 = some
