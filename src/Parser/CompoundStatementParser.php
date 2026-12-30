@@ -47,6 +47,7 @@ use function hexdec;
 use function is_int;
 use function strlen;
 use function strspn;
+use function strtoupper;
 use function substr;
 use function trim;
 use const PHP_INT_MAX;
@@ -108,25 +109,29 @@ final class CompoundStatementParser
         $tokens = $this->tokens;
         $start = $tokens->getPosition();
         $token = $tokens->peek();
+        $keyword = $token->upper;
 
         $label = null;
         if ($tokens->isIdentifier() && $tokens->isSymbol(':', 1)) {
             $label = TokenStream::identifierName($token);
             $tokens->skip(2);
             $token = $tokens->peek();
-            if ($token->type !== TokenType::Word || !isset(self::LABELED_STATEMENTS[$token->upper])) {
+            $keyword = $token->upper;
+            if ($token->type !== TokenType::Word || !isset(self::LABELED_STATEMENTS[$keyword])) {
                 throw $tokens->error('expected BEGIN, LOOP, REPEAT or WHILE after the label');
             }
-        }
-
-        if ($token->type !== TokenType::Word) {
+        } elseif ($tokens->isIdentifier() && $this->isLabeledKeywordAfterColon()) {
+            $label = TokenStream::identifierName($token);
+            $tokens->next();
+            $keyword = strtoupper(substr($tokens->peek()->text, 1));
+        } elseif ($token->type !== TokenType::Word) {
             return $this->session->statements->parseStatement();
         }
 
         $expressions = $this->session->expressions;
 
         // The nested statements are parsed here, not in a method for each case: a deep body then needs fewer stack frames.
-        switch ($token->upper) {
+        switch ($keyword) {
             case 'BEGIN':
                 $tokens->next();
                 $declarations = $this->parseDeclarations();
@@ -240,6 +245,16 @@ final class CompoundStatementParser
         }
 
         return $tokens->locate($statement, $start);
+    }
+
+    /**
+     * In `label :LOOP`, the lexer reads `:LOOP` as a named placeholder.
+     */
+    private function isLabeledKeywordAfterColon(): bool
+    {
+        $token = $this->tokens->peek(1);
+
+        return $token->type === TokenType::Placeholder && isset(self::LABELED_STATEMENTS[strtoupper(substr($token->text, 1))]);
     }
 
     /**
