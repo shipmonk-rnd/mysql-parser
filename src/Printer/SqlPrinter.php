@@ -29,6 +29,7 @@ use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameIndex;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameTable;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetColumnDefault;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetColumnVisibility;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetTableOption;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CheckDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\ColumnDefinition;
@@ -67,7 +68,6 @@ use ShipMonk\MySqlParser\Lexer\TokenType;
 use ShipMonk\MySqlParser\ParserOptions;
 use ShipMonk\MySqlParser\SqlSyntaxException;
 use function array_map;
-use function array_shift;
 use function count;
 use function implode;
 use function preg_match;
@@ -588,22 +588,13 @@ final class SqlPrinter
         $lines = [];
         $orderBy = null;
         $hasStandaloneAction = false;
-        $pendingOptions = $statement->options;
         foreach ($statement->actions as $action) {
-            // the order matters: CONVERT TO CHARACTER SET and a table CHARACTER SET or COLLATE option set the same value
-            while ($pendingOptions !== [] && $this->isBeforeInSource($pendingOptions[0], $action)) {
-                $lines[] = $this->printTableOption(array_shift($pendingOptions));
-            }
             if ($action instanceof OrderBy) {
                 $orderBy = $this->printAlterAction($action);
                 continue;
             }
             $hasStandaloneAction = $hasStandaloneAction || $action->isStandalone();
             $lines[] = $this->printAlterAction($action);
-        }
-
-        foreach ($pendingOptions as $option) {
-            $lines[] = $this->printTableOption($option);
         }
 
         $modifiers = [];
@@ -639,19 +630,6 @@ final class SqlPrinter
         return $result;
     }
 
-    /**
-     * A node that the parser did not create has no source position. Then the result is false.
-     */
-    private function isBeforeInSource(
-        Node $node,
-        Node $other,
-    ): bool
-    {
-        return $node->getEndOffset() > 0
-            && $other->getEndOffset() > 0
-            && $node->getStartOffset() < $other->getStartOffset();
-    }
-
     private function printAlterAction(AlterAction $action): string
     {
         return match (true) {
@@ -670,6 +648,7 @@ final class SqlPrinter
             $action instanceof SetColumnDefault => 'ALTER COLUMN ' . $this->printName($action->name) . ' SET DEFAULT ' . $this->printColumnDefaultValue($action->value),
             $action instanceof DropColumnDefault => 'ALTER COLUMN ' . $this->printName($action->name) . ' DROP DEFAULT',
             $action instanceof SetColumnVisibility => 'ALTER COLUMN ' . $this->printName($action->name) . ($action->visible ? ' SET VISIBLE' : ' SET INVISIBLE'),
+            $action instanceof SetTableOption => $this->printTableOption($action->option),
             $action instanceof AlterIndex => 'ALTER INDEX ' . $this->printName($action->name) . ($action->visible ? ' VISIBLE' : ' INVISIBLE'),
             $action instanceof AlterCheck => 'ALTER CHECK ' . $this->printName($action->name) . ' ' . $this->printEnforcement($action->enforced),
             $action instanceof AlterConstraint => 'ALTER CONSTRAINT ' . $this->printName($action->name) . ' ' . $this->printEnforcement($action->enforced),

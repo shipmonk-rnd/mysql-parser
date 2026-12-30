@@ -8,12 +8,16 @@ use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddForeignKey;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddIndex;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterAction;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\ConvertToCharset;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropColumnDefault;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\KeywordAction;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetColumnDefault;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetColumnVisibility;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetTableOption;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\PartitioningClause;
 use ShipMonk\MySqlParser\Ast\Ddl\RemovePartitioning;
+use ShipMonk\MySqlParser\Ast\Ddl\TableOption;
 use ShipMonk\MySqlParser\Ast\Expression\Literal;
 use ShipMonk\MySqlParser\Ast\Expression\LiteralType;
 use ShipMonk\MySqlParser\Ast\TableName;
@@ -68,7 +72,6 @@ final class AlterActionTest extends TestCase
                 new DropColumnDefault('b'),
                 new SetColumnVisibility('c', visible: false),
             ],
-            [],
             null,
             null,
             null,
@@ -81,6 +84,42 @@ final class AlterActionTest extends TestCase
         );
     }
 
+    public function testTableOptionsAreActionsInSourceOrder(): void
+    {
+        $statement = self::parseAlterTable("ALTER TABLE t COLLATE utf8mb4_bin COMMENT = 'x', CONVERT TO CHARACTER SET utf8mb4, ENGINE InnoDB, FORCE");
+
+        self::assertSame(
+            [SetTableOption::class, SetTableOption::class, ConvertToCharset::class, SetTableOption::class, KeywordAction::class],
+            array_map(static fn (AlterAction $action): string => $action::class, $statement->actions),
+        );
+        self::assertSame(
+            ['COLLATE utf8mb4_bin', "COMMENT = 'x'", 'CONVERT TO CHARACTER SET utf8mb4', 'ENGINE InnoDB', 'FORCE'],
+            array_map(static fn (AlterAction $action): string => $action->getSql(), $statement->actions),
+        );
+        self::assertSame(
+            [TableOption::COLLATE, TableOption::COMMENT, TableOption::ENGINE],
+            array_map(static fn (TableOption $option): string => $option->name, $statement->getOptions()),
+        );
+        self::assertFalse($statement->actions[0]->isStandalone());
+    }
+
+    public function testPrintsActionsOfTwoStatementsInGivenOrder(): void
+    {
+        foreach (['', '                    '] as $spaces) {
+            $convert = self::parseAlterTable("ALTER TABLE t {$spaces}CONVERT TO CHARACTER SET utf8mb4");
+            $collate = self::parseAlterTable('ALTER TABLE t COLLATE utf8mb4_bin');
+
+            self::assertSame(
+                "ALTER TABLE t\n    CONVERT TO CHARACTER SET utf8mb4,\n    COLLATE utf8mb4_bin",
+                (new SqlPrinter())->print(new AlterTableStatement($convert->table, [...$convert->actions, ...$collate->actions], null, null, null, null)),
+            );
+            self::assertSame(
+                "ALTER TABLE t\n    COLLATE utf8mb4_bin,\n    CONVERT TO CHARACTER SET utf8mb4",
+                (new SqlPrinter())->print(new AlterTableStatement($convert->table, [...$collate->actions, ...$convert->actions], null, null, null, null)),
+            );
+        }
+    }
+
     public function testPartitioningOrRemovePartitioning(): void
     {
         $partitioned = self::parseAlterTable('ALTER TABLE t FORCE PARTITION BY HASH (a)');
@@ -91,7 +130,7 @@ final class AlterActionTest extends TestCase
         self::assertSame('REMOVE PARTITIONING', $removed->partitioning->getSql());
         self::assertSame([], $removed->partitioning->getChildren());
 
-        $handBuilt = new AlterTableStatement(new TableName(null, 't'), [], [], null, null, null, new RemovePartitioning());
+        $handBuilt = new AlterTableStatement(new TableName(null, 't'), [], null, null, null, new RemovePartitioning());
         self::assertSame("ALTER TABLE t\nREMOVE PARTITIONING", (new SqlPrinter(options: TestParser::createOptions()))->print($handBuilt));
     }
 

@@ -41,6 +41,7 @@ use ShipMonk\MySqlParser\Ast\Ddl\Alter\ReorganizePartitions;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\ReorganizePartitionsWithoutInto;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetColumnDefault;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetColumnVisibility;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetTableOption;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterAlgorithm;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterLock;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
@@ -1400,7 +1401,6 @@ final class TableDdlParser
         $table = $this->session->queries->parseTableName();
 
         $actions = [];
-        $options = [];
         $algorithm = null;
         $lock = null;
         $validation = null;
@@ -1438,7 +1438,9 @@ final class TableDdlParser
 
                 if ($this->isTableOptionStart()) {
                     foreach ($this->parseTableOptions(commaSeparated: false) as $option) {
-                        $options[] = $option;
+                        $action = new SetTableOption($option);
+                        $action->setSource($tokens->source, $option->getStartOffset(), $option->getEndOffset());
+                        $actions[] = $action;
                     }
                     $hasListItem = true;
                     continue;
@@ -1476,7 +1478,7 @@ final class TableDdlParser
         }
 
         return $tokens->locate(
-            new AlterTableStatement($table, $actions, $options, $algorithm, $lock, $validation, $partitioning),
+            new AlterTableStatement($table, $actions, $algorithm, $lock, $validation, $partitioning),
             $start,
         );
     }

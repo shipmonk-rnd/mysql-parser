@@ -28,6 +28,7 @@ use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameIndex;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameTable;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetColumnDefault;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetColumnVisibility;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetTableOption;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterAlgorithm;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterLock;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
@@ -506,6 +507,8 @@ final class MySqlParserTest extends TestCase
                 RenameTable::class,
                 ConvertToCharset::class,
                 KeywordAction::class,
+                SetTableOption::class,
+                SetTableOption::class,
             ],
             array_map(static fn (object $action): string => $action::class, $statement->actions),
         );
@@ -660,7 +663,7 @@ final class MySqlParserTest extends TestCase
 
         self::assertSame(
             [['ENGINE', 'InnoDB'], ['COMMENT', "the 'orders' table"]],
-            array_map(static fn (TableOption $option): array => [$option->name, $option->value], $statement->options),
+            array_map(static fn (TableOption $option): array => [$option->name, $option->value], $statement->getOptions()),
         );
     }
 

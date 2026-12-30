@@ -249,7 +249,6 @@ final class TableDefinitionTest extends TestCase
         $alter = new AlterTableStatement(
             $table,
             [new AddColumn(self::createColumn('c', null), null), new AlterCheck('d', enforced: true), new AlterConstraint('e', enforced: false)],
-            [],
             null,
             null,
             null,

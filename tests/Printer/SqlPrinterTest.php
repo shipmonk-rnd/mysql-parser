@@ -15,6 +15,7 @@ use ShipMonk\MySqlParser\Ast\Ddl\Alter\KeywordAction;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\KeywordActionKind;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetColumnDefault;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetTableOption;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\ColumnDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateIndexStatement;
@@ -573,8 +574,10 @@ final class SqlPrinterTest extends TestCase
                 "ALTER TABLE t\nRENAME COLUMN `max` TO b,\nCOMMENT '\\'",
                 $printer->print(new AlterTableStatement(
                     new TableName(null, 't'),
-                    [new RenameColumn('max', 'b')],
-                    [self::parseTableComment(new ParserOptions(TestParser::SERVER_VERSION, noBackslashEscapes: true, ignoreSpace: true))],
+                    [
+                        new RenameColumn('max', 'b'),
+                        new SetTableOption(self::parseTableComment(new ParserOptions(TestParser::SERVER_VERSION, noBackslashEscapes: true, ignoreSpace: true))),
+                    ],
                     null,
                     null,
                     null,
@@ -589,7 +592,7 @@ final class SqlPrinterTest extends TestCase
         $statement = (new MySqlParser($options))->parseSingleStatement("ALTER TABLE t COMMENT '\\'");
         self::assertInstanceOf(AlterTableStatement::class, $statement);
 
-        return $statement->options[0];
+        return $statement->getOptions()[0];
     }
 
     public function testPartsOfParsersWithDifferentOptionsCannotBePrinted(): void
@@ -810,7 +813,7 @@ final class SqlPrinterTest extends TestCase
 
     private static function createAlterTable(AlterAction $action): AlterTableStatement
     {
-        return new AlterTableStatement(new TableName(null, 't'), [$action], [], null, null, null, null);
+        return new AlterTableStatement(new TableName(null, 't'), [$action], null, null, null, null);
     }
 
     private static function createIndex(
@@ -904,7 +907,6 @@ final class SqlPrinterTest extends TestCase
                 new AddColumn($addColumn->column, new ColumnPosition(after: 'a')),
                 new AddColumn($addColumn->column, new ColumnPosition(after: null)),
             ],
-            $alter->options,
             $alter->algorithm,
             $alter->lock,
             $alter->validation,
@@ -936,13 +938,12 @@ final class SqlPrinterTest extends TestCase
     {
         $alter = TestParser::create()->parseSingleStatement('ALTER TABLE t DEFAULT CHARSET utf8mb4, CONVERT TO CHARACTER SET utf8mb4, ADD COLUMN b INT, ENGINE=InnoDB');
         self::assertInstanceOf(AlterTableStatement::class, $alter);
-        $addColumn = $alter->actions[1];
+        [$charset, $convert, $addColumn, $engine] = $alter->actions;
         self::assertInstanceOf(AddColumn::class, $addColumn);
 
         $positioned = new AlterTableStatement(
             $alter->table,
-            [$alter->actions[0], new AddColumn($addColumn->column, new ColumnPosition(after: 'a'))],
-            $alter->options,
+            [$charset, $convert, new AddColumn($addColumn->column, new ColumnPosition(after: 'a')), $engine],
             $alter->algorithm,
             $alter->lock,
             $alter->validation,

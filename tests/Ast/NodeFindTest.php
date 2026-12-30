@@ -5,9 +5,6 @@ namespace ShipMonk\MySqlParserTests\Ast;
 use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddColumn;
-use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
-use ShipMonk\MySqlParser\Ast\Ddl\TableOption;
 use ShipMonk\MySqlParser\Ast\Expression\CaseBranch;
 use ShipMonk\MySqlParser\Ast\Expression\Expression;
 use ShipMonk\MySqlParser\Ast\Expression\Identifier;
@@ -15,6 +12,7 @@ use ShipMonk\MySqlParser\Ast\Expression\Literal;
 use ShipMonk\MySqlParser\Ast\Expression\Parenthesized;
 use ShipMonk\MySqlParser\Ast\Expression\Placeholder;
 use ShipMonk\MySqlParser\Ast\Node;
+use ShipMonk\MySqlParser\Ast\Query\LimitClause;
 use ShipMonk\MySqlParser\Ast\TableName;
 use ShipMonk\MySqlParser\MySqlParser;
 use ShipMonk\MySqlParserTests\TestParser;
@@ -84,17 +82,16 @@ final class NodeFindTest extends TestCase
     public function testChildrenFromMoreSourcesKeepOrderOfProperties(): void
     {
         $parser = TestParser::create();
-        $first = $parser->parseSingleStatement('ALTER TABLE t COMMENT = "x", ADD COLUMN a INT');
-        $second = $parser->parseSingleStatement('ALTER TABLE t ENGINE = InnoDB');
-        self::assertInstanceOf(AlterTableStatement::class, $first);
-        self::assertInstanceOf(AlterTableStatement::class, $second);
+        [$first] = $parser->parseSingleStatement('SELECT a FROM t LIMIT 1, 2')->find(LimitClause::class);
+        [$second] = $parser->parseSingleStatement('SELECT  a FROM t LIMIT 3, 4')->find(LimitClause::class);
+        self::assertNotNull($first->offset);
+        self::assertNotNull($second->offset);
 
-        self::assertSame([$first->table, $first->options[0], $first->actions[0]], $first->getChildren());
+        self::assertSame([$first->offset, $first->count], $first->getChildren());
 
-        $merged = new AlterTableStatement($first->table, $first->actions, [...$first->options, ...$second->options], null, null, null, null);
-        self::assertSame([$first->table, $first->actions[0], $first->options[0], $second->options[0]], $merged->getChildren());
-        self::assertSame(['COMMENT', 'ENGINE'], array_map(static fn (TableOption $option): string => $option->name, $merged->find(TableOption::class)));
-        self::assertCount(1, $merged->find(AddColumn::class));
+        $merged = new LimitClause($first->count, $second->offset);
+        self::assertSame([$first->count, $second->offset], $merged->getChildren());
+        self::assertSame(['2', '3'], self::getTexts($merged->find(Literal::class)));
     }
 
     /**
