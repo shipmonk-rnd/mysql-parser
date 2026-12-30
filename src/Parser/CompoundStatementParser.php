@@ -44,14 +44,12 @@ use ShipMonk\MySqlParser\Ast\StoredProgram\WhileStatement;
 use ShipMonk\MySqlParser\Lexer\Token;
 use ShipMonk\MySqlParser\Lexer\TokenType;
 use ShipMonk\MySqlParser\SqlSyntaxException;
-use function hexdec;
-use function is_int;
+use function intval;
 use function strlen;
 use function strspn;
 use function strtoupper;
 use function substr;
 use function trim;
-use const PHP_INT_MAX;
 
 /**
  * Statements of stored programs: BEGIN ... END blocks, flow control, DECLARE, cursors, SIGNAL.
@@ -486,9 +484,7 @@ final class CompoundStatementParser
     private static function errorCode(Token $token): int
     {
         if ($token->type === TokenType::HexLiteral) {
-            $code = hexdec(trim(substr($token->text, strlen('0x')), "'"));
-
-            return is_int($code) ? $code : PHP_INT_MAX;
+            return intval(trim(substr($token->text, strlen('0x')), "'"), 16);
         }
 
         return (int) substr($token->text, 0, strspn($token->text, '0123456789'));
