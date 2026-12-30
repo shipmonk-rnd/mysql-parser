@@ -15,6 +15,7 @@ use ShipMonk\MySqlParser\Ast\Ddl\CreateTableAsQuery;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateTableLikeStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\DuplicateHandling;
+use ShipMonk\MySqlParser\Ast\Ddl\ForeignKeyColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\ForeignKeyDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\GeneratedColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\GeneratedColumnStorage;
@@ -220,7 +221,7 @@ final class TableDefinitionTest extends TestCase
                 self::createColumn('a', null),
                 self::createColumn('b', new GeneratedColumn($parsed->generated->expression, GeneratedColumnStorage::Virtual)),
                 new IndexDefinition(IndexKind::Unique, 'c', null, [new IndexPart('a', null, null, null)], IndexType::Hash, null, null, null, null, null, null),
-                new ForeignKeyDefinition(null, 'f', ['a'], new ReferenceDefinition(new TableName(null, 'u'), ['id'], null, null, null)),
+                new ForeignKeyDefinition(null, 'f', [new ForeignKeyColumn('a', null, null)], new ReferenceDefinition(new TableName(null, 'u'), ['id'], null, null, null)),
                 new CheckDefinition('d', $one, enforced: false),
                 new CheckDefinition(null, $one, enforced: null),
             ],

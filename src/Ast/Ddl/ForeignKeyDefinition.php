@@ -2,6 +2,8 @@
 
 namespace ShipMonk\MySqlParser\Ast\Ddl;
 
+use function array_map;
+
 /**
  * @api
  */
@@ -9,9 +11,9 @@ final class ForeignKeyDefinition extends TableElement
 {
 
     /**
-     * @param string|null            $constraintName name after CONSTRAINT
-     * @param string|null            $indexName      name after FOREIGN KEY
-     * @param non-empty-list<string> $columns
+     * @param string|null                      $constraintName name after CONSTRAINT
+     * @param string|null                      $indexName      name after FOREIGN KEY
+     * @param non-empty-list<ForeignKeyColumn> $columns
      */
     public function __construct(
         public readonly ?string $constraintName,
@@ -23,11 +25,19 @@ final class ForeignKeyDefinition extends TableElement
     }
 
     /**
-     * @return list<ReferenceDefinition>
+     * @return list<ForeignKeyColumn|ReferenceDefinition>
      */
     public function getChildren(): array
     {
-        return [$this->reference];
+        return [...$this->columns, $this->reference];
+    }
+
+    /**
+     * @return non-empty-list<string>
+     */
+    public function getColumnNames(): array
+    {
+        return array_map(static fn (ForeignKeyColumn $column): string => $column->name, $this->columns);
     }
 
 }

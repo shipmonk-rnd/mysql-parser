@@ -56,6 +56,7 @@ use ShipMonk\MySqlParser\Ast\Ddl\DropBehavior;
 use ShipMonk\MySqlParser\Ast\Ddl\DropIndexStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\DropTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\DuplicateHandling;
+use ShipMonk\MySqlParser\Ast\Ddl\ForeignKeyColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\ForeignKeyDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\GeneratedColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\GeneratedColumnStorage;
@@ -350,12 +351,14 @@ final class TableDdlParser
             $columns = [];
             $tokens->expectSymbol('(');
             do {
-                $columns[] = $tokens->expectIdentifier('column name');
+                $columnStart = $tokens->getPosition();
+                $column = $tokens->expectIdentifier('column name');
+                $length = null;
                 if ($tokens->trySymbol('(')) {
-                    $tokens->expectUnsignedInteger('length');
+                    $length = $tokens->expectUnsignedInteger('length');
                     $tokens->expectSymbol(')');
                 }
-                $tokens->tryAnyKeyword('ASC', 'DESC');
+                $columns[] = $tokens->locate(new ForeignKeyColumn($column, $length, $tokens->tryKeywordOf(SortDirection::class)), $columnStart);
             } while ($tokens->trySymbol(','));
             $tokens->expectSymbol(')');
             $reference = $this->parseReference();

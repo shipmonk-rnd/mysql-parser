@@ -593,7 +593,7 @@ final class MySqlParserTest extends TestCase
 
         self::assertInstanceOf(AddForeignKey::class, $addNamedForeignKey);
         self::assertSame('fk_user', $addNamedForeignKey->foreignKey->constraintName);
-        self::assertSame(['user_id'], $addNamedForeignKey->foreignKey->columns);
+        self::assertSame(['user_id'], $addNamedForeignKey->foreignKey->getColumnNames());
         self::assertSame('users', $addNamedForeignKey->foreignKey->reference->table->name);
         self::assertSame(['id'], $addNamedForeignKey->foreignKey->reference->columns);
         self::assertSame(ReferenceAction::Cascade, $addNamedForeignKey->foreignKey->reference->onDelete);

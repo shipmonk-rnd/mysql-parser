@@ -37,6 +37,7 @@ use ShipMonk\MySqlParser\Ast\Ddl\CreateTableLikeStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\DropIndexStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\DropTableStatement;
+use ShipMonk\MySqlParser\Ast\Ddl\ForeignKeyColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\ForeignKeyDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexKind;
@@ -57,6 +58,7 @@ use ShipMonk\MySqlParser\Ast\Expression\UnaryOperation;
 use ShipMonk\MySqlParser\Ast\Expression\UnaryOperator;
 use ShipMonk\MySqlParser\Ast\Node;
 use ShipMonk\MySqlParser\Ast\ObjectName;
+use ShipMonk\MySqlParser\Ast\Query\SortDirection;
 use ShipMonk\MySqlParser\Ast\Statement\InsertStatement;
 use ShipMonk\MySqlParser\Ast\Statement\SelectStatement;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
@@ -501,25 +503,37 @@ final class SqlPrinter
 
     private function printIndexPart(IndexPart $part): string
     {
-        if ($part->expression !== null) {
-            $result = '(' . $this->printExpression($part->expression) . ')';
-        } elseif ($part->column !== null) {
-            // the server reads a name like `count` directly before `(` as a function call
-            $result = $part->length !== null && Keywords::isFunctionOnlyBeforeParenthesis(strtoupper($part->column))
-                ? $this->quoteName($part->column)
-                : $this->printName($part->column);
-        } else {
-            throw new LogicException('Index part has neither a column nor an expression.');
-        }
+        $result = match (true) {
+            $part->expression !== null => '(' . $this->printExpression($part->expression) . ')',
+            $part->column !== null => $this->printKeyColumnName($part->column, $part->length),
+            default => throw new LogicException('Index part has neither a column nor an expression.'),
+        };
 
-        if ($part->length !== null) {
-            $result .= '(' . $part->length . ')';
-        }
-        if ($part->direction !== null) {
-            $result .= ' ' . $part->direction->value;
-        }
+        return $result . $this->printLengthAndDirection($part->length, $part->direction);
+    }
 
-        return $result;
+    private function printForeignKeyColumn(ForeignKeyColumn $column): string
+    {
+        return $this->printKeyColumnName($column->name, $column->length) . $this->printLengthAndDirection($column->length, $column->direction);
+    }
+
+    private function printKeyColumnName(
+        string $name,
+        ?string $length,
+    ): string
+    {
+        // the server reads a name like `count` directly before `(` as a function call
+        return $length !== null && Keywords::isFunctionOnlyBeforeParenthesis(strtoupper($name))
+            ? $this->quoteName($name)
+            : $this->printName($name);
+    }
+
+    private function printLengthAndDirection(
+        ?string $length,
+        ?SortDirection $direction,
+    ): string
+    {
+        return ($length === null ? '' : "({$length})") . ($direction === null ? '' : " {$direction->value}");
     }
 
     private function printForeignKeyDefinition(ForeignKeyDefinition $foreignKey): string
@@ -529,7 +543,7 @@ final class SqlPrinter
             $result .= ' ' . $this->printName($foreignKey->indexName);
         }
 
-        return $result . ' (' . $this->printNames($foreignKey->columns) . ') ' . $this->printReference($foreignKey->reference);
+        return $result . ' (' . implode(', ', array_map($this->printForeignKeyColumn(...), $foreignKey->columns)) . ') ' . $this->printReference($foreignKey->reference);
     }
 
     private function printReference(ReferenceDefinition $reference): string
