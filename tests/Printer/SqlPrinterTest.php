@@ -837,13 +837,13 @@ final class SqlPrinterTest extends TestCase
     public function testWritesColumnDefaultExpressionInParentheses(): void
     {
         $parser = TestParser::create();
-        $select = $parser->parseSingleStatement('SELECT b + 1, -1, (b + 1), NOW()');
+        $select = $parser->parseSingleStatement("SELECT b + 1, -1, (b + 1), NOW(), -TRUE, -'1'");
         self::assertInstanceOf(SelectStatement::class, $select);
         self::assertInstanceOf(SelectSpecification::class, $select->query->body);
         $values = array_map(static fn (SelectItem $item): Expression => $item->expression, $select->query->body->items);
 
         self::assertSame(
-            ['(b + 1)', '-1', '(b + 1)', '(NOW())'],
+            ['(b + 1)', '-1', '(b + 1)', '(NOW())', '(-TRUE)', "(-'1')"],
             array_map(static function (Expression $value) use ($parser): string {
                 $printed = (new SqlPrinter())->print(self::createAlterTable(new SetColumnDefault('a', $value)));
                 self::assertSame($printed, (new SqlPrinter())->print($parser->parseSingleStatement($printed)));

@@ -4,6 +4,7 @@ namespace ShipMonk\MySqlParserTests\Ast;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use ShipMonk\MySqlParser\Ast\DataType;
 use ShipMonk\MySqlParser\Ast\Ddl\ColumnDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateTableStatement;
 use ShipMonk\MySqlParser\Printer\SqlPrinter;
@@ -61,6 +62,60 @@ final class ColumnDefinitionTest extends TestCase
         yield 'NULL after SERIAL DEFAULT VALUE' => ['SERIAL DEFAULT VALUE NULL', true, 'SERIAL DEFAULT VALUE NULL'];
         yield 'NOT NULL after NULL in a primary key' => ['NULL NOT NULL PRIMARY KEY', true, 'NULL PRIMARY KEY'];
         yield 'AUTO_INCREMENT after NULL in a primary key' => ['KEY NULL AUTO_INCREMENT', true, 'AUTO_INCREMENT NULL PRIMARY KEY'];
+    }
+
+    /**
+     * The grammar has parentheses around each default value that is not a literal or a decimal number with a sign.
+     */
+    #[DataProvider('provideDefaultValues')]
+    public function testDefaultValueFromAnotherStatementGetsParentheses(
+        string $expression,
+        string $expected,
+    ): void
+    {
+        $value = self::parseColumn("a INT AS ({$expression})")->generated?->expression;
+        self::assertNotNull($value);
+        $column = new ColumnDefinition(
+            name: 'a',
+            type: new DataType('INT', [], values: [], attributes: [], charset: null),
+            nullable: null,
+            default: $value,
+            onUpdate: null,
+            autoIncrement: false,
+            serialDefaultValue: false,
+            primaryKey: false,
+            uniqueKey: false,
+            comment: null,
+            collation: null,
+            columnFormat: null,
+            storage: null,
+            srid: null,
+            visible: null,
+            notSecondary: false,
+            engineAttribute: null,
+            secondaryEngineAttribute: null,
+            generated: null,
+            checks: [],
+            reference: null,
+        );
+
+        $printed = (new SqlPrinter())->printColumnDefinition($column);
+
+        self::assertSame("a INT DEFAULT {$expected}", $printed);
+        self::assertSame($printed, (new SqlPrinter())->printColumnDefinition(self::parseColumn($printed)));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function provideDefaultValues(): iterable
+    {
+        foreach (['1', '-1', '+1.5', '-1e3', "'a'", 'TRUE', 'NULL', '0x1', '(1 + 1)', 'NOW()', 'now(3)', 'CURRENT_TIMESTAMP', 'LOCALTIME', 'LOCALTIMESTAMP(2)'] as $expression) {
+            yield $expression => [$expression, $expression];
+        }
+        foreach (['-TRUE', "-'1'", '-0x1', "-b'1'", '-NULL', '- -1', '!1', '1 + 1', 'UUID()', 's.now()', 'UTC_TIMESTAMP()'] as $expression) {
+            yield $expression => [$expression, "({$expression})"];
+        }
     }
 
     private static function parseColumn(string $definition): ColumnDefinition

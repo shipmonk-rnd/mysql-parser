@@ -54,6 +54,7 @@ use ShipMonk\MySqlParser\Ast\Expression\Expression;
 use ShipMonk\MySqlParser\Ast\Expression\Literal;
 use ShipMonk\MySqlParser\Ast\Expression\LiteralType;
 use ShipMonk\MySqlParser\Ast\Expression\Parenthesized;
+use ShipMonk\MySqlParser\Ast\Expression\PlainFunctionCall;
 use ShipMonk\MySqlParser\Ast\Expression\UnaryOperation;
 use ShipMonk\MySqlParser\Ast\Expression\UnaryOperator;
 use ShipMonk\MySqlParser\Ast\Node;
@@ -72,6 +73,7 @@ use function array_map;
 use function array_shift;
 use function count;
 use function implode;
+use function in_array;
 use function preg_match;
 use function str_contains;
 use function str_replace;
@@ -371,7 +373,9 @@ final class SqlPrinter
             $result .= ' NOT SECONDARY';
         }
         if ($column->default !== null) {
-            $result .= ' DEFAULT ' . $this->printExpression($column->default);
+            $result .= ' DEFAULT ' . ($this->isCurrentTimestamp($column->default)
+                ? $this->printExpression($column->default)
+                : $this->printColumnDefaultValue($column->default));
         }
         if ($column->serialDefaultValue) {
             $result .= ' SERIAL DEFAULT VALUE';
@@ -799,15 +803,31 @@ final class SqlPrinter
     }
 
     /**
-     * The grammar of SET DEFAULT accepts a literal, a number with a sign, or an expression in parentheses
+     * The grammar of DEFAULT accepts a literal, a decimal number with a sign, or an expression in parentheses
      */
     private function printColumnDefaultValue(Expression $value): string
     {
-        $isLiteral = $value instanceof Literal
+        $needsNoParentheses = $value instanceof Literal
             || $value instanceof Parenthesized
-            || ($value instanceof UnaryOperation && ($value->operator === UnaryOperator::Minus || $value->operator === UnaryOperator::Plus) && $value->operand instanceof Literal);
+            || ($value instanceof UnaryOperation && ($value->operator === UnaryOperator::Minus || $value->operator === UnaryOperator::Plus) && $this->isDecimalNumber($value->operand));
 
-        return $isLiteral ? $this->printExpression($value) : '(' . $this->printExpression($value) . ')';
+        return $needsNoParentheses ? $this->printExpression($value) : '(' . $this->printExpression($value) . ')';
+    }
+
+    private function isDecimalNumber(Expression $expression): bool
+    {
+        return $expression instanceof Literal
+            && ($expression->type === LiteralType::Integer || $expression->type === LiteralType::Decimal || $expression->type === LiteralType::Float);
+    }
+
+    /**
+     * NOW() and its synonyms, which a column definition accepts after DEFAULT without parentheses
+     */
+    private function isCurrentTimestamp(Expression $expression): bool
+    {
+        return $expression instanceof PlainFunctionCall
+            && $expression->schema === null
+            && in_array($expression->name, ['NOW', 'CURRENT_TIMESTAMP', 'LOCALTIME', 'LOCALTIMESTAMP'], true);
     }
 
     private function printHandBuiltLiteral(Literal $literal): string
