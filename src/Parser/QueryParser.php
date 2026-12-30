@@ -1288,8 +1288,8 @@ final class QueryParser
         $tokens = $this->tokens;
         $start = $tokens->getPosition();
 
-        if ($tokens->tryKeyword('NESTED')) {
-            $tokens->expectKeyword('PATH');
+        // NESTED is not reserved: without PATH, it is the name of a column
+        if ($tokens->tryKeywords('NESTED', 'PATH')) {
             $path = $this->parseJsonPath();
 
             return $tokens->locate(new JsonNestedPath($path, $this->parseJsonTableColumns()), $start);

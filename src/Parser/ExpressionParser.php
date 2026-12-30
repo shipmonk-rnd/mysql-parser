@@ -402,7 +402,8 @@ final class ExpressionParser
             $operator = $token->text;
 
             $quantifierStart = $this->tokens->getPosition();
-            $quantifier = $operator !== '<=>' ? $this->tokens->tryKeywordOf(SubqueryQuantifier::class) : null;
+            // ANY and SOME are not reserved: without a parenthesis, they are names
+            $quantifier = $operator !== '<=>' && $this->tokens->isSymbol('(', 1) ? $this->tokens->tryKeywordOf(SubqueryQuantifier::class) : null;
             if ($quantifier !== null) {
                 $subquery = $this->session->queries->parseSubquery();
                 $right = $this->tokens->locate(new QuantifiedSubquery($quantifier, $subquery), $quantifierStart);

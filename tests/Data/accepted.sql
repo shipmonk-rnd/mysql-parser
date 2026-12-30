@@ -1303,6 +1303,12 @@ SELECT ADDDATE(a, INTERVAL(1, 2) + 1), a + INTERVAL(1, 2) COLLATE utf8mb4_bin
 ;
 SELECT INTERVAL(1, 2) DAY
 ;
+SELECT 1 = any, 1 > some + 1, 1 = any.a, 1 = ANY (SELECT 1), 1 = any FROM t any
+;
+SELECT * FROM t some JOIN u any ON some.a = any.a WHERE 1 = some
+;
+SELECT * FROM JSON_TABLE('[1]', '$[*]' COLUMNS (nested INT PATH '$', NESTED PATH '$' COLUMNS (nested FOR ORDINALITY))) t
+;
 SELECT !!a, !<a, !>a, a >=!b, a >>!b, a <=>!b, a !=!b, a -!!b, a = !b
 ;
 SELECT INTERVAL 1 DAY + NOT a, INTERVAL 1 DAY + a IN (1, 2) OR b, a BETWEEN INTERVAL 1 DAY + b AND c
