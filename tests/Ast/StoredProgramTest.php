@@ -2,6 +2,7 @@
 
 namespace ShipMonk\MySqlParserTests\Ast;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ShipMonk\MySqlParser\Ast\Expression\Identifier;
 use ShipMonk\MySqlParser\Ast\Expression\Placeholder;

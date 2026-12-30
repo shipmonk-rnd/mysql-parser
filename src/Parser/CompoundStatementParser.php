@@ -389,7 +389,7 @@ final class CompoundStatementParser
             $this->session->expressions->parseExpression();
 
             return !$tokens->isKeywords('END', 'REPEAT');
-        } catch (SqlSyntaxException) {
+        } catch (SqlSyntaxException $e) {
             return true;
         } finally {
             $tokens->rewind($start);
