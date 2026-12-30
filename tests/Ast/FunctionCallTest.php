@@ -18,7 +18,7 @@ use ShipMonk\MySqlParser\Ast\Expression\PlainFunctionCall;
 use ShipMonk\MySqlParser\Ast\Node;
 use ShipMonk\MySqlParser\Ast\Query\SelectSpecification;
 use ShipMonk\MySqlParser\Ast\Statement\SelectStatement;
-use ShipMonk\MySqlParser\MySqlParser;
+use ShipMonk\MySqlParserTests\TestParser;
 use UnitEnum;
 use function array_filter;
 use function array_map;
@@ -121,7 +121,7 @@ final class FunctionCallTest extends TestCase
 
     public function testEveryCallIsFoundByItsParentClass(): void
     {
-        $statement = (new MySqlParser())->parseSingleStatement(
+        $statement = TestParser::create()->parseSingleStatement(
             "SELECT COUNT(*), GROUP_CONCAT(a), LAG(a) OVER w, CAST(a AS CHAR), CONVERT(a, CHAR), CONVERT(a USING ascii), CHAR(65), EXTRACT(DAY FROM a),
             TIMESTAMPADD(DAY, 1, a), TIMESTAMPDIFF(DAY, a, b), TRIM(a), GET_FORMAT(DATE, 'EUR'), WEIGHT_STRING(a), JSON_VALUE(a, '$'), ltrim(a), s.f(a), NOW(), CURRENT_DATE FROM t WINDOW w AS ()",
         );
@@ -144,7 +144,7 @@ final class FunctionCallTest extends TestCase
             self::assertSame($name, $call->name);
         }
 
-        $statement = (new MySqlParser())->parseSingleStatement('CREATE TABLE t (a DATETIME(3) DEFAULT LocalTime(3) ON UPDATE Now(3))');
+        $statement = TestParser::create()->parseSingleStatement('CREATE TABLE t (a DATETIME(3) DEFAULT LocalTime(3) ON UPDATE Now(3))');
         self::assertSame(['LOCALTIME', 'NOW'], array_map(static fn (FunctionCall $call): string => $call->name, $statement->find(FunctionCall::class)));
     }
 
@@ -173,7 +173,7 @@ final class FunctionCallTest extends TestCase
 
     private static function parseExpression(string $sql): Expression
     {
-        $statement = (new MySqlParser())->parseSingleStatement("SELECT {$sql} FROM t WINDOW w AS ()");
+        $statement = TestParser::create()->parseSingleStatement("SELECT {$sql} FROM t WINDOW w AS ()");
         self::assertInstanceOf(SelectStatement::class, $statement);
         self::assertInstanceOf(SelectSpecification::class, $statement->query->body);
 

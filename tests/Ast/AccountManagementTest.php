@@ -55,8 +55,8 @@ use ShipMonk\MySqlParser\Ast\CurrentUserAccount;
 use ShipMonk\MySqlParser\Ast\Expression\Placeholder;
 use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
 use ShipMonk\MySqlParser\Ast\Statement\VariableAssignment;
-use ShipMonk\MySqlParser\MySqlParser;
 use ShipMonk\MySqlParser\SqlSyntaxException;
+use ShipMonk\MySqlParserTests\TestParser;
 use function array_map;
 
 final class AccountManagementTest extends TestCase
@@ -64,7 +64,7 @@ final class AccountManagementTest extends TestCase
 
     public function testGrantPrivileges(): void
     {
-        $statement = (new MySqlParser())->parseSingleStatement("GRANT SELECT (a, b), BACKUP_ADMIN, CREATE VIEW ON TABLE db.t TO u, 'v'@'%' WITH GRANT OPTION AS root WITH ROLE ALL EXCEPT r1");
+        $statement = TestParser::create()->parseSingleStatement("GRANT SELECT (a, b), BACKUP_ADMIN, CREATE VIEW ON TABLE db.t TO u, 'v'@'%' WITH GRANT OPTION AS root WITH ROLE ALL EXCEPT r1");
 
         self::assertInstanceOf(GrantPrivilegesStatement::class, $statement);
         self::assertSame(StatementKind::UserManagement, $statement->kind);
@@ -92,7 +92,7 @@ final class AccountManagementTest extends TestCase
 
     public function testPrivilegeLevels(): void
     {
-        $parser = new MySqlParser();
+        $parser = TestParser::create();
 
         $global = $parser->parseSingleStatement('GRANT ALL PRIVILEGES ON * . * TO u');
         self::assertInstanceOf(GrantPrivilegesStatement::class, $global);
@@ -120,7 +120,7 @@ final class AccountManagementTest extends TestCase
 
     public function testGrantRolesAndProxy(): void
     {
-        $parser = new MySqlParser();
+        $parser = TestParser::create();
 
         $roles = $parser->parseSingleStatement("GRANT r1, 'r2'@h, `usage` TO u WITH ADMIN OPTION");
         self::assertInstanceOf(GrantRolesStatement::class, $roles);
@@ -136,7 +136,7 @@ final class AccountManagementTest extends TestCase
 
     public function testRevoke(): void
     {
-        $parser = new MySqlParser();
+        $parser = TestParser::create();
 
         $privileges = $parser->parseSingleStatement('REVOKE IF EXISTS SELECT, ROLE_ADMIN ON *.* FROM u IGNORE UNKNOWN USER');
         self::assertInstanceOf(RevokePrivilegesStatement::class, $privileges);
@@ -159,7 +159,7 @@ final class AccountManagementTest extends TestCase
 
     public function testCreateUser(): void
     {
-        $statement = (new MySqlParser())->parseSingleStatement(
+        $statement = TestParser::create()->parseSingleStatement(
             "CREATE USER IF NOT EXISTS u IDENTIFIED BY 'x' AND IDENTIFIED WITH p, v IDENTIFIED WITH q AS 0x41 DEFAULT ROLE r1 "
             . "REQUIRE SUBJECT 's' AND CIPHER 'c' WITH MAX_USER_CONNECTIONS 2 PASSWORD HISTORY 5 ACCOUNT LOCK COMMENT 'note'",
         );
@@ -197,7 +197,7 @@ final class AccountManagementTest extends TestCase
 
     public function testCreateUserInitialAuthenticationAndTlsKeyword(): void
     {
-        $statement = (new MySqlParser())->parseSingleStatement('CREATE USER u IDENTIFIED WITH p INITIAL AUTHENTICATION IDENTIFIED BY RANDOM PASSWORD REQUIRE SSL');
+        $statement = TestParser::create()->parseSingleStatement('CREATE USER u IDENTIFIED WITH p INITIAL AUTHENTICATION IDENTIFIED BY RANDOM PASSWORD REQUIRE SSL');
 
         self::assertInstanceOf(CreateUserStatement::class, $statement);
         self::assertNotNull($statement->users[0]->initialAuthentication);
@@ -207,7 +207,7 @@ final class AccountManagementTest extends TestCase
 
     public function testAlterUser(): void
     {
-        $parser = new MySqlParser();
+        $parser = TestParser::create();
 
         $statement = $parser->parseSingleStatement("ALTER USER u IDENTIFIED BY 'x' REPLACE 'y' RETAIN CURRENT PASSWORD, v DISCARD OLD PASSWORD, w DROP 2 FACTOR DROP 3 FACTOR, z");
         self::assertInstanceOf(AlterUserStatement::class, $statement);
@@ -245,7 +245,7 @@ final class AccountManagementTest extends TestCase
 
     public function testChallengeResponseKeepsStringAndHexadecimalApart(): void
     {
-        $parser = new MySqlParser();
+        $parser = TestParser::create();
         $responses = [];
         foreach (["'0x41'", '0x41'] as $value) {
             $statement = $parser->parseSingleStatement("ALTER USER u 2 FACTOR FINISH REGISTRATION SET CHALLENGE_RESPONSE AS {$value}");
@@ -262,7 +262,7 @@ final class AccountManagementTest extends TestCase
 
     public function testSetOfVariableNamedRoleIsAssignment(): void
     {
-        $parser = new MySqlParser();
+        $parser = TestParser::create();
 
         foreach (['SET role = role + 1', 'SET role := 1', 'SET role.x = 1'] as $sql) {
             $statement = $parser->parseSingleStatement("CREATE PROCEDURE p(role INT) {$sql}");
@@ -275,7 +275,7 @@ final class AccountManagementTest extends TestCase
 
     public function testDropRenameAndRoles(): void
     {
-        $parser = new MySqlParser();
+        $parser = TestParser::create();
 
         $drop = $parser->parseSingleStatement('DROP USER IF EXISTS u, CURRENT_USER');
         self::assertInstanceOf(DropUserStatement::class, $drop);
@@ -295,7 +295,7 @@ final class AccountManagementTest extends TestCase
 
     public function testSetPasswordAndRoles(): void
     {
-        $parser = new MySqlParser();
+        $parser = TestParser::create();
 
         $password = $parser->parseSingleStatement("SET PASSWORD FOR u TO RANDOM REPLACE 'y'");
         self::assertInstanceOf(SetPasswordStatement::class, $password);
@@ -322,12 +322,12 @@ final class AccountManagementTest extends TestCase
     {
         $this->expectException(SqlSyntaxException::class);
 
-        (new MySqlParser())->parseSingleStatement('SET PASSWORD = ?');
+        TestParser::create()->parseSingleStatement('SET PASSWORD = ?');
     }
 
     public function testFindReachesAccounts(): void
     {
-        $statement = (new MySqlParser())->parseSingleStatement('GRANT SELECT ON *.* TO u AS root WITH ROLE r1');
+        $statement = TestParser::create()->parseSingleStatement('GRANT SELECT ON *.* TO u AS root WITH ROLE r1');
 
         self::assertCount(3, $statement->find(AccountName::class));
         self::assertSame([], $statement->find(Placeholder::class));

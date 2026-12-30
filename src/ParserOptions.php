@@ -11,15 +11,13 @@ use function trim;
 /**
  * Server settings that change how MySQL 8.0 reads SQL text.
  *
- * The defaults are those of the server: MySQL 8.0.40 with the default sql_mode.
+ * The server version has no default value. The flags are off, as in the default sql_mode of the server.
  * A `SET sql_mode = ...` inside the parsed text does not change the options.
  *
  * @api
  */
 final class ParserOptions
 {
-
-    private const DEFAULT_SERVER_VERSION = '8.0.40';
 
     /**
      * Values that MySQL 8.0.40 accepts in sql_mode
@@ -52,7 +50,7 @@ final class ParserOptions
     private readonly int $serverVersionId;
 
     /**
-     * Use named arguments: `new ParserOptions(ansiQuotes: true)`. The order of the parameters is not a part of the API.
+     * Use named arguments for the flags: `new ParserOptions('8.0.40', ansiQuotes: true)`. The order of the flags is not a part of the API.
      *
      * @param string $serverVersion      version 8.0.x, also with a suffix as in the result of `SELECT VERSION()`, e.g. `8.0.40-log`.
      *                                   The server reads the content of a version comment `/*!80023 ... *\/` when the comment has the same or an older version.
@@ -67,7 +65,7 @@ final class ParserOptions
      * @throws LogicException when the parser does not support the server version
      */
     public function __construct(
-        public readonly string $serverVersion = self::DEFAULT_SERVER_VERSION,
+        public readonly string $serverVersion,
         public readonly bool $ansiQuotes = false,
         public readonly bool $pipesAsConcat = false,
         public readonly bool $noBackslashEscapes = false,
@@ -83,19 +81,19 @@ final class ParserOptions
     }
 
     /**
-     * Takes the value of the server variable: `SELECT @@sql_mode`.
+     * Takes the values that the server gives for `SELECT VERSION()` and `SELECT @@sql_mode`.
      *
      * The modes that do not change the parsing have no effect, e.g. STRICT_TRANS_TABLES.
      * ANSI turns on ANSI_QUOTES, PIPES_AS_CONCAT and IGNORE_SPACE.
      *
-     * @param string $sqlMode       names with commas between them, in any letter case; spaces around a name have no effect
      * @param string $serverVersion see the constructor
+     * @param string $sqlMode       names with commas between them, in any letter case; spaces around a name have no effect
      *
      * @throws LogicException when MySQL 8.0 does not know a mode, or when the parser does not support the server version
      */
     public static function fromSqlMode(
+        string $serverVersion,
         string $sqlMode,
-        string $serverVersion = self::DEFAULT_SERVER_VERSION,
     ): self
     {
         $modes = [];

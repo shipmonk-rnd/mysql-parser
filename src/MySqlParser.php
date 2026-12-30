@@ -30,11 +30,8 @@ final class MySqlParser
 
     private readonly Lexer $lexer;
 
-    /**
-     * @param ParserOptions $options the defaults are MySQL 8.0.40 and the default sql_mode
-     */
     public function __construct(
-        private readonly ParserOptions $options = new ParserOptions(),
+        private readonly ParserOptions $options,
     )
     {
         $this->lexer = new Lexer($options);

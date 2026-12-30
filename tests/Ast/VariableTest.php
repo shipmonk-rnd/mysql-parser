@@ -14,7 +14,7 @@ use ShipMonk\MySqlParser\Ast\Node;
 use ShipMonk\MySqlParser\Ast\Statement\DiagnosticsAssignment;
 use ShipMonk\MySqlParser\Ast\Statement\SignalInformation;
 use ShipMonk\MySqlParser\Ast\Statement\VariableAssignment;
-use ShipMonk\MySqlParser\MySqlParser;
+use ShipMonk\MySqlParserTests\TestParser;
 use function array_map;
 use function implode;
 
@@ -27,7 +27,7 @@ final class VariableTest extends TestCase
         string $expected,
     ): void
     {
-        $assignments = (new MySqlParser())->parseSingleStatement($sql)->find(VariableAssignment::class);
+        $assignments = TestParser::create()->parseSingleStatement($sql)->find(VariableAssignment::class);
 
         self::assertSame($expected, implode(', ', array_map(
             static fn (VariableAssignment $assignment): string => self::describe($assignment->target) . ' = ' . self::describe($assignment->value),
@@ -59,7 +59,7 @@ final class VariableTest extends TestCase
 
     public function testScopeInExpression(): void
     {
-        $variables = (new MySqlParser())->parseSingleStatement('SELECT @@persist.x, @@LOCAL.y, @@z, @@`a b`, @@hot . key_buffer_size')->find(SystemVariable::class);
+        $variables = TestParser::create()->parseSingleStatement('SELECT @@persist.x, @@LOCAL.y, @@z, @@`a b`, @@hot . key_buffer_size')->find(SystemVariable::class);
 
         self::assertSame(['@@persist.x', '@@SESSION.y', '@@z', '@@a b', '@@hot.key_buffer_size'], array_map(self::describe(...), $variables));
     }
@@ -67,7 +67,7 @@ final class VariableTest extends TestCase
     public function testNameDirectlyAfterAt(): void
     {
         // the server reads only the characters directly after `@` as the name: `@ a` is the variable `@` with the alias `a`
-        $statement = (new MySqlParser())->parseSingleStatement("SELECT @ a, @ 'b', @a. c, @1.5, @.a, @ FROM t");
+        $statement = TestParser::create()->parseSingleStatement("SELECT @ a, @ 'b', @a. c, @1.5, @.a, @ FROM t");
 
         self::assertSame(
             ['@', '@', '@a.', '@1.5', '@.a', '@'],
@@ -78,21 +78,21 @@ final class VariableTest extends TestCase
 
     public function testNameAfterScopeOfSystemVariable(): void
     {
-        $variables = (new MySqlParser())->parseSingleStatement("SELECT @@global.'a', @@session.\"b\".c, @@persist, @@global.local, @@a.local")->find(SystemVariable::class);
+        $variables = TestParser::create()->parseSingleStatement("SELECT @@global.'a', @@session.\"b\".c, @@persist, @@global.local, @@a.local")->find(SystemVariable::class);
 
         self::assertSame(['@@GLOBAL.a', '@@SESSION.b.c', '@@persist', '@@GLOBAL.local', '@@a.local'], array_map(self::describe(...), $variables));
     }
 
     public function testUserVariableNameIsDecoded(): void
     {
-        $variables = (new MySqlParser())->parseSingleStatement("SET @'x\\'y' = 1, @\"a\"\"b\" = 2, @`c``d` = 3")->find(UserVariable::class);
+        $variables = TestParser::create()->parseSingleStatement("SET @'x\\'y' = 1, @\"a\"\"b\" = 2, @`c``d` = 3")->find(UserVariable::class);
 
         self::assertSame(["x'y", 'a"b', 'c`d'], array_map(static fn (UserVariable $variable): string => $variable->name, $variables));
     }
 
     public function testSignalAndDiagnosticsItems(): void
     {
-        $parser = new MySqlParser();
+        $parser = TestParser::create();
 
         $signal = $parser->parseSingleStatement("SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @m, MYSQL_ERRNO = 1001, TABLE_NAME = NULL");
         self::assertSame(

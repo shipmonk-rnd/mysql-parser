@@ -24,7 +24,7 @@ use ShipMonk\MySqlParser\Ast\Query\SelectItem;
 use ShipMonk\MySqlParser\Ast\Query\SelectSpecification;
 use ShipMonk\MySqlParser\Ast\Statement\SelectStatement;
 use ShipMonk\MySqlParser\MySqlParser;
-use ShipMonk\MySqlParser\ParserOptions;
+use ShipMonk\MySqlParserTests\TestParser;
 use function array_map;
 
 /**
@@ -212,7 +212,7 @@ final class SqlModeTest extends TestCase
 
     private static function createParser(string $sqlMode): MySqlParser
     {
-        return new MySqlParser(ParserOptions::fromSqlMode($sqlMode));
+        return TestParser::create($sqlMode);
     }
 
     /**

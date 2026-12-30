@@ -17,8 +17,8 @@ use ShipMonk\MySqlParser\Ast\Statement\TableMaintenanceStatement;
 use ShipMonk\MySqlParser\Ast\Statement\UpdateHistogram;
 use ShipMonk\MySqlParser\Ast\Statement\UpdateHistogramUsingData;
 use ShipMonk\MySqlParser\Ast\TableName;
-use ShipMonk\MySqlParser\MySqlParser;
 use ShipMonk\MySqlParser\SqlSyntaxException;
+use ShipMonk\MySqlParserTests\TestParser;
 use function array_map;
 
 final class TableMaintenanceTest extends TestCase
@@ -26,7 +26,7 @@ final class TableMaintenanceTest extends TestCase
 
     public function testAnalyze(): void
     {
-        $statement = (new MySqlParser())->parseSingleStatement('ANALYZE LOCAL TABLES t, s.u');
+        $statement = TestParser::create()->parseSingleStatement('ANALYZE LOCAL TABLES t, s.u');
 
         self::assertInstanceOf(AnalyzeTableStatement::class, $statement);
         self::assertSame(['t', 's.u'], self::tableNames($statement));
@@ -39,7 +39,7 @@ final class TableMaintenanceTest extends TestCase
 
     public function testHistogram(): void
     {
-        $parser = new MySqlParser();
+        $parser = TestParser::create();
 
         $update = $parser->parseSingleStatement('ANALYZE TABLE t UPDATE HISTOGRAM ON a, `b c` WITH 010 BUCKETS');
         self::assertInstanceOf(AnalyzeTableStatement::class, $update);
@@ -70,7 +70,7 @@ final class TableMaintenanceTest extends TestCase
 
     public function testCheckAndRepairKeepTheirOptions(): void
     {
-        $parser = new MySqlParser();
+        $parser = TestParser::create();
 
         $check = $parser->parseSingleStatement('CHECK TABLE t, u FOR UPGRADE QUICK MEDIUM');
         self::assertInstanceOf(CheckTableStatement::class, $check);
@@ -85,7 +85,7 @@ final class TableMaintenanceTest extends TestCase
 
     public function testChecksumAndOptimize(): void
     {
-        $parser = new MySqlParser();
+        $parser = TestParser::create();
 
         $checksum = $parser->parseSingleStatement('CHECKSUM TABLE t EXTENDED');
         self::assertInstanceOf(ChecksumTableStatement::class, $checksum);
@@ -103,7 +103,7 @@ final class TableMaintenanceTest extends TestCase
 
     public function testKeyCacheStatementsKeepTheirTables(): void
     {
-        $parser = new MySqlParser();
+        $parser = TestParser::create();
 
         $cache = $parser->parseSingleStatement('CACHE INDEX t KEY (a, PRIMARY), s.u IN hot');
         self::assertInstanceOf(GenericStatement::class, $cache);
@@ -125,7 +125,7 @@ final class TableMaintenanceTest extends TestCase
         $this->expectException(SqlSyntaxException::class);
         $this->expectExceptionMessage("near '2147483648 BUCKETS' at line 1, column 44: expected number of buckets.");
 
-        (new MySqlParser())->parse('ANALYZE TABLE t UPDATE HISTOGRAM ON a WITH 2147483648 BUCKETS');
+        TestParser::create()->parse('ANALYZE TABLE t UPDATE HISTOGRAM ON a WITH 2147483648 BUCKETS');
     }
 
     /**

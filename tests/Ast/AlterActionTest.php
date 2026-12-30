@@ -17,8 +17,8 @@ use ShipMonk\MySqlParser\Ast\Ddl\RemovePartitioning;
 use ShipMonk\MySqlParser\Ast\Expression\Literal;
 use ShipMonk\MySqlParser\Ast\Expression\LiteralType;
 use ShipMonk\MySqlParser\Ast\TableName;
-use ShipMonk\MySqlParser\MySqlParser;
 use ShipMonk\MySqlParser\Printer\SqlPrinter;
+use ShipMonk\MySqlParserTests\TestParser;
 use function array_map;
 
 final class AlterActionTest extends TestCase
@@ -77,7 +77,7 @@ final class AlterActionTest extends TestCase
 
         self::assertSame(
             "ALTER TABLE t\n    ALTER COLUMN a SET DEFAULT 5,\n    ALTER COLUMN b DROP DEFAULT,\n    ALTER COLUMN c SET INVISIBLE",
-            (new SqlPrinter())->print($statement),
+            (new SqlPrinter(options: TestParser::createOptions()))->print($statement),
         );
     }
 
@@ -92,12 +92,12 @@ final class AlterActionTest extends TestCase
         self::assertSame([], $removed->partitioning->getChildren());
 
         $handBuilt = new AlterTableStatement(new TableName(null, 't'), [], [], null, null, null, new RemovePartitioning());
-        self::assertSame("ALTER TABLE t\nREMOVE PARTITIONING", (new SqlPrinter())->print($handBuilt));
+        self::assertSame("ALTER TABLE t\nREMOVE PARTITIONING", (new SqlPrinter(options: TestParser::createOptions()))->print($handBuilt));
     }
 
     private static function parseAlterTable(string $sql): AlterTableStatement
     {
-        $statement = (new MySqlParser())->parseSingleStatement($sql);
+        $statement = TestParser::create()->parseSingleStatement($sql);
         self::assertInstanceOf(AlterTableStatement::class, $statement);
 
         return $statement;

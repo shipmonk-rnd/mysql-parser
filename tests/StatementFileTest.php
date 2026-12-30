@@ -6,7 +6,6 @@ use PHPUnit\Framework\Attributes\DataProviderExternal;
 use PHPUnit\Framework\TestCase;
 use ShipMonk\MySqlParser\Ast\Node;
 use ShipMonk\MySqlParser\MySqlParser;
-use ShipMonk\MySqlParser\ParserOptions;
 use ShipMonk\MySqlParser\Printer\SqlPrinter;
 use ShipMonk\MySqlParser\SqlSyntaxException;
 use function array_map;
@@ -27,9 +26,9 @@ final class StatementFileTest extends TestCase
         string $sqlMode,
     ): void
     {
-        $options = ParserOptions::fromSqlMode($sqlMode);
+        $options = TestParser::createOptions($sqlMode);
         $parser = new MySqlParser($options);
-        $printer = new SqlPrinter(options: $options);
+        $printer = new SqlPrinter();
 
         foreach ($parser->parse($sql) as $statement) {
             $printed = $printer->print($statement);
@@ -48,7 +47,7 @@ final class StatementFileTest extends TestCase
     {
         $this->expectException(SqlSyntaxException::class);
 
-        (new MySqlParser(ParserOptions::fromSqlMode($sqlMode)))->parse($sql);
+        TestParser::create($sqlMode)->parse($sql);
     }
 
     #[DataProviderExternal(StatementFile::class, 'provideAcceptedWithSqlMode')]
@@ -57,10 +56,10 @@ final class StatementFileTest extends TestCase
         string $sqlMode,
     ): void
     {
-        $statements = (new MySqlParser(ParserOptions::fromSqlMode($sqlMode)))->parse($sql);
+        $statements = TestParser::create($sqlMode)->parse($sql);
 
         try {
-            $defaultStatements = (new MySqlParser())->parse($sql);
+            $defaultStatements = TestParser::create()->parse($sql);
         } catch (SqlSyntaxException $e) {
             $defaultStatements = null;
         }
@@ -90,7 +89,7 @@ final class StatementFileTest extends TestCase
             $this->expectException(SqlSyntaxException::class);
         }
 
-        self::assertCount(1, (new MySqlParser())->parse($sql));
+        self::assertCount(1, TestParser::create()->parse($sql));
     }
 
 }

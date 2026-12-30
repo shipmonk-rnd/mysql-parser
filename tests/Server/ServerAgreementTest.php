@@ -16,6 +16,7 @@ use ShipMonk\MySqlParser\SqlSyntaxException;
 use ShipMonk\MySqlParserTests\Ast\SqlModeTest;
 use ShipMonk\MySqlParserTests\ParserOptionsTest;
 use ShipMonk\MySqlParserTests\StatementFile;
+use ShipMonk\MySqlParserTests\TestParser;
 use function array_map;
 use function array_pop;
 use function array_splice;
@@ -77,7 +78,7 @@ final class ServerAgreementTest extends TestCase
         string $sqlMode,
     ): void
     {
-        $options = ParserOptions::fromSqlMode($sqlMode);
+        $options = TestParser::createOptions($sqlMode);
         $serverErrorCode = self::getServerErrorCode(self::createPdo($sqlMode), $options, $sql);
 
         self::assertNotSame(self::CLIENT_ERROR, $serverErrorCode);
@@ -91,7 +92,7 @@ final class ServerAgreementTest extends TestCase
         string $sqlMode,
     ): void
     {
-        $options = ParserOptions::fromSqlMode($sqlMode);
+        $options = TestParser::createOptions($sqlMode);
 
         self::assertSame(self::ER_PARSE_ERROR, self::getServerErrorCode(self::createPdo($sqlMode), $options, $sql), 'The server must reject the statement.');
         self::assertNotNull(self::getParserError($options, $sql));
@@ -128,7 +129,7 @@ final class ServerAgreementTest extends TestCase
     public function testIgnoreSpaceSkipsSameBytesAsParser(): void
     {
         $pdo = self::createPdo('IGNORE_SPACE');
-        $options = new ParserOptions(ignoreSpace: true);
+        $options = new ParserOptions(TestParser::SERVER_VERSION, ignoreSpace: true);
 
         for ($byte = 0; $byte < 0x80; $byte++) {
             // `#` starts a comment, and the text after `(` is not the same call
@@ -152,7 +153,7 @@ final class ServerAgreementTest extends TestCase
         $normalized = $statement->fetchColumn();
 
         self::assertIsString($normalized);
-        self::assertEquals(ParserOptions::fromSqlMode($normalized), ParserOptions::fromSqlMode($sqlMode));
+        self::assertEquals(TestParser::createOptions($normalized), TestParser::createOptions($sqlMode));
     }
 
     #[DataProviderExternal(ParserOptionsTest::class, 'provideUnknownSqlModes')]
@@ -177,7 +178,7 @@ final class ServerAgreementTest extends TestCase
 
         foreach (StatementFile::provideAccepted() as [$sql, $sqlMode]) {
             $pdo = $connections[$sqlMode] ??= self::createPdo($sqlMode);
-            $options = ParserOptions::fromSqlMode($sqlMode);
+            $options = TestParser::createOptions($sqlMode);
             $tokens = self::getTokenTexts($options, $sql);
 
             for ($i = 0; $i < self::MUTANTS_PER_STATEMENT; $i++) {

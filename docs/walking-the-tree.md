@@ -5,8 +5,9 @@
 ```php
 use ShipMonk\MySqlParser\Ast\Expression\Placeholder;
 use ShipMonk\MySqlParser\MySqlParser;
+use ShipMonk\MySqlParser\ParserOptions;
 
-$statement = (new MySqlParser())->parseSingleStatement('SELECT * FROM book WHERE author_id = :author LIMIT :offset, :limit');
+$statement = (new MySqlParser(new ParserOptions('8.0.40')))->parseSingleStatement('SELECT * FROM book WHERE author_id = :author LIMIT :offset, :limit');
 
 foreach ($statement->find(Placeholder::class) as $placeholder) {
     echo $placeholder->name, "\n"; // author, offset, limit
@@ -56,6 +57,7 @@ use ShipMonk\MySqlParser\Ast\Expression\AggregateFunctionCall;
 use ShipMonk\MySqlParser\Ast\Expression\Subquery;
 use ShipMonk\MySqlParser\Ast\Node;
 use ShipMonk\MySqlParser\MySqlParser;
+use ShipMonk\MySqlParser\ParserOptions;
 
 function printAggregates(Node $node): void
 {
@@ -71,7 +73,7 @@ function printAggregates(Node $node): void
 }
 
 $sql = 'SELECT MAX(price), GROUP_CONCAT(title), SUM(price) OVER (), (SELECT COUNT(*) FROM author) FROM book';
-printAggregates((new MySqlParser())->parseSingleStatement($sql));
+printAggregates((new MySqlParser(new ParserOptions('8.0.40')))->parseSingleStatement($sql));
 ```
 
 ## Function calls

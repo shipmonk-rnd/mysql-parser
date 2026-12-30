@@ -85,7 +85,6 @@ use ShipMonk\MySqlParser\Ast\Statement\SelectStatement;
 use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
 use ShipMonk\MySqlParser\Ast\Statement\UpdateStatement;
 use ShipMonk\MySqlParser\Ast\TableName;
-use ShipMonk\MySqlParser\MySqlParser;
 use ShipMonk\MySqlParser\SqlSyntaxException;
 use function array_map;
 use function implode;
@@ -98,7 +97,7 @@ final class MySqlParserTest extends TestCase
 
     public function testStatementsKeepTheirSourceText(): void
     {
-        $statements = (new MySqlParser())->parse("  SELECT 1 /* one */ ;\n;; -- nothing\nUPDATE t SET a = :value WHERE b = ?;\n# end");
+        $statements = TestParser::create()->parse("  SELECT 1 /* one */ ;\n;; -- nothing\nUPDATE t SET a = :value WHERE b = ?;\n# end");
 
         self::assertCount(2, $statements);
         self::assertSame('SELECT 1 /* one */', $statements[0]->getSql());
@@ -108,7 +107,7 @@ final class MySqlParserTest extends TestCase
     public function testStatementTextKeepsVersionCommentsComplete(): void
     {
         $sql = '/*!50003 CREATE */ /*!50017 DEFINER=`root`@`localhost` */ /*!50003 TRIGGER g BEFORE INSERT ON t FOR EACH ROW SET NEW.a = 1 */';
-        $statements = (new MySqlParser())->parse("{$sql};\nALTER TABLE t ADD COLUMN a INT /*!80023 INVISIBLE */ ;");
+        $statements = TestParser::create()->parse("{$sql};\nALTER TABLE t ADD COLUMN a INT /*!80023 INVISIBLE */ ;");
 
         self::assertCount(2, $statements);
         self::assertSame($sql, $statements[0]->getSql());
@@ -118,14 +117,14 @@ final class MySqlParserTest extends TestCase
 
     public function testTextWithoutStatementGivesEmptyList(): void
     {
-        self::assertSame([], (new MySqlParser())->parse(" ; /* comment */ ;\n-- comment"));
+        self::assertSame([], TestParser::create()->parse(" ; /* comment */ ;\n-- comment"));
     }
 
     public function testParseSingleStatementRejectsMoreStatements(): void
     {
         self::assertSyntaxError(
             static function (): void {
-                (new MySqlParser())->parseSingleStatement('SELECT 1; SELECT 2');
+                TestParser::create()->parseSingleStatement('SELECT 1; SELECT 2');
             },
             'expected one statement, got 2',
         );
@@ -134,7 +133,7 @@ final class MySqlParserTest extends TestCase
     public function testSyntaxErrorHasPosition(): void
     {
         try {
-            (new MySqlParser())->parse("SELECT a\nFROM t\nWHERE (a = 1");
+            TestParser::create()->parse("SELECT a\nFROM t\nWHERE (a = 1");
             self::fail('The statement is not valid.');
         } catch (SqlSyntaxException $e) {
             self::assertSame("Syntax error end of input at line 3, column 13: expected ')'.", $e->getMessage());
@@ -144,7 +143,7 @@ final class MySqlParserTest extends TestCase
         }
 
         try {
-            (new MySqlParser())->parse('SELECT a FROM t WHERE ORDER BY a');
+            TestParser::create()->parse('SELECT a FROM t WHERE ORDER BY a');
             self::fail('The statement is not valid.');
         } catch (SqlSyntaxException $e) {
             self::assertSame("Syntax error near 'ORDER BY a' at line 1, column 23: expected expression.", $e->getMessage());
@@ -153,15 +152,15 @@ final class MySqlParserTest extends TestCase
 
     public function testNullByteIsAcceptedOnlyAtTheEnd(): void
     {
-        $statement = (new MySqlParser())->parseSingleStatement("SELECT 1\0;\n");
+        $statement = TestParser::create()->parseSingleStatement("SELECT 1\0;\n");
 
         self::assertSame(StatementKind::Select, $statement->kind);
-        self::assertSyntaxError(static fn (): array => (new MySqlParser())->parse("SELECT\0 1"), 'unexpected character');
+        self::assertSyntaxError(static fn (): array => TestParser::create()->parse("SELECT\0 1"), 'unexpected character');
     }
 
     public function testSyntaxErrorShortensSourceText(): void
     {
-        $parser = new MySqlParser();
+        $parser = TestParser::create();
         $forty = str_repeat('ž', 40);
 
         self::assertSyntaxError(static fn (): array => $parser->parse("SELECT 1 a {$forty}"), "near '{$forty}' at");
@@ -177,7 +176,7 @@ final class MySqlParserTest extends TestCase
         bool $returnsRowset,
     ): void
     {
-        $statement = (new MySqlParser())->parseSingleStatement($sql);
+        $statement = TestParser::create()->parseSingleStatement($sql);
 
         self::assertSame($kind, $statement->kind);
         self::assertSame($isDdl, $statement->isDdl());
@@ -267,7 +266,7 @@ final class MySqlParserTest extends TestCase
 
     public function testStatementWithoutGrammarCheckIsMarked(): void
     {
-        $parser = new MySqlParser();
+        $parser = TestParser::create();
 
         $checked = $parser->parseSingleStatement('SET @a = 1');
         self::assertInstanceOf(GenericStatement::class, $checked);
@@ -293,7 +292,7 @@ final class MySqlParserTest extends TestCase
             SELECT f(1)
             SQL;
 
-        $statements = (new MySqlParser())->parse($sql);
+        $statements = TestParser::create()->parse($sql);
 
         self::assertCount(2, $statements);
         self::assertSame(StatementKind::CreateFunction, $statements[0]->kind);
@@ -303,7 +302,7 @@ final class MySqlParserTest extends TestCase
 
     public function testBeginStartsBlockOnlyInStoredProgram(): void
     {
-        $parser = new MySqlParser();
+        $parser = TestParser::create();
 
         self::assertCount(3, $parser->parse('BEGIN; SELECT 1; COMMIT'));
         self::assertCount(1, $parser->parse('CREATE PROCEDURE p() BEGIN SELECT 1; END'));
@@ -311,7 +310,7 @@ final class MySqlParserTest extends TestCase
 
     public function testAlterTableActions(): void
     {
-        $statement = (new MySqlParser())->parseSingleStatement(<<<'SQL'
+        $statement = TestParser::create()->parseSingleStatement(<<<'SQL'
             ALTER TABLE db.orders
                 ADD COLUMN note VARCHAR(255) NOT NULL DEFAULT '' COMMENT 'it''s a note' AFTER id,
                 ADD total DECIMAL(10, 2) UNSIGNED NULL FIRST,
@@ -551,7 +550,7 @@ final class MySqlParserTest extends TestCase
 
     public function testAlterTableAlgorithm(): void
     {
-        $parser = new MySqlParser();
+        $parser = TestParser::create();
 
         $instant = $parser->parseSingleStatement('ALTER TABLE t ADD COLUMN a INT, ALGORITHM=INSTANT');
         self::assertInstanceOf(AlterTableStatement::class, $instant);
@@ -575,7 +574,7 @@ final class MySqlParserTest extends TestCase
 
     public function testCreateTable(): void
     {
-        $statement = (new MySqlParser())->parseSingleStatement(<<<'SQL'
+        $statement = TestParser::create()->parseSingleStatement(<<<'SQL'
             CREATE TABLE IF NOT EXISTS `order item` (
                 `id` bigint unsigned NOT NULL AUTO_INCREMENT,
                 `uuid` binary(16) NOT NULL COMMENT '(DC2Type:uuid)',
@@ -694,7 +693,7 @@ final class MySqlParserTest extends TestCase
 
     public function testCreateTableGivesLastOfRepeatedOptions(): void
     {
-        $statement = (new MySqlParser())->parseSingleStatement(
+        $statement = TestParser::create()->parseSingleStatement(
             "CREATE TABLE t (a INT) ENGINE=MyISAM, ENGINE=InnoDB COMMENT 'first' COMMENT 'second' AUTO_INCREMENT 5 AUTO_INCREMENT 7"
             . ' ROW_FORMAT=COMPACT ROW_FORMAT=DYNAMIC COLLATE utf8mb4_bin DEFAULT COLLATE utf8mb4_0900_ai_ci',
         );
@@ -710,7 +709,7 @@ final class MySqlParserTest extends TestCase
 
     public function testCreateTableForms(): void
     {
-        $parser = new MySqlParser();
+        $parser = TestParser::create();
 
         $like = $parser->parseSingleStatement('CREATE TEMPORARY TABLE t LIKE db.u');
         self::assertInstanceOf(CreateTableLikeStatement::class, $like);
@@ -731,7 +730,7 @@ final class MySqlParserTest extends TestCase
 
     public function testLastEnforcementClauseOfColumnCheckWins(): void
     {
-        $statement = (new MySqlParser())->parseSingleStatement('CREATE TABLE t (d INT CHECK (d > 0) ENFORCED NOT ENFORCED, e INT CHECK (e > 0) NOT ENFORCED ENFORCED)');
+        $statement = TestParser::create()->parseSingleStatement('CREATE TABLE t (d INT CHECK (d > 0) ENFORCED NOT ENFORCED, e INT CHECK (e > 0) NOT ENFORCED ENFORCED)');
         self::assertInstanceOf(CreateTableStatement::class, $statement);
 
         self::assertSame(
@@ -742,7 +741,7 @@ final class MySqlParserTest extends TestCase
 
     public function testColumnKeepsPrimaryKeyAndUniqueKey(): void
     {
-        $statement = (new MySqlParser())->parseSingleStatement('CREATE TABLE k1 (a INT UNIQUE PRIMARY KEY, b INT UNIQUE KEY KEY, c INT KEY, d INT UNIQUE, e INT)');
+        $statement = TestParser::create()->parseSingleStatement('CREATE TABLE k1 (a INT UNIQUE PRIMARY KEY, b INT UNIQUE KEY KEY, c INT KEY, d INT UNIQUE, e INT)');
         self::assertInstanceOf(CreateTableStatement::class, $statement);
 
         self::assertSame(
@@ -753,7 +752,7 @@ final class MySqlParserTest extends TestCase
 
     public function testAlgorithmAndLockCanBeQuotedAndMustBeKnown(): void
     {
-        $parser = new MySqlParser();
+        $parser = TestParser::create();
 
         $statement = $parser->parseSingleStatement('ALTER TABLE t ALGORITHM = `inplace`, LOCK DEFAULT, FORCE');
         self::assertInstanceOf(AlterTableStatement::class, $statement);
@@ -773,7 +772,7 @@ final class MySqlParserTest extends TestCase
     public function testOperatorSynonymsAreOneCase(): void
     {
         foreach (['a != b' => [BinaryOperator::NotEqual, '!='], 'a || b' => [BinaryOperator::Or, '||'], 'a mod b' => [BinaryOperator::Modulo, 'MOD']] as $sql => [$operator, $symbol]) {
-            $statement = (new MySqlParser())->parseSingleStatement("SELECT {$sql}");
+            $statement = TestParser::create()->parseSingleStatement("SELECT {$sql}");
             self::assertInstanceOf(SelectStatement::class, $statement);
             self::assertInstanceOf(SelectSpecification::class, $statement->query->body);
             $expression = $statement->query->body->items[0]->expression;
@@ -786,7 +785,7 @@ final class MySqlParserTest extends TestCase
 
     public function testIndexAndTableStatements(): void
     {
-        $parser = new MySqlParser();
+        $parser = TestParser::create();
 
         $createIndex = $parser->parseSingleStatement('CREATE UNIQUE INDEX idx USING HASH ON db.t (a, b(5) DESC) COMMENT \'c\' LOCK=none ALGORITHM=inplace');
         self::assertInstanceOf(CreateIndexStatement::class, $createIndex);
@@ -824,7 +823,7 @@ final class MySqlParserTest extends TestCase
 
     public function testSelect(): void
     {
-        $statement = (new MySqlParser())->parseSingleStatement(<<<'SQL'
+        $statement = TestParser::create()->parseSingleStatement(<<<'SQL'
             SELECT DISTINCT o.id AS id, COUNT(*) total, o.*
             FROM orders o
             JOIN users u ON u.id = o.user_id
@@ -891,7 +890,7 @@ final class MySqlParserTest extends TestCase
 
     public function testSelectForms(): void
     {
-        $parser = new MySqlParser();
+        $parser = TestParser::create();
 
         $union = $parser->parseSingleStatement('SELECT 1 UNION ALL SELECT 2 INTERSECT SELECT 3 ORDER BY 1');
         self::assertInstanceOf(SelectStatement::class, $union);
@@ -933,7 +932,7 @@ final class MySqlParserTest extends TestCase
         string $expectedTree,
     ): void
     {
-        $statement = (new MySqlParser())->parseSingleStatement($sql);
+        $statement = TestParser::create()->parseSingleStatement($sql);
         $reference = match (true) {
             $statement instanceof SelectStatement && $statement->query->body instanceof SelectSpecification => $statement->query->body->from[0],
             $statement instanceof UpdateStatement => $statement->tables[0],
@@ -983,7 +982,7 @@ final class MySqlParserTest extends TestCase
 
     public function testJoinMovedToLeftmostTableKeepsItsSourceText(): void
     {
-        $statement = (new MySqlParser())->parseSingleStatement('SELECT * FROM a CROSS JOIN b JOIN c ON c.x = a.x LEFT JOIN d ON d.x = c.x WHERE 1');
+        $statement = TestParser::create()->parseSingleStatement('SELECT * FROM a CROSS JOIN b JOIN c ON c.x = a.x LEFT JOIN d ON d.x = c.x WHERE 1');
 
         self::assertInstanceOf(SelectStatement::class, $statement);
         self::assertInstanceOf(SelectSpecification::class, $statement->query->body);
@@ -999,7 +998,7 @@ final class MySqlParserTest extends TestCase
     #[DataProvider('provideDeeplyNestedStatements')]
     public function testDeeplyNestedStatementParses(string $sql): void
     {
-        self::assertCount(1, (new MySqlParser())->parse($sql));
+        self::assertCount(1, TestParser::create()->parse($sql));
     }
 
     /**
@@ -1022,7 +1021,7 @@ final class MySqlParserTest extends TestCase
     {
         self::assertSyntaxError(
             static function () use ($sql): void {
-                (new MySqlParser())->parse($sql);
+                TestParser::create()->parse($sql);
             },
             $expectedMessage,
         );
@@ -1045,7 +1044,7 @@ final class MySqlParserTest extends TestCase
         string $expectedStructure,
     ): void
     {
-        $statement = (new MySqlParser())->parseSingleStatement("SELECT {$expression}");
+        $statement = TestParser::create()->parseSingleStatement("SELECT {$expression}");
 
         self::assertInstanceOf(SelectStatement::class, $statement);
         self::assertInstanceOf(SelectSpecification::class, $statement->query->body);
@@ -1082,7 +1081,7 @@ final class MySqlParserTest extends TestCase
 
     public function testExpressionNodes(): void
     {
-        $statement = (new MySqlParser())->parseSingleStatement(
+        $statement = TestParser::create()->parseSingleStatement(
             'SELECT \'it\\\'s\' "a""b" \'c\', 0x1F, 1.5, 1e3, TRUE, NULL, ?, :name, t.c, `a b`.`c``d`, f(1, 2), db.g(), @v := 3, a || b, DATE \'2026-01-01\', _utf8mb4\'x\', \'a\\nb\\%\\\\\'',
         );
 
@@ -1146,7 +1145,7 @@ final class MySqlParserTest extends TestCase
 
     public function testDataManipulationStatements(): void
     {
-        $parser = new MySqlParser();
+        $parser = TestParser::create();
 
         $insert = $parser->parseSingleStatement('INSERT IGNORE INTO db.t (a, b) VALUES (1, DEFAULT), (?, :b) ON DUPLICATE KEY UPDATE b = VALUES(b)');
         self::assertInstanceOf(InsertStatement::class, $insert);
@@ -1198,7 +1197,7 @@ final class MySqlParserTest extends TestCase
 
     public function testWordsAreIdentifiersOrKeywordsByPosition(): void
     {
-        $parser = new MySqlParser();
+        $parser = TestParser::create();
 
         // not reserved: usable as names
         self::assertCount(1, $parser->parse('SELECT status, comment, date, `select` FROM action WHERE type = 1'));
@@ -1219,7 +1218,7 @@ final class MySqlParserTest extends TestCase
         string $value,
     ): void
     {
-        $statement = (new MySqlParser())->parseSingleStatement("SELECT {$literal}");
+        $statement = TestParser::create()->parseSingleStatement("SELECT {$literal}");
 
         self::assertInstanceOf(SelectStatement::class, $statement);
         self::assertInstanceOf(SelectSpecification::class, $statement->query->body);
@@ -1248,7 +1247,7 @@ final class MySqlParserTest extends TestCase
 
     public function testWordDirectlyNextToDotIsName(): void
     {
-        $parser = new MySqlParser();
+        $parser = TestParser::create();
 
         $select = $parser->parseSingleStatement('SELECT order.id, t .select, null.a, character.b, count.c FROM order.t AS `order`');
         self::assertInstanceOf(SelectStatement::class, $select);
@@ -1280,7 +1279,7 @@ final class MySqlParserTest extends TestCase
 
     public function testSetValueKeywordStartsExpressionWhenOneFollows(): void
     {
-        $parser = new MySqlParser();
+        $parser = TestParser::create();
 
         self::assertCount(1, $parser->parse('CREATE TRIGGER g BEFORE INSERT ON t FOR EACH ROW SET NEW.a = BINARY NEW.b, NEW.c = ROW(1, 2), NEW.d = ROW'));
         self::assertCount(1, $parser->parse("SET sql_mode = BINARY '', sql_mode = ROW(1, 2) = ROW(1, 2), sql_mode = DEFAULT(a)"));

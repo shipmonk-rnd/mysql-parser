@@ -13,7 +13,7 @@ final class ParserOptionsTest extends TestCase
 
     public function testDefaults(): void
     {
-        $options = new ParserOptions();
+        $options = TestParser::createOptions();
 
         self::assertSame('8.0.40', $options->serverVersion);
         self::assertFalse($options->ansiQuotes);
@@ -29,7 +29,7 @@ final class ParserOptionsTest extends TestCase
         ParserOptions $expected,
     ): void
     {
-        self::assertEquals($expected, ParserOptions::fromSqlMode($sqlMode));
+        self::assertEquals($expected, TestParser::createOptions($sqlMode));
     }
 
     /**
@@ -37,27 +37,27 @@ final class ParserOptionsTest extends TestCase
      */
     public static function provideSqlModes(): iterable
     {
-        $ansi = new ParserOptions(ansiQuotes: true, pipesAsConcat: true, ignoreSpace: true);
+        $ansi = new ParserOptions(TestParser::SERVER_VERSION, ansiQuotes: true, pipesAsConcat: true, ignoreSpace: true);
 
-        yield 'empty' => ['', new ParserOptions()];
-        yield 'default of the server' => ['ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION', new ParserOptions()];
-        yield 'other modes without an effect' => ['ALLOW_INVALID_DATES,NOT_USED,NO_AUTO_VALUE_ON_ZERO,NO_DIR_IN_CREATE,NO_UNSIGNED_SUBTRACTION,PAD_CHAR_TO_FULL_LENGTH,REAL_AS_FLOAT,STRICT_ALL_TABLES,TIME_TRUNCATE_FRACTIONAL', new ParserOptions()];
-        yield 'TRADITIONAL' => ['TRADITIONAL', new ParserOptions()];
-        yield 'ANSI_QUOTES' => ['ANSI_QUOTES', new ParserOptions(ansiQuotes: true)];
-        yield 'PIPES_AS_CONCAT' => ['PIPES_AS_CONCAT', new ParserOptions(pipesAsConcat: true)];
-        yield 'NO_BACKSLASH_ESCAPES' => ['NO_BACKSLASH_ESCAPES', new ParserOptions(noBackslashEscapes: true)];
-        yield 'HIGH_NOT_PRECEDENCE' => ['HIGH_NOT_PRECEDENCE', new ParserOptions(highNotPrecedence: true)];
-        yield 'IGNORE_SPACE' => ['IGNORE_SPACE', new ParserOptions(ignoreSpace: true)];
+        yield 'empty' => ['', TestParser::createOptions()];
+        yield 'default of the server' => ['ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION', TestParser::createOptions()];
+        yield 'other modes without an effect' => ['ALLOW_INVALID_DATES,NOT_USED,NO_AUTO_VALUE_ON_ZERO,NO_DIR_IN_CREATE,NO_UNSIGNED_SUBTRACTION,PAD_CHAR_TO_FULL_LENGTH,REAL_AS_FLOAT,STRICT_ALL_TABLES,TIME_TRUNCATE_FRACTIONAL', TestParser::createOptions()];
+        yield 'TRADITIONAL' => ['TRADITIONAL', TestParser::createOptions()];
+        yield 'ANSI_QUOTES' => ['ANSI_QUOTES', new ParserOptions(TestParser::SERVER_VERSION, ansiQuotes: true)];
+        yield 'PIPES_AS_CONCAT' => ['PIPES_AS_CONCAT', new ParserOptions(TestParser::SERVER_VERSION, pipesAsConcat: true)];
+        yield 'NO_BACKSLASH_ESCAPES' => ['NO_BACKSLASH_ESCAPES', new ParserOptions(TestParser::SERVER_VERSION, noBackslashEscapes: true)];
+        yield 'HIGH_NOT_PRECEDENCE' => ['HIGH_NOT_PRECEDENCE', new ParserOptions(TestParser::SERVER_VERSION, highNotPrecedence: true)];
+        yield 'IGNORE_SPACE' => ['IGNORE_SPACE', new ParserOptions(TestParser::SERVER_VERSION, ignoreSpace: true)];
         yield 'ANSI' => ['ANSI', $ansi];
         yield 'ANSI as the server gives it' => ['REAL_AS_FLOAT,PIPES_AS_CONCAT,ANSI_QUOTES,IGNORE_SPACE,ONLY_FULL_GROUP_BY,ANSI', $ansi];
-        yield 'letter case' => ['ansi_Quotes,strict_all_tables', new ParserOptions(ansiQuotes: true)];
-        yield 'empty items' => [',ANSI_QUOTES,,IGNORE_SPACE,', new ParserOptions(ansiQuotes: true, ignoreSpace: true)];
-        yield 'repeated mode' => ['ANSI_QUOTES,ANSI_QUOTES', new ParserOptions(ansiQuotes: true)];
+        yield 'letter case' => ['ansi_Quotes,strict_all_tables', new ParserOptions(TestParser::SERVER_VERSION, ansiQuotes: true)];
+        yield 'empty items' => [',ANSI_QUOTES,,IGNORE_SPACE,', new ParserOptions(TestParser::SERVER_VERSION, ansiQuotes: true, ignoreSpace: true)];
+        yield 'repeated mode' => ['ANSI_QUOTES,ANSI_QUOTES', new ParserOptions(TestParser::SERVER_VERSION, ansiQuotes: true)];
     }
 
     public function testFromSqlModeIgnoresSpacesAroundNames(): void
     {
-        self::assertEquals(new ParserOptions(ansiQuotes: true, ignoreSpace: true), ParserOptions::fromSqlMode(" ANSI_QUOTES , IGNORE_SPACE\n"));
+        self::assertEquals(new ParserOptions(TestParser::SERVER_VERSION, ansiQuotes: true, ignoreSpace: true), TestParser::createOptions(" ANSI_QUOTES , IGNORE_SPACE\n"));
     }
 
     #[DataProvider('provideUnknownSqlModes')]
@@ -69,7 +69,7 @@ final class ParserOptionsTest extends TestCase
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage("MySQL 8.0 does not know the sql_mode '{$unknownName}'.");
 
-        ParserOptions::fromSqlMode($sqlMode);
+        TestParser::createOptions($sqlMode);
     }
 
     /**
@@ -86,11 +86,18 @@ final class ParserOptionsTest extends TestCase
         yield 'DB2, removed in MySQL 8.0' => ['DB2', 'DB2'];
     }
 
+    public function testFromSqlModeRejectsSwappedArguments(): void
+    {
+        $this->expectException(LogicException::class);
+
+        ParserOptions::fromSqlMode('ANSI_QUOTES', TestParser::SERVER_VERSION);
+    }
+
     public function testServerVersion(): void
     {
         self::assertSame('8.0.22', (new ParserOptions('8.0.22'))->serverVersion);
         self::assertSame('8.0.40-0ubuntu0.22.04.1', (new ParserOptions('8.0.40-0ubuntu0.22.04.1'))->serverVersion);
-        self::assertEquals(new ParserOptions('8.0.22', ansiQuotes: true), ParserOptions::fromSqlMode('ANSI_QUOTES', '8.0.22'));
+        self::assertEquals(new ParserOptions('8.0.22', ansiQuotes: true), ParserOptions::fromSqlMode('8.0.22', 'ANSI_QUOTES'));
     }
 
     #[DataProvider('provideVersionComments')]
@@ -129,8 +136,8 @@ final class ParserOptionsTest extends TestCase
         array $expected,
     ): void
     {
-        self::assertSame($expected, $options->getDifferences(new ParserOptions()));
-        self::assertSame($expected, (new ParserOptions())->getDifferences($options));
+        self::assertSame($expected, $options->getDifferences(TestParser::createOptions()));
+        self::assertSame($expected, TestParser::createOptions()->getDifferences($options));
     }
 
     /**
@@ -138,15 +145,15 @@ final class ParserOptionsTest extends TestCase
      */
     public static function provideDifferences(): iterable
     {
-        yield 'none' => [new ParserOptions(), []];
+        yield 'none' => [TestParser::createOptions(), []];
         yield 'suffix of the version' => [new ParserOptions('8.0.40-log'), []];
         yield 'version' => [new ParserOptions('8.0.39'), ['serverVersion']];
-        yield 'ANSI_QUOTES' => [new ParserOptions(ansiQuotes: true), ['ansiQuotes']];
-        yield 'PIPES_AS_CONCAT' => [new ParserOptions(pipesAsConcat: true), ['pipesAsConcat']];
-        yield 'NO_BACKSLASH_ESCAPES' => [new ParserOptions(noBackslashEscapes: true), ['noBackslashEscapes']];
-        yield 'HIGH_NOT_PRECEDENCE' => [new ParserOptions(highNotPrecedence: true), ['highNotPrecedence']];
-        yield 'IGNORE_SPACE' => [new ParserOptions(ignoreSpace: true), ['ignoreSpace']];
-        yield 'ANSI' => [ParserOptions::fromSqlMode('ANSI'), ['ansiQuotes', 'pipesAsConcat', 'ignoreSpace']];
+        yield 'ANSI_QUOTES' => [new ParserOptions(TestParser::SERVER_VERSION, ansiQuotes: true), ['ansiQuotes']];
+        yield 'PIPES_AS_CONCAT' => [new ParserOptions(TestParser::SERVER_VERSION, pipesAsConcat: true), ['pipesAsConcat']];
+        yield 'NO_BACKSLASH_ESCAPES' => [new ParserOptions(TestParser::SERVER_VERSION, noBackslashEscapes: true), ['noBackslashEscapes']];
+        yield 'HIGH_NOT_PRECEDENCE' => [new ParserOptions(TestParser::SERVER_VERSION, highNotPrecedence: true), ['highNotPrecedence']];
+        yield 'IGNORE_SPACE' => [new ParserOptions(TestParser::SERVER_VERSION, ignoreSpace: true), ['ignoreSpace']];
+        yield 'ANSI' => [TestParser::createOptions('ANSI'), ['ansiQuotes', 'pipesAsConcat', 'ignoreSpace']];
     }
 
     #[DataProvider('provideUnsupportedServerVersions')]

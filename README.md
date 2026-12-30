@@ -21,8 +21,9 @@ composer require shipmonk/mysql-parser
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
 use ShipMonk\MySqlParser\MySqlParser;
+use ShipMonk\MySqlParser\ParserOptions;
 
-$parser = new MySqlParser();
+$parser = new MySqlParser(new ParserOptions('8.0.40'));
 
 foreach ($parser->parse('ALTER TABLE book ADD COLUMN price DECIMAL(10, 2) NOT NULL, ALGORITHM = INSTANT; SELECT 1') as $statement) {
     if ($statement instanceof AlterTableStatement) {
@@ -48,10 +49,11 @@ Both methods throw `SqlSyntaxException`:
 
 ```php
 use ShipMonk\MySqlParser\MySqlParser;
+use ShipMonk\MySqlParser\ParserOptions;
 use ShipMonk\MySqlParser\SqlSyntaxException;
 
 try {
-    (new MySqlParser())->parse("SELECT id\nFROM book WHERE");
+    (new MySqlParser(new ParserOptions('8.0.40')))->parse("SELECT id\nFROM book WHERE");
 } catch (SqlSyntaxException $e) {
     echo $e->getMessage(); // Syntax error end of input at line 2, column 16: expected expression.
     echo $e->sqlLine, $e->sqlColumn, $e->offset;
@@ -72,33 +74,35 @@ try {
 
 Other facts:
 
-- The parser reads SQL as MySQL 8.0.40 with the default `sql_mode`. For other settings, see [Options](#options).
+- The parser reads SQL as the server version and the `sql_mode` in its [options](#options).
 - The placeholders `?` and `:name` are valid where the server accepts a parameter marker.
 - `DELIMITER` is a command of the `mysql` client. It is not SQL, thus the parser rejects it.
 - The parser checks the syntax only. It does not know if a table or a column exists.
 
 ## Options
 
-`new MySqlParser()` reads SQL as MySQL 8.0.40 with the default `sql_mode`. If your connection has other settings, give them to the parser:
+The parser needs the version of your server. If your connection has a `sql_mode` other than the default, also give its flags:
 
 ```php
 use ShipMonk\MySqlParser\MySqlParser;
 use ShipMonk\MySqlParser\ParserOptions;
 
-$parser = new MySqlParser(new ParserOptions(ansiQuotes: true)); // "name" is an identifier
+$parser = new MySqlParser(new ParserOptions('8.0.40', ansiQuotes: true)); // "name" is an identifier
 
-$sqlMode = $pdo->query('SELECT @@sql_mode')->fetchColumn();
-$parser = new MySqlParser(ParserOptions::fromSqlMode($sqlMode));
+[$serverVersion, $sqlMode] = $pdo->query('SELECT VERSION(), @@sql_mode')->fetch(PDO::FETCH_NUM);
+$parser = new MySqlParser(ParserOptions::fromSqlMode($serverVersion, $sqlMode));
 ```
 
 | Option | Default | `sql_mode` |
 |---|---|---|
-| `serverVersion` | `'8.0.40'` | |
+| `serverVersion` | required | |
 | `ansiQuotes` | `false` | `ANSI_QUOTES` |
 | `pipesAsConcat` | `false` | `PIPES_AS_CONCAT` |
 | `noBackslashEscapes` | `false` | `NO_BACKSLASH_ESCAPES` |
 | `highNotPrecedence` | `false` | `HIGH_NOT_PRECEDENCE` |
 | `ignoreSpace` | `false` | `IGNORE_SPACE` |
+
+The parser supports MySQL 8.0.x only. For MySQL 8.4 or later, give `8.0.40`: the parser then reads the SQL as MySQL 8.0.40 does.
 
 Other modes do not change the parsing. A `SET sql_mode = ...` inside the parsed text does not change the options. See [Parser options](docs/parser-options.md) for the details.
 
@@ -106,9 +110,10 @@ Other modes do not change the parsing. A `SET sql_mode = ...` inside the parsed 
 
 ```php
 use ShipMonk\MySqlParser\MySqlParser;
+use ShipMonk\MySqlParser\ParserOptions;
 use ShipMonk\MySqlParser\Printer\SqlPrinter;
 
-$statement = (new MySqlParser())->parseSingleStatement('create table `book` (id int unsigned auto_increment primary key, `order` int, key (`order`)) engine=InnoDB');
+$statement = (new MySqlParser(new ParserOptions('8.0.40')))->parseSingleStatement('create table `book` (id int unsigned auto_increment primary key, `order` int, key (`order`)) engine=InnoDB');
 
 echo (new SqlPrinter(indent: '    '))->print($statement);
 ```
@@ -132,7 +137,7 @@ You can build a new table or index statement from parsed parts and print it:
 - Partition definitions, the query of `CREATE TABLE ... SELECT` and the `ALTER TABLE` actions `KeywordAction`, `OrderBy` and those of partitions must also come from the parser.
 - Comments between the parts are not printed.
 
-If the parser has options, give the same options to the printer: `new SqlPrinter(options: $options)`. The printer throws `LogicException` for a node that a parser with other options created.
+The printer takes the options from the parsed nodes. It throws `LogicException` when parsers with different options created them. A statement without a parsed part, `printName()` and `printString()` need the options in the printer: `new SqlPrinter(options: $options)`.
 
 The printer throws `LogicException` when it cannot write a node. All other statements, for example `SELECT` and `DELETE`, must come from the parser.
 
