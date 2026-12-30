@@ -2,6 +2,8 @@
 
 namespace ShipMonk\MySqlParserTests\Ast;
 
+use LogicException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddCheck;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddColumn;
@@ -10,10 +12,13 @@ use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddIndex;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterAction;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\ConvertToCharset;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropColumnDefault;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropPartitions;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\KeywordAction;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetColumnDefault;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetColumnVisibility;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetTableOption;
+use ShipMonk\MySqlParser\Ast\Ddl\AlterAlgorithm;
+use ShipMonk\MySqlParser\Ast\Ddl\AlterLock;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\PartitioningClause;
 use ShipMonk\MySqlParser\Ast\Ddl\RemovePartitioning;
@@ -101,6 +106,51 @@ final class AlterActionTest extends TestCase
             array_map(static fn (TableOption $option): string => $option->name, $statement->getOptions()),
         );
         self::assertFalse($statement->actions[0]->isStandalone());
+    }
+
+    public function testLastModifierWins(): void
+    {
+        $first = self::parseAlterTable('ALTER TABLE t ALGORITHM COPY, LOCK SHARED, WITH VALIDATION, FORCE, ALGORITHM INPLACE, LOCK NONE, WITHOUT VALIDATION');
+        self::assertSame([AlterAlgorithm::Inplace, AlterLock::None, false], [$first->algorithm, $first->lock, $first->validation]);
+
+        $second = self::parseAlterTable('ALTER TABLE t ALGORITHM INPLACE, LOCK NONE, WITHOUT VALIDATION, FORCE, ALGORITHM COPY, LOCK SHARED, WITH VALIDATION');
+        self::assertSame([AlterAlgorithm::Copy, AlterLock::Shared, true], [$second->algorithm, $second->lock, $second->validation]);
+    }
+
+    /**
+     * @param list<string> $statements
+     */
+    #[DataProvider('provideActionsThatCannotBeTogether')]
+    public function testActionsThatCannotBeTogetherCannotBePrinted(
+        array $statements,
+        string $expectedMessage,
+    ): void
+    {
+        $actions = [];
+        $partitioning = null;
+        foreach ($statements as $sql) {
+            $statement = self::parseAlterTable($sql);
+            $actions = [...$actions, ...$statement->actions];
+            $partitioning ??= $statement->partitioning;
+        }
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage($expectedMessage);
+
+        (new SqlPrinter())->print(new AlterTableStatement(new TableName(null, 't'), $actions, null, null, null, $partitioning));
+    }
+
+    /**
+     * @return iterable<string, array{list<string>, string}>
+     */
+    public static function provideActionsThatCannotBeTogether(): iterable
+    {
+        $standalone = 'ALTER TABLE cannot have ' . DropPartitions::class . ' with another action or with partitioning.';
+
+        yield 'two ORDER BY' => [['ALTER TABLE t ORDER BY a', 'ALTER TABLE t ORDER BY b'], 'ALTER TABLE cannot have more than one ORDER BY.'];
+        yield 'standalone action first' => [['ALTER TABLE t DROP PARTITION p', "ALTER TABLE t COMMENT 'x'"], $standalone];
+        yield 'standalone action last' => [["ALTER TABLE t COMMENT 'x'", 'ALTER TABLE t DROP PARTITION p'], $standalone];
+        yield 'standalone action and partitioning' => [['ALTER TABLE t DROP PARTITION p', 'ALTER TABLE t REMOVE PARTITIONING'], $standalone];
     }
 
     public function testPrintsActionsOfTwoStatementsInGivenOrder(): void

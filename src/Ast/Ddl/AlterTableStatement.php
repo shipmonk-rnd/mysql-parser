@@ -25,7 +25,7 @@ final class AlterTableStatement extends Statement
     ];
 
     /**
-     * @param list<AlterAction>                          $actions      also the table options, in the order of the statement. The order can change the result: `COLLATE` before `CONVERT TO CHARACTER SET` has no effect.
+     * @param list<AlterAction>                          $actions      also the table options, in the order of the statement. The order can change the result: `CONVERT TO CHARACTER SET utf8mb4, COLLATE utf8mb4_bin` sets the collation of the table, but in the reverse order the server ignores the COLLATE.
      * @param bool|null                                  $validation   true for WITH VALIDATION, false for WITHOUT VALIDATION, null when not given
      * @param PartitioningClause|RemovePartitioning|null $partitioning `PARTITION BY ...` or `REMOVE PARTITIONING` after the actions
      */

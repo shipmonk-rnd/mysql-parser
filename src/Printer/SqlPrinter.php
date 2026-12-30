@@ -588,7 +588,13 @@ final class SqlPrinter
         $orderBy = null;
         $hasStandaloneAction = false;
         foreach ($statement->actions as $action) {
+            if ($action->isStandalone() && (count($statement->actions) > 1 || $statement->partitioning !== null)) {
+                throw new LogicException('ALTER TABLE cannot have ' . $action::class . ' with another action or with partitioning.');
+            }
             if ($action instanceof OrderBy) {
+                if ($orderBy !== null) {
+                    throw new LogicException('ALTER TABLE cannot have more than one ORDER BY.');
+                }
                 $orderBy = $this->printAlterAction($action);
                 continue;
             }
