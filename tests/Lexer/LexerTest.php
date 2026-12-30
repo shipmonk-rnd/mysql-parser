@@ -273,11 +273,12 @@ final class LexerTest extends TestCase
         yield 'name: quoted name before a dot' => ['`s`.select', ['QuotedIdentifier `s` @0', 'Symbol . @3', 'Word select @4 {}']];
     }
 
-    public function testFragmentCanEndInsideVersionComment(): void
+    public function testVersionCommentsWithTokens(): void
     {
-        $tokens = (new Lexer(TestParser::createOptions()))->tokenize('1 /*!80000 + 2', isFragment: true);
+        $sql = '/*!80000 */ /*!80000+1*/ /*!99999 + 2 */ /*! + 3 /*!80000 + 4 */ + 5';
+        (new Lexer(TestParser::createOptions()))->tokenize($sql, $versionComments);
 
-        self::assertSame(['Integer 1 @0', 'Symbol + @11', 'Integer 2 @13', 'End  @14'], array_map(self::describe(...), $tokens));
+        self::assertSame([[12, 20, 22], [41, 44, 62]], $versionComments);
     }
 
     public function testDoubleQuotesDelimitIdentifierWithAnsiQuotes(): void

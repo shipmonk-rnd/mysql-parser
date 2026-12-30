@@ -114,9 +114,7 @@ final class Lexer
     }
 
     /**
-     * @param bool                            $isFragment             the text is a part of a statement, thus a version comment can be open at its end
-     * @param bool                            $startsInVersionComment a version comment is open at the start of the text
-     * @param list<array{int, int, int}>|null $versionComments        the method sets it: offsets of each version comment that the server reads, see SourceText
+     * @param list<array{int, int, int}>|null $versionComments the method sets it: offsets of the version comments that contain a token, see SourceText
      * @return list<Token> the last token is always of type End
      *
      * @param-out list<array{int, int, int}> $versionComments
@@ -124,8 +122,6 @@ final class Lexer
      */
     public function tokenize(
         string $sql,
-        bool $isFragment = false,
-        bool $startsInVersionComment = false,
         ?array &$versionComments = null,
     ): array
     {
@@ -133,9 +129,10 @@ final class Lexer
         $tokens = [];
         $length = strlen($sql);
         $position = 0;
-        $inExecutableComment = $startsInVersionComment;
+        $inExecutableComment = false;
         $commentStart = 0;
         $commentContentStart = 0;
+        $tokenBeforeComment = null;
         $previous = null;
         $serverVersionId = $this->options->getServerVersionId();
         $ansiQuotes = $this->options->ansiQuotes;
@@ -177,6 +174,7 @@ final class Lexer
                         $inExecutableComment = true;
                         $commentStart = $openingStart;
                         $commentContentStart = $position;
+                        $tokenBeforeComment = $previous;
                     }
                     continue;
                 }
@@ -195,7 +193,9 @@ final class Lexer
 
             if ($inExecutableComment && $char === '*' && $position + 1 < $length && $sql[$position + 1] === '/') {
                 $inExecutableComment = false;
-                $versionComments[] = [$commentStart, $commentContentStart, $position];
+                if ($previous !== $tokenBeforeComment) {
+                    $versionComments[] = [$commentStart, $commentContentStart, $position];
+                }
                 $position += 2;
                 continue;
             }
@@ -366,7 +366,7 @@ final class Lexer
             throw SqlSyntaxException::create('unexpected character', $sql, $position);
         }
 
-        if ($inExecutableComment && !$isFragment) {
+        if ($inExecutableComment) {
             throw SqlSyntaxException::create('unterminated comment', $sql, $length);
         }
 

@@ -132,7 +132,7 @@ CREATE TABLE book (
 - Table and index statements are written from their structure. `KEY` is printed as `INDEX`, and `CONSTRAINT` without a name is left out.
 - `SELECT` and `INSERT ... SELECT` keep their text, and each clause starts on a new line.
 - All other statements keep their text on one line.
-- A statement with a comment keeps its text, thus no comment is lost.
+- A statement with a comment keeps its text unchanged, also its whitespace. Thus no comment is lost, and no comment gets a new meaning.
 
 You can build a new table or index statement from parsed parts and print it:
 

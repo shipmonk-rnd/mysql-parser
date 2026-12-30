@@ -5,7 +5,6 @@ namespace ShipMonk\MySqlParserTests\Printer;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\DataProviderExternal;
 use PHPUnit\Framework\TestCase;
-use ShipMonk\MySqlParser\Ast\Statement\GenericStatement;
 use ShipMonk\MySqlParser\Ast\Statement\SelectStatement;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
 use ShipMonk\MySqlParser\Lexer\Lexer;
@@ -35,7 +34,7 @@ final class PrintedTokensTest extends TestCase
     ];
 
     private const GAPS = [
-        '', " \n\t", '/* c */', ' /* c */', '/* c */ ', '/*+ c */', '/*!80000*/', ' /*!80000 */ ', '/*! */', '/*!99999 c */', "# c\n", " -- c\n", "/* c */-- c\n ",
+        '', " \n\t", '/* c */', '/*!80000*/', "# c\n",
     ];
 
     /**
@@ -44,35 +43,20 @@ final class PrintedTokensTest extends TestCase
     #[DataProvider('provideTokens')]
     public function testPrintedStatementHasTokensOfSource(string $first): void
     {
-        $parser = TestParser::create();
-        $printer = new SqlPrinter();
         $count = 0;
 
         foreach (self::TOKENS as $second) {
             foreach (self::GAPS as $gap) {
-                // also with a version comment that starts or ends in the inner statement
-                $texts = [
+                $count += self::checkTexts([
                     "HELP {$first}{$gap}{$second}",
+                    "/*!80000 HELP {$first}{$gap}{$second};*/",
                     "CREATE PROCEDURE p() HELP {$first}/*!80000 {$gap}{$second} */",
                     "CREATE PROCEDURE p() /*!80000 HELP {$first}{$gap}*/{$second}",
-                ];
-                foreach ($texts as $sql) {
-                    try {
-                        $statements = $parser->parseSingleStatement($sql)->find(GenericStatement::class);
-                    } catch (SqlSyntaxException $e) { // the lexer reads no tokens from this text
-                        continue;
-                    }
-
-                    $statement = array_pop($statements);
-                    self::assertNotNull($statement);
-                    $printed = $printer->print($statement);
-                    self::assertSame(self::getTokensOf($statement, $sql), self::getTokens($printed), "{$sql}\n{$printed}");
-                    $count++;
-                }
+                ]);
             }
         }
 
-        self::assertGreaterThan(100, $count);
+        self::assertGreaterThan(50, $count);
     }
 
     /**
@@ -83,6 +67,73 @@ final class PrintedTokensTest extends TestCase
         foreach (self::TOKENS as $token) {
             yield $token => [$token];
         }
+    }
+
+    /**
+     * A comment can contain the start of another comment. All pairs of such comments are between the table and WHERE.
+     */
+    #[DataProvider('provideComments')]
+    public function testPrintedStatementHasTokensOfSourceWithComments(string $first): void
+    {
+        $count = 0;
+        foreach (self::provideComments() as [$second]) {
+            $count += self::checkTexts([
+                "DELETE FROM t {$first}{$second}WHERE id = 1",
+                "EXPLAIN DELETE FROM t {$first} {$second}\nWHERE id = 1",
+                "EXPLAIN DELETE FROM t /*!80000 {$first} {$second}\nWHERE id = 1 */",
+                "EXPLAIN /*!80000 DELETE FROM t {$first}\n{$second} */ WHERE id = 1",
+                "/*!80000 DELETE FROM t {$first} {$second}WHERE id = 1; */ {$first}",
+            ]);
+        }
+
+        self::assertGreaterThan(10, $count);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function provideComments(): iterable
+    {
+        yield 'version comment' => ['/*!80000 */'];
+        yield 'version comment with a comment' => ["/*!80000 # /* \n */"];
+        yield 'version comment with a start of a version comment' => ['/*!80000 /*!80000 */'];
+        yield 'version comment with a skipped version comment' => ['/*!80000 /*!99999 # */ */'];
+
+        foreach (['', '#', '--', '-- ', '/*', '/*!80000', '/*!99999', '/*!', '/*+', '*/', "'", '/'] as $content) {
+            foreach (["/* {$content} */", "/*{$content}\n/*/", "# {$content}\n", "-- {$content}\n", "/*!99999 {$content} */", "/*+ {$content} */"] as $comment) {
+                yield $comment => [$comment];
+            }
+        }
+    }
+
+    /**
+     * Compares the tokens of the innermost statement
+     *
+     * @param list<string> $texts
+     * @return int number of the texts that the parser accepts
+     */
+    private static function checkTexts(array $texts): int
+    {
+        $parser = TestParser::create();
+        $printer = new SqlPrinter();
+        $count = 0;
+
+        foreach ($texts as $sql) {
+            try {
+                $statements = $parser->parseSingleStatement($sql)->find(Statement::class);
+            } catch (SqlSyntaxException $e) { // the lexer reads no valid statement from this text
+                continue;
+            }
+
+            $statement = array_pop($statements);
+            self::assertNotNull($statement);
+            $printed = $printer->print($statement);
+            $expected = self::getTokensOf($statement, $sql);
+            self::assertSame($expected, self::getTokens($printed), "{$sql}\n{$printed}");
+            $count++;
+        }
+
+        return $count;
     }
 
     /**
@@ -148,12 +199,6 @@ final class PrintedTokensTest extends TestCase
      */
     private static function describe(array $tokens): array
     {
-        // the printer leaves out the semicolon at the end
-        $last = array_pop($tokens);
-        if ($last !== null && $last->text !== ';') {
-            $tokens[] = $last;
-        }
-
         return array_map(static fn (Token $token): array => [$token->type, $token->text, $token->upper], $tokens);
     }
 

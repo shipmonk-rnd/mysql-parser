@@ -14,39 +14,40 @@ final class StatementTextTest extends TestCase
 
     /**
      * @param list<string> $expected
-     * @param list<string> $expectedPrinted
      */
     #[DataProvider('provideSemicolonsInVersionComments')]
     public function testSemicolonInVersionCommentIsPartOfStatementText(
         string $sql,
         array $expected,
-        array $expectedPrinted,
     ): void
     {
         $parser = TestParser::create();
         $statements = $parser->parse($sql);
 
         self::assertSame($expected, array_map(static fn (Statement $statement): string => $statement->getSql(), $statements));
-        self::assertSame($expectedPrinted, array_map((new SqlPrinter())->print(...), $statements));
+        self::assertSame($expected, array_map((new SqlPrinter())->print(...), $statements));
         foreach ($statements as $statement) {
             self::assertSame($statement->kind, $parser->parseSingleStatement($statement->getSql())->kind);
         }
     }
 
     /**
-     * @return iterable<string, array{string, list<string>, list<string>}>
+     * @return iterable<string, array{string, list<string>}>
      */
     public static function provideSemicolonsInVersionComments(): iterable
     {
-        yield 'statement in the comment' => ['/*!80000 SELECT 1; */', ['/*!80000 SELECT 1; */'], ['/*!80000 SELECT 1 */']];
-        yield 'end of the statement in the comment' => ['SELECT 1 /*!80000 + 1; */', ['SELECT 1 /*!80000 + 1; */'], ['SELECT 1 /*!80000 + 1 */']];
-        yield 'comments after the semicolon' => ["/*!80000 SELECT 1; # a */\n/* b */ */ /* c */ ;", ["/*!80000 SELECT 1; # a */\n/* b */ */ /* c */"], ["/*!80000 SELECT 1 # a */\n/* b */ */ /* c */"]];
-        yield 'comment before the semicolon' => ["/*!80000 SELECT 1 -- a\n; */", ["/*!80000 SELECT 1 -- a\n; */"], ["/*!80000 SELECT 1 -- a\n*/"]];
-        yield 'form feed at the end' => ["\f/*!80000 SELECT 1; */\f;SELECT 2\f\0", ['/*!80000 SELECT 1; */', 'SELECT 2'], ['/*!80000 SELECT 1 */', 'SELECT 2']];
-        yield 'other statements' => ['SELECT 1; /*!80000 SELECT 2; */; SELECT 3', ['SELECT 1', '/*!80000 SELECT 2; */', 'SELECT 3'], ['SELECT 1', '/*!80000 SELECT 2 */', 'SELECT 3']];
-        yield 'stored program' => ['CREATE PROCEDURE p() /*!80000 BEGIN SELECT 1; */ END', ['CREATE PROCEDURE p() /*!80000 BEGIN SELECT 1; */ END'], ['CREATE PROCEDURE p() /*!80000 BEGIN SELECT 1; */ END']];
-        yield 'no statement' => ['/*!80000 ; */', [], []];
-        yield 'comment that the server does not read' => ['SELECT 1 /*!99999 ; SELECT 2 */', ['SELECT 1 /*!99999 ; SELECT 2 */'], ['SELECT 1 /*!99999 ; SELECT 2 */']];
+        yield 'statement in the comment' => ['/*!80000 SELECT 1; */', ['/*!80000 SELECT 1; */']];
+        yield 'end of the statement in the comment' => ['SELECT 1 /*!80000 + 1; */', ['SELECT 1 /*!80000 + 1; */']];
+        yield 'comments after the semicolon' => ["/*!80000 SELECT 1; # a */\n/* b */ */ /* c */ ;", ["/*!80000 SELECT 1; # a */\n/* b */ */ /* c */"]];
+        yield 'comment before the semicolon' => ["/*!80000 SELECT 1 -- a\n; */", ["/*!80000 SELECT 1 -- a\n; */"]];
+        yield 'form feed at the end' => ["\f/*!80000 SELECT 1; */\f;SELECT 2\f\0", ['/*!80000 SELECT 1; */', 'SELECT 2']];
+        yield 'other statements' => ['SELECT 1; /*!80000 SELECT 2; */; SELECT 3', ['SELECT 1', '/*!80000 SELECT 2; */', 'SELECT 3']];
+        yield 'three comments' => ['/*! SELECT 1 */; /*! SELECT 2 */; /*! SELECT 3; */', ['/*! SELECT 1 */', '/*! SELECT 2 */', '/*! SELECT 3; */']];
+        yield 'slash before the semicolon' => ['/*!80000 HELP /;*/', ['/*!80000 HELP /;*/']];
+        yield 'hint after the semicolon' => ['/*!80000 SELECT * FROM t FOR UPDATE; */ /*+ BKA(t) */', ['/*!80000 SELECT * FROM t FOR UPDATE; */ /*+ BKA(t) */']];
+        yield 'stored program' => ['CREATE PROCEDURE p() /*!80000 BEGIN SELECT 1; */ END', ['CREATE PROCEDURE p() /*!80000 BEGIN SELECT 1; */ END']];
+        yield 'no statement' => ['/*!80000 ; */', []];
+        yield 'comment that the server does not read' => ['SELECT 1 /*!99999 ; SELECT 2 */', ['SELECT 1 /*!99999 ; SELECT 2 */']];
     }
 
     /**
@@ -80,6 +81,10 @@ final class StatementTextTest extends TestCase
         yield 'operator after the end of the comment' => ['EXPLAIN /*!80000 SELECT 1 */*!0', '/*!80000 SELECT 1 */*!0'];
         yield 'asterisk after the end of the comment' => ['EXPLAIN /*!80000 SELECT */* FROM t', '/*!80000 SELECT */* FROM t'];
         yield 'hint after the end of the comment' => ['EXPLAIN /*!80000 SELECT */ /*+ BKA(t) */ a /*!80000 FROM t */', '/*!80000 SELECT */ /*+ BKA(t) */ a /*!80000 FROM t */'];
+        yield 'no space after the start and before the end' => ['EXPLAIN /*!80000SELECT 1 */ FROM t', '/*!80000 SELECT 1 */ FROM t'];
+        yield 'end directly after the statement' => ['EXPLAIN SELECT 1 /*!80000 + 2*/', 'SELECT 1 /*!80000 + 2 */'];
+        yield 'second start in an open comment' => ['EXPLAIN /*! SELECT /*! 1 */', '/*! SELECT /*! 1 */'];
+        yield 'comment in the open comment' => ['EXPLAIN /*!80000 SELECT /* a */ 1 */', '/*!80000 SELECT /* a */ 1 */'];
         yield 'statement in the comment' => ['EXPLAIN /*!80000 SELECT a FROM t */', "SELECT a\nFROM t"];
         yield 'body of a stored program' => ['CREATE PROCEDURE p() DELETE FROM t /*!80016 AS old */', 'DELETE FROM t /*!80016 AS old */'];
         yield 'table definition' => ['CREATE PROCEDURE p() CREATE TABLE t (a INT) /*!80000 COMMENT "x" */', 'CREATE TABLE t (a INT) /*!80000 COMMENT "x" */'];

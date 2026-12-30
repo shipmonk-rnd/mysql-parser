@@ -16,7 +16,7 @@ final class SourceText
 {
 
     /**
-     * @param list<array{int, int, int}> $versionComments byte offsets of each version comment that the server reads:
+     * @param list<array{int, int, int}> $versionComments byte offsets of each version comment that the server reads and that contains a token:
      *                                                    of its start, of its content after the version, and of its end `*\/`
      */
     public function __construct(

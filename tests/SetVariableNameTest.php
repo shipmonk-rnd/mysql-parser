@@ -49,6 +49,8 @@ final class SetVariableNameTest extends TestCase
         yield ['SET password . a = 1', [null, ['password', 'a']]];
         yield ['SET GLOBAL transaction = 1', [VariableScope::Global, 'transaction']];
         yield ['SET GLOBAL transaction := 1', [VariableScope::Global, 'transaction']];
+        yield ['SET PERSIST transaction = 1', [VariableScope::Persist, 'transaction']];
+        yield ['SET PERSIST_ONLY names = 1', [VariableScope::PersistOnly, 'names']];
         yield ['SET SESSION transaction . a = 1', [VariableScope::Session, 'transaction.a']];
         yield ['SET GLOBAL names = 1', [VariableScope::Global, 'names']];
     }

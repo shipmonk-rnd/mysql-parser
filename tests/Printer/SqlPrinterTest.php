@@ -248,7 +248,7 @@ final class SqlPrinterTest extends TestCase
 
         yield 'statement with a comment keeps its text' => [
             "ALTER TABLE t /* why */ ADD COLUMN a INT,\n    ALGORITHM=INSTANT",
-            'ALTER TABLE t /* why */ ADD COLUMN a INT, ALGORITHM=INSTANT',
+            "ALTER TABLE t /* why */ ADD COLUMN a INT,\n    ALGORITHM=INSTANT",
         ];
 
         yield 'statement with a version comment keeps its text' => [
@@ -268,7 +268,7 @@ final class SqlPrinterTest extends TestCase
 
         yield 'double dash comment after a block comment' => [
             "DELETE FROM ref /* a */-- note\n  WHERE id = 1",
-            "DELETE FROM ref /* a */-- note\nWHERE id = 1",
+            "DELETE FROM ref /* a */-- note\n  WHERE id = 1",
         ];
 
         yield 'line comment after a version comment' => [
@@ -288,7 +288,7 @@ final class SqlPrinterTest extends TestCase
 
         yield 'hash in a block comment is not a line comment' => [
             "SELECT id FROM ref /* a\n # b */\nWHERE id = 1",
-            "SELECT id FROM ref /* a\n # b */ WHERE id = 1",
+            "SELECT id FROM ref /* a\n # b */\nWHERE id = 1",
         ];
 
         yield 'alter table keeps the order of options and actions' => [
@@ -763,6 +763,8 @@ final class SqlPrinterTest extends TestCase
             'CREATE TABLE t (a INT) PARTITION BY HASH (a) /*!50100 PARTITIONS 4 */',
             "CREATE TABLE t (\n    a INT\n) PARTITION BY HASH (a) /*!50100 PARTITIONS 4 */",
         ];
+
+        yield 'second start of a comment' => ['CREATE TABLE t AS /*! SELECT /*! 1 */', "CREATE TABLE t\nAS /*! SELECT /*! 1 */"];
 
         yield 'query' => ['CREATE TABLE t AS SELECT 1 /*!80000 + 1 */', "CREATE TABLE t\nAS SELECT 1 /*!80000 + 1 */"];
     }
