@@ -770,6 +770,9 @@ final class TableDdlParser
                     continue 2;
 
                 case 'COLLATE':
+                    if ($collation !== null) {
+                        throw $tokens->error('a column has only one COLLATE clause');
+                    }
                     $tokens->next();
                     $collation = $dataTypes->parseCollationName();
                     continue 2;

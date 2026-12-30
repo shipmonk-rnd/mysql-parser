@@ -248,6 +248,10 @@ CREATE TABLE t (id ENUM())
 ;
 CREATE TABLE t (id ENUM(1, 2))
 ;
+CREATE TABLE t (a VARCHAR(5) COLLATE utf8mb4_bin NOT NULL COLLATE utf8mb4_bin)
+;
+CREATE TABLE t (a VARCHAR(5) COLLATE utf8mb4_bin AS ('a') COLLATE utf8mb4_bin)
+;
 CREATE TABLE t (id ENUM('new' 'done'))
 ;
 CREATE TABLE t (id SET('a', 'new' 'done'))
