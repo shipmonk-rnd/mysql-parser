@@ -376,8 +376,11 @@ final class SchemaDdlParser
                 'ALTER' => StatementKind::AlterServer,
                 'DROP' => StatementKind::DropServer,
             },
-            // the server has no ALTER here, but the parser accepts it, because it does not check these statements
-            $tokens->isKeywords('SPATIAL', 'REFERENCE') => $verb === 'DROP' ? StatementKind::DropSpatialReferenceSystem : StatementKind::CreateSpatialReferenceSystem,
+            $tokens->isKeywords('SPATIAL', 'REFERENCE') => match ($verb) {
+                'CREATE' => StatementKind::CreateSpatialReferenceSystem,
+                'ALTER' => null, // the server does not have this statement
+                'DROP' => StatementKind::DropSpatialReferenceSystem,
+            },
             $tokens->isKeywords('RESOURCE', 'GROUP') => StatementKind::ServerAdministration,
             default => null,
         };
