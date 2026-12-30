@@ -87,6 +87,8 @@ use ShipMonk\MySqlParser\Ast\Ddl\TruncateTableStatement;
 use ShipMonk\MySqlParser\Ast\Expression\Expression;
 use ShipMonk\MySqlParser\Ast\Expression\MaxValueKeyword;
 use ShipMonk\MySqlParser\Ast\Expression\Parenthesized;
+use ShipMonk\MySqlParser\Ast\Expression\Subquery;
+use ShipMonk\MySqlParser\Ast\Node;
 use ShipMonk\MySqlParser\Ast\Query\OrderByItem;
 use ShipMonk\MySqlParser\Ast\Query\SortDirection;
 use ShipMonk\MySqlParser\Ast\TableName;
@@ -106,6 +108,11 @@ use function strtoupper;
  */
 final class TableDdlParser
 {
+
+    /**
+     * From this version, a subquery in PARTITION BY is a syntax error. SUBPARTITION BY still accepts it.
+     */
+    private const NO_SUBQUERY_IN_PARTITIONING_VERSION_ID = 80_037;
 
     private const CONSTRAINT_START_KEYWORDS = [
         'KEY' => true,
@@ -1125,6 +1132,9 @@ final class TableDdlParser
         $tokens->expectKeywords('PARTITION', 'BY');
 
         $method = $this->tryParseHashOrKeyPartitioning(emptyColumnsAllowed: true) ?? $this->parseRangeOrListPartitioning();
+        if ($tokens->options->getServerVersionId() >= self::NO_SUBQUERY_IN_PARTITIONING_VERSION_ID) {
+            $this->checkNoSubquery($method);
+        }
         $partitionCount = $tokens->tryKeyword('PARTITIONS') ? $this->parseInteger() : null;
 
         $subpartitionMethod = null;
@@ -1141,6 +1151,17 @@ final class TableDdlParser
         $definitions = $tokens->isSymbol('(') ? $this->parsePartitionDefinitions() : [];
 
         return $tokens->locate(new PartitioningClause($method, $partitionCount, $subpartitionMethod, $subpartitionCount, $definitions), $start);
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    private function checkNoSubquery(Node $node): void
+    {
+        $subquery = $node->find(Subquery::class)[0] ?? null;
+        if ($subquery !== null) {
+            throw SqlSyntaxException::create('a partitioning expression has no subquery', $this->tokens->source->text, $subquery->getStartOffset());
+        }
     }
 
     /**

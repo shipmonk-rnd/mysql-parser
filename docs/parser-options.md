@@ -40,11 +40,18 @@ The options are valid for the whole text. A `SET sql_mode = ...` in the text doe
 
 ## serverVersion
 
-The version is `8.0.x`. It can have a suffix, for example `8.0.40-log`. Other versions cause a `LogicException`. For MySQL 8.4 or later, give `8.0.40`: the parser then reads the SQL as MySQL 8.0.40 does.
+The parser supports MySQL 8.0.34 and newer 8.0 versions. The version can have a suffix, for example `8.0.40-log`. Other versions cause a `LogicException`.
 
-The version decides if the parser reads the content of a version comment. With `8.0.22`, `/*!80023 INVISIBLE */` is a comment. With `8.0.23`, it is a part of the statement.
+For another server, give the nearest supported version: `8.0.34` for an older server, and the newest 8.0 version for MySQL 8.4 or later. The parser then reads the SQL as that version does. Thus it can accept syntax that your server does not have, or reject a name that is not reserved on your server.
 
-The version does not change other syntax. The parser uses the grammar and the reserved words of MySQL 8.0.40, also for an older version. For example, MySQL 8.0.22 accepts `CREATE TABLE intersect (a INT)`, but the parser rejects it, because `INTERSECT` is a reserved word in 8.0.40.
+The supported versions have the same grammar and the same reserved words. The version changes these rules:
+
+| SQL | Server |
+|---|---|
+| `/*!80037 ... */` | The parser reads the content of a version comment when the server version is the same or newer. |
+| `PARTITION BY HASH ((SELECT 1))` | A subquery in `PARTITION BY` is valid before 8.0.37. From 8.0.37, it is a syntax error. |
+
+The parser recognizes `INSTALL COMPONENT` by its leading keywords only. Thus it always accepts a subquery in `INSTALL COMPONENT ... SET`, but the server rejects it from 8.0.44.
 
 ## ansiQuotes
 

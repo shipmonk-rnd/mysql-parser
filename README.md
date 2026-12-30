@@ -102,7 +102,7 @@ $parser = new MySqlParser(ParserOptions::fromSqlMode($serverVersion, $sqlMode));
 | `highNotPrecedence` | `false` | `HIGH_NOT_PRECEDENCE` |
 | `ignoreSpace` | `false` | `IGNORE_SPACE` |
 
-The parser supports MySQL 8.0.x only. For MySQL 8.4 or later, give `8.0.40`: the parser then reads the SQL as MySQL 8.0.40 does.
+The parser supports MySQL 8.0.34 and newer 8.0 versions. For another server, give the nearest supported version: the parser then reads the SQL as that version does.
 
 Other modes do not change the parsing. A `SET sql_mode = ...` inside the parsed text does not change the options. See [Parser options](docs/parser-options.md) for the details.
 
@@ -147,7 +147,7 @@ The server is the reference. The tests send each statement to MySQL with a serve
 
 In the repository:
 
-- [accepted.sql](tests/Data/accepted.sql) and [rejected.sql](tests/Data/rejected.sql): the server and the parser must agree on each statement. The subdirectories of [tests/Data](tests/Data) have the statements for other values of `sql_mode`.
+- [accepted.sql](tests/Data/accepted.sql) and [rejected.sql](tests/Data/rejected.sql): the server and the parser must agree on each statement. The CI does this with the oldest supported version and with the newest 8.0 version. The subdirectories of [tests/Data](tests/Data) have the statements for other values of `sql_mode`.
 - Mutants: the test deletes, duplicates, swaps or replaces one token of each accepted statement. The parser must accept each mutant that the server accepts.
 
 Outside of the repository, we compare the parser with the server on the statements of the MySQL 8.0.40 test suite:
@@ -156,9 +156,9 @@ Outside of the repository, we compare the parser with the server on the statemen
 |---|---|
 | Compared | 174,405 |
 | The server accepts, the parser rejects | 0 |
-| The server rejects, the parser accepts | 213 (0.12 %) |
+| The server rejects, the parser accepts | 206 (0.12 %) |
 
-144 of the 213 statements are of a kind that the parser recognizes by its leading keywords only.
+145 of the 206 statements are of a kind that the parser recognizes by its leading keywords only.
 
 ## Backward compatibility
 
@@ -181,7 +181,7 @@ docker compose up --detach --wait
 composer check:server   # compares the parser with the MySQL server
 ```
 
-`MYSQL_DSN`, `MYSQL_USER` and `MYSQL_PASSWORD` select another server.
+`MYSQL_DSN`, `MYSQL_USER` and `MYSQL_PASSWORD` select another server. `MYSQL_VERSION` selects the image of `docker compose`, for example `MYSQL_VERSION=8.0.34`.
 
 ## License
 
