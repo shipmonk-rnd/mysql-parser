@@ -39,7 +39,6 @@ use function array_map;
 use function get_object_vars;
 use function is_array;
 use function str_repeat;
-use const PHP_INT_MAX;
 
 final class StoredProgramTest extends TestCase
 {
@@ -281,8 +280,16 @@ final class StoredProgramTest extends TestCase
         yield ['1062.9', 1062];
         yield ['1e3', 1];
         yield ['1062e0', 1062];
-        yield ['99999999999999999999999', PHP_INT_MAX];
-        yield ['0xFFFFFFFFFFFFFFFF', PHP_INT_MAX];
+        yield ['0', 0];
+        yield ['.5', 0];
+        yield ['4294967295', 4_294_967_295];
+        yield ['4294968358', 1062];
+        yield ['18446744069414585382', 1062];
+        yield ['18446744073709551616', 4_294_967_295];
+        yield ['99999999999999999999999', 4_294_967_295];
+        yield ['0x100000426', 1062];
+        yield ['0x7FFFFFFF00000426', 1062];
+        yield ['0x8000000000000426', 4_294_967_295];
     }
 
     public function testSignalAndDiagnostics(): void

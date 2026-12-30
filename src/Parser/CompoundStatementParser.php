@@ -45,6 +45,9 @@ use ShipMonk\MySqlParser\Lexer\Token;
 use ShipMonk\MySqlParser\Lexer\TokenType;
 use ShipMonk\MySqlParser\SqlSyntaxException;
 use function intval;
+use function ltrim;
+use function str_split;
+use function strcmp;
 use function strlen;
 use function strspn;
 use function strtoupper;
@@ -124,6 +127,8 @@ final class CompoundStatementParser
         'MESSAGE_TEXT',
         'MYSQL_ERRNO',
     ];
+
+    private const MAX_ERROR_CODE = 0xFFFFFFFF;
 
     private readonly TokenStream $tokens;
 
@@ -509,14 +514,26 @@ final class CompoundStatementParser
 
     /**
      * The server reads only the digits before `.` or `e`: `1062.9` is 1062, and `1e3` is 1.
+     * It keeps the low 32 bits. All bits are 1 when a hexadecimal number needs more than 63 bits, or another number more than 64 bits.
      */
     private static function errorCode(Token $token): int
     {
         if ($token->type === TokenType::HexLiteral) {
-            return intval(trim(substr($token->text, strlen('0x')), "'"), 16);
+            return intval(trim(substr($token->text, strlen('0x')), "'"), 16) & self::MAX_ERROR_CODE;
         }
 
-        return (int) substr($token->text, 0, strspn($token->text, '0123456789'));
+        $digits = ltrim(substr($token->text, 0, strspn($token->text, '0123456789')), '0');
+        if (strlen($digits) > 20 || (strlen($digits) === 20 && strcmp($digits, '18446744073709551615') > 0)) {
+            return self::MAX_ERROR_CODE;
+        }
+
+        // more than 63 bits do not fit in an integer of PHP
+        $code = 0;
+        foreach (str_split($digits) as $digit) {
+            $code = ($code * 10 + (int) $digit) & self::MAX_ERROR_CODE;
+        }
+
+        return $code;
     }
 
     /**
