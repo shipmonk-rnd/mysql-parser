@@ -41,7 +41,6 @@ use ShipMonk\MySqlParser\Ast\Query\SelectSpecification;
 use ShipMonk\MySqlParser\Ast\Statement\CallStatement;
 use ShipMonk\MySqlParser\Ast\Statement\GenericStatement;
 use ShipMonk\MySqlParser\Ast\Statement\InsertQuery;
-use ShipMonk\MySqlParser\Ast\Statement\InsertSource;
 use ShipMonk\MySqlParser\Ast\Statement\InsertStatement;
 use ShipMonk\MySqlParser\Ast\Statement\InsertValues;
 use ShipMonk\MySqlParser\Ast\Statement\SelectStatement;
@@ -233,6 +232,11 @@ final class SqlPrinterTest extends TestCase
         yield 'insert from query' => [
             'INSERT INTO t (a, b) SELECT x, y FROM u WHERE z = 1',
             "INSERT INTO t (a, b)\nSELECT x, y\nFROM u\nWHERE z = 1",
+        ];
+
+        yield 'replace from query' => [
+            'REPLACE INTO t SELECT * FROM u',
+            "REPLACE INTO t\nSELECT *\nFROM u",
         ];
 
         yield 'insert stays on one line' => [
@@ -828,7 +832,7 @@ final class SqlPrinterTest extends TestCase
 
     private static function createInsert(
         TableName $table,
-        InsertSource $source,
+        InsertValues|InsertQuery $source,
     ): InsertStatement
     {
         return new InsertStatement(false, [], $table, [], $source, [], null);

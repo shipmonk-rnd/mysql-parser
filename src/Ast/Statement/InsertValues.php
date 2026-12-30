@@ -28,7 +28,7 @@ final class InsertValues extends InsertSource
     {
     }
 
-    public function getColumns(): array
+    public function getTargetColumns(): array
     {
         return $this->columns;
     }

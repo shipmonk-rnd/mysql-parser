@@ -24,7 +24,7 @@ final class InsertStatement extends Statement
         public readonly array $options,
         public readonly TableName $table,
         public readonly array $partitions,
-        public readonly InsertSource $source,
+        public readonly InsertValues|InsertAssignments|InsertQuery $source,
         public readonly array $onDuplicateKeyUpdate,
         public readonly ?string $optimizerHints,
     )

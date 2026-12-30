@@ -14,7 +14,6 @@ use ShipMonk\MySqlParser\Ast\Statement\GenericStatement;
 use ShipMonk\MySqlParser\Ast\Statement\InsertAssignments;
 use ShipMonk\MySqlParser\Ast\Statement\InsertQuery;
 use ShipMonk\MySqlParser\Ast\Statement\InsertRowAlias;
-use ShipMonk\MySqlParser\Ast\Statement\InsertSource;
 use ShipMonk\MySqlParser\Ast\Statement\InsertStatement;
 use ShipMonk\MySqlParser\Ast\Statement\InsertValues;
 use ShipMonk\MySqlParser\Ast\Statement\MultiTableDeleteStatement;
@@ -120,7 +119,7 @@ final class DmlParser
     /**
      * @throws SqlSyntaxException
      */
-    private function parseInsertSource(bool $isReplace): InsertSource
+    private function parseInsertSource(bool $isReplace): InsertValues|InsertAssignments|InsertQuery
     {
         $tokens = $this->tokens;
         $queries = $this->session->queries;

@@ -59,21 +59,29 @@ use ShipMonk\MySqlParser\Ast\Expression\Expression;
 use ShipMonk\MySqlParser\Ast\Statement\ColumnAssignment;
 use ShipMonk\MySqlParser\Ast\Statement\InsertAssignments;
 use ShipMonk\MySqlParser\Ast\Statement\InsertQuery;
+use ShipMonk\MySqlParser\Ast\Statement\InsertStatement;
 use ShipMonk\MySqlParser\Ast\Statement\InsertValues;
 use ShipMonk\MySqlParser\MySqlParser;
 use ShipMonk\MySqlParser\ParserOptions;
 
 $insert = (new MySqlParser(new ParserOptions('8.0.40')))->parseSingleStatement('INSERT INTO t (a, b) VALUES (1, 2), (3, 4)');
+if (!$insert instanceof InsertStatement) {
+    throw new LogicException('Not an INSERT or REPLACE.');
+}
+
 $source = $insert->source;
-$columns = $source->getColumns(); // empty: all columns of the table
+$columns = $source->getTargetColumns(); // a, b
 $rows = match (true) {
     $source instanceof InsertValues => $source->rows,
     $source instanceof InsertAssignments => [array_map(static fn (ColumnAssignment $assignment): Expression => $assignment->value, $source->assignments)],
-    $source instanceof InsertQuery => [], // $source->query gives the rows
+    $source instanceof InsertQuery => null, // the server gets the rows from $source->query
 };
 ```
 
-`DeleteStatement` has two subclasses, and `getTables()` gives the tables in `FROM` or `USING` for both:
+- `getTargetColumns()` is empty when the statement names no column, as in `INSERT INTO t VALUES (1, 2)`. A row then has a value for each visible column of the table, or no value at all.
+- `INSERT INTO t VALUES ROW(1, 2)` is an `InsertQuery`, because `VALUES ROW(...)` is a query that can have `ORDER BY` and `LIMIT`. The body of the query is a `TableValueConstructor` with the rows.
+
+`DeleteStatement` has two subclasses. `getTables()` gives the table references in `FROM` or `USING` for both. A join is one element, and `find(NamedTable::class)` on it gives the single tables.
 
 - `SingleTableDeleteStatement` is `DELETE FROM t`. Its `$table` is a `NamedTable` with the alias and the partitions.
 - `MultiTableDeleteStatement` is `DELETE x FROM t AS x JOIN u` and `DELETE FROM x USING t AS x JOIN u`. Its `$targets` are the tables that lose rows. Each one is the name or the alias of a table in `$tables`.

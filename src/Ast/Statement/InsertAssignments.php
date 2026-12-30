@@ -27,7 +27,7 @@ final class InsertAssignments extends InsertSource
     /**
      * @return non-empty-list<Identifier>
      */
-    public function getColumns(): array
+    public function getTargetColumns(): array
     {
         return array_map(static fn (ColumnAssignment $assignment): Identifier => $assignment->column, $this->assignments);
     }

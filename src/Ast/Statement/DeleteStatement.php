@@ -29,8 +29,9 @@ abstract class DeleteStatement extends Statement
     }
 
     /**
-     * Tables that the statement reads, like UpdateStatement::$tables. The tables that lose rows are among them.
-     * Tables in subqueries and in the WITH clause are not in the list.
+     * Table references that the statement reads, like UpdateStatement::$tables. The tables that lose rows are among them.
+     * A join is one element: find(NamedTable::class) on an element gives the single tables.
+     * Tables in the WHERE and WITH clauses are not in the list.
      *
      * @return non-empty-list<TableReference>
      */

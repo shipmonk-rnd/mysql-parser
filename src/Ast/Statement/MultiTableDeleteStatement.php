@@ -18,8 +18,8 @@ final class MultiTableDeleteStatement extends DeleteStatement
 
     /**
      * @param list<DmlOption>                $options        `LOW_PRIORITY`, `QUICK`, `IGNORE`
-     * @param non-empty-list<TableName>      $targets        tables that lose rows. A target is the name or the alias of a table in $tables.
-     * @param non-empty-list<TableReference> $tables         tables that the statement reads
+     * @param non-empty-list<TableName>      $targets        tables that lose rows. A target is the name or the alias of a table in $tables. The parser does not check it.
+     * @param non-empty-list<TableReference> $tables         table references that the statement reads; a join is one element
      * @param string|null                    $optimizerHints text in the `/*+` comment, e.g. `NO_MERGE(t)`; the parser does not check it
      */
     public function __construct(

@@ -14,7 +14,7 @@ final class InsertQuery extends InsertSource
 {
 
     /**
-     * @param list<Identifier> $columns empty without a column list and for `()`, which are the same on the server
+     * @param list<Identifier> $columns columns of the target table; empty without a column list and for `()`, which are the same on the server
      */
     public function __construct(
         public readonly array $columns,
@@ -23,7 +23,7 @@ final class InsertQuery extends InsertSource
     {
     }
 
-    public function getColumns(): array
+    public function getTargetColumns(): array
     {
         return $this->columns;
     }

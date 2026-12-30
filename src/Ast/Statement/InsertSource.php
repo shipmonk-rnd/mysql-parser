@@ -14,10 +14,10 @@ abstract class InsertSource extends Node
 {
 
     /**
-     * Columns that the statement names. Each row gives their values in the same order.
+     * Columns of the target table that the statement names. Each row gives their values in the same order.
      *
-     * @return list<Identifier> empty when the statement names no column: a row then has a value for each column of the table, or no value at all
+     * @return list<Identifier> empty when the statement names no column: a row then has a value for each visible column of the table, or no value at all
      */
-    abstract public function getColumns(): array;
+    abstract public function getTargetColumns(): array;
 
 }
