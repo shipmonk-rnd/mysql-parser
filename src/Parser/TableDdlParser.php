@@ -86,6 +86,8 @@ use ShipMonk\MySqlParser\Ast\Ddl\TableOptionValueKind;
 use ShipMonk\MySqlParser\Ast\Ddl\TableRename;
 use ShipMonk\MySqlParser\Ast\Ddl\TruncateTableStatement;
 use ShipMonk\MySqlParser\Ast\Expression\Expression;
+use ShipMonk\MySqlParser\Ast\Expression\Literal;
+use ShipMonk\MySqlParser\Ast\Expression\LiteralType;
 use ShipMonk\MySqlParser\Ast\Expression\MaxValueKeyword;
 use ShipMonk\MySqlParser\Ast\Expression\Parenthesized;
 use ShipMonk\MySqlParser\Ast\Expression\Subquery;
@@ -630,6 +632,7 @@ final class TableDdlParser
         $nullable = null;
         $hasNull = false;
         $default = null;
+        $defaultExpression = null;
         $onUpdate = null;
         $autoIncrement = false;
         $serialDefaultValue = false;
@@ -715,6 +718,12 @@ final class TableDdlParser
                 case 'DEFAULT':
                     $tokens->next();
                     $default = $this->parseDefaultValue();
+                    if ($default instanceof Parenthesized) {
+                        $defaultExpression = $default;
+                    } elseif ($defaultExpression !== null && $default instanceof Literal && $default->type === LiteralType::Null) {
+                        // DEFAULT NULL does not remove an expression, but it removes a literal
+                        $default = $defaultExpression;
+                    }
                     continue 2;
 
                 case 'ON':

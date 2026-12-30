@@ -64,6 +64,29 @@ final class ColumnDefinitionTest extends TestCase
         yield 'AUTO_INCREMENT after NULL in a primary key' => ['KEY NULL AUTO_INCREMENT', true, 'AUTO_INCREMENT NULL PRIMARY KEY'];
     }
 
+    #[DataProvider('provideRepeatedDefaults')]
+    public function testLastDefaultWins(
+        string $clauses,
+        string $expected,
+    ): void
+    {
+        self::assertSame("a INT DEFAULT {$expected}", (new SqlPrinter())->printColumnDefinition(self::parseColumn("a INT {$clauses}")));
+    }
+
+    /**
+     * @return iterable<array{string, string}>
+     */
+    public static function provideRepeatedDefaults(): iterable
+    {
+        yield ['DEFAULT 1 DEFAULT 2', '2'];
+        yield ['DEFAULT 1 DEFAULT NULL', 'NULL'];
+        yield ['DEFAULT NULL DEFAULT 1', '1'];
+        yield ['DEFAULT (1) DEFAULT (2)', '(2)'];
+        yield ['DEFAULT NULL DEFAULT (1)', '(1)'];
+        yield ['DEFAULT (1) DEFAULT NULL', '(1)'];
+        yield ['DEFAULT (1) DEFAULT 2 DEFAULT NULL', '(1)'];
+    }
+
     /**
      * The grammar has parentheses around each default value that is not a literal or a decimal number with a sign.
      */

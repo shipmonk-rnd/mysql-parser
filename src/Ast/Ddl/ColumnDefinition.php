@@ -15,7 +15,9 @@ final class ColumnDefinition extends TableElement
      * @param bool|null             $nullable   true for NULL, false for NOT NULL, null when not given. The last clause decides, and
      *                                          AUTO_INCREMENT and SERIAL DEFAULT VALUE include NOT NULL: `NULL AUTO_INCREMENT` gives false,
      *                                          `AUTO_INCREMENT NULL` gives true. A PRIMARY KEY with NULL always gives true, and the server rejects it.
-     * @param Expression|null       $default    literal, NOW() form, or Parenthesized for `DEFAULT (expression)`
+     * @param Expression|null       $default    literal, NOW() form, or Parenthesized for `DEFAULT (expression)`. The last clause wins, but
+     *                                          DEFAULT NULL does not remove an expression. The syntax accepts an expression together with
+     *                                          another value that is not NULL, but the server does not create such a column.
      * @param Expression|null       $onUpdate   the CURRENT_TIMESTAMP form of ON UPDATE
      * @param bool                  $primaryKey `PRIMARY KEY` or `KEY`
      * @param bool                  $uniqueKey  `UNIQUE` or `UNIQUE KEY`
