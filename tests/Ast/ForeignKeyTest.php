@@ -34,6 +34,16 @@ final class ForeignKeyTest extends TestCase
         );
     }
 
+    /**
+     * The server reads these clauses and gives no error, but they have no effect on the table. Thus the server suite does not see them.
+     */
+    public function testPrintsClausesWithoutEffect(): void
+    {
+        $sql = "CREATE TABLE t (\n    a INT REFERENCES u (id) MATCH SIMPLE,\n    FOREIGN KEY (a) REFERENCES u (id) MATCH FULL ON UPDATE CASCADE\n)";
+
+        self::assertSame($sql, (new SqlPrinter())->print(TestParser::create()->parseSingleStatement($sql)));
+    }
+
     public function testNamesAndRanges(): void
     {
         $statement = TestParser::create()->parseSingleStatement('CREATE TABLE t (a INT, CONSTRAINT c FOREIGN KEY ix (a(0) DESC) REFERENCES u (id) ON DELETE CASCADE)');
