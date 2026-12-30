@@ -59,7 +59,6 @@ use ShipMonk\MySqlParser\Ast\Expression\UnaryOperation;
 use ShipMonk\MySqlParser\Ast\Expression\UnaryOperator;
 use ShipMonk\MySqlParser\Ast\Node;
 use ShipMonk\MySqlParser\Ast\ObjectName;
-use ShipMonk\MySqlParser\Ast\Query\SortDirection;
 use ShipMonk\MySqlParser\Ast\Statement\InsertStatement;
 use ShipMonk\MySqlParser\Ast\Statement\SelectStatement;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
@@ -518,12 +517,12 @@ final class SqlPrinter
             default => throw new LogicException('Index part has neither a column nor an expression.'),
         };
 
-        return $result . $this->printLengthAndDirection($part->length, $part->direction);
+        return $result . $this->printLengthAndDirection($part);
     }
 
     private function printForeignKeyColumn(ForeignKeyColumn $column): string
     {
-        return $this->printKeyColumnName($column->name, $column->length) . $this->printLengthAndDirection($column->length, $column->direction);
+        return $this->printKeyColumnName($column->name, $column->length) . $this->printLengthAndDirection($column);
     }
 
     private function printKeyColumnName(
@@ -537,12 +536,9 @@ final class SqlPrinter
             : $this->printName($name);
     }
 
-    private function printLengthAndDirection(
-        ?string $length,
-        ?SortDirection $direction,
-    ): string
+    private function printLengthAndDirection(IndexPart|ForeignKeyColumn $part): string
     {
-        return ($length === null ? '' : "({$length})") . ($direction === null ? '' : " {$direction->value}");
+        return ($part->length === null ? '' : "({$part->length})") . ($part->direction === null ? '' : " {$part->direction->value}");
     }
 
     private function printForeignKeyDefinition(ForeignKeyDefinition $foreignKey): string
