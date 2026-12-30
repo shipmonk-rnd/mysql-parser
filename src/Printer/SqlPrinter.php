@@ -23,7 +23,6 @@ use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropForeignKey;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropIndex;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\DropPrimaryKey;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\ModifyColumn;
-use ShipMonk\MySqlParser\Ast\Ddl\Alter\OrderBy;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameIndex;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameTable;
@@ -58,6 +57,7 @@ use ShipMonk\MySqlParser\Ast\Expression\UnaryOperation;
 use ShipMonk\MySqlParser\Ast\Expression\UnaryOperator;
 use ShipMonk\MySqlParser\Ast\Node;
 use ShipMonk\MySqlParser\Ast\ObjectName;
+use ShipMonk\MySqlParser\Ast\Query\OrderByItem;
 use ShipMonk\MySqlParser\Ast\Statement\InsertStatement;
 use ShipMonk\MySqlParser\Ast\Statement\SelectStatement;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
@@ -585,18 +585,10 @@ final class SqlPrinter
     private function printAlterTable(AlterTableStatement $statement): string
     {
         $lines = [];
-        $orderBy = null;
         $hasStandaloneAction = false;
         foreach ($statement->actions as $action) {
-            if ($action->isStandalone() && (count($statement->actions) > 1 || $statement->partitioning !== null)) {
-                throw new LogicException('ALTER TABLE cannot have ' . $action::class . ' with another action or with partitioning.');
-            }
-            if ($action instanceof OrderBy) {
-                if ($orderBy !== null) {
-                    throw new LogicException('ALTER TABLE cannot have more than one ORDER BY.');
-                }
-                $orderBy = $this->printAlterAction($action);
-                continue;
+            if ($action->isStandalone() && (count($statement->actions) > 1 || $statement->orderBy !== [] || $statement->partitioning !== null)) {
+                throw new LogicException('ALTER TABLE cannot have ' . $action::class . ' with another action, ORDER BY or partitioning.');
             }
             $hasStandaloneAction = $hasStandaloneAction || $action->isStandalone();
             $lines[] = $this->printAlterAction($action);
@@ -616,9 +608,9 @@ final class SqlPrinter
         // the server accepts the modifiers only before a partition or tablespace action
         $lines = $hasStandaloneAction ? [...$modifiers, ...$lines] : [...$lines, ...$modifiers];
 
-        if ($orderBy !== null) {
+        if ($statement->orderBy !== []) {
             // the server reads every item after ORDER BY as a sort column, thus it must be the last item
-            $lines[] = $orderBy;
+            $lines[] = 'ORDER BY ' . implode(', ', array_map($this->printOrderByItem(...), $statement->orderBy));
         }
 
         $result = 'ALTER TABLE ' . $this->printObjectName($statement->table);
@@ -633,6 +625,11 @@ final class SqlPrinter
         }
 
         return $result;
+    }
+
+    private function printOrderByItem(OrderByItem $item): string
+    {
+        return $this->printExpression($item->expression) . ($item->direction === null ? '' : ' ' . $item->direction->value);
     }
 
     private function printAlterAction(AlterAction $action): string

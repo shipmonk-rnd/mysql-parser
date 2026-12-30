@@ -134,7 +134,7 @@ CREATE TABLE book (
 You can build a new table or index statement from parsed parts and print it:
 
 - Expressions must come from the parser, because the printer writes their source text. Literals can be new, for example `new Literal(LiteralType::Integer, '5', null)`. The last argument is the character set of an introducer, such as `latin1` for `_latin1'a'`.
-- Partition definitions, the query of `CREATE TABLE ... SELECT` and the `ALTER TABLE` actions `KeywordAction`, `OrderBy` and those of partitions must also come from the parser.
+- Partition definitions and the query of `CREATE TABLE ... SELECT` must also come from the parser. In `ALTER TABLE`, this is also true for `KeywordAction` and the actions of partitions.
 - Comments between the parts are not printed.
 
 The printer takes the options from the parsed nodes. It throws `LogicException` when parsers with different options created them. A statement without a parsed part, `printName()` and `printString()` need the options in the printer: `new SqlPrinter(options: $options)`.

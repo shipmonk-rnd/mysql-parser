@@ -30,7 +30,6 @@ use ShipMonk\MySqlParser\Ast\Ddl\Alter\ExchangePartition;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\KeywordAction;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\KeywordActionKind;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\ModifyColumn;
-use ShipMonk\MySqlParser\Ast\Ddl\Alter\OrderBy;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\PartitionAction;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\PartitionOperation;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\PartitionOperationKind;
@@ -1405,6 +1404,7 @@ final class TableDdlParser
         $algorithm = null;
         $lock = null;
         $validation = null;
+        $orderBy = [];
         $partitioning = null;
         $hasStandaloneAction = false;
         $hasListItem = false;
@@ -1455,6 +1455,12 @@ final class TableDdlParser
                     continue;
                 }
 
+                if ($tokens->isKeyword('ORDER')) {
+                    $orderBy = $this->parseAlterOrder();
+                    $hasListItem = true;
+                    continue;
+                }
+
                 $action = $this->parseAlterAction();
                 if ($action->isStandalone()) {
                     if ($hasListItem) {
@@ -1479,9 +1485,31 @@ final class TableDdlParser
         }
 
         return $tokens->locate(
-            new AlterTableStatement($table, $actions, $algorithm, $lock, $validation, $partitioning),
+            new AlterTableStatement($table, $actions, $orderBy, $algorithm, $lock, $validation, $partitioning),
             $start,
         );
+    }
+
+    /**
+     * `ORDER BY column [ASC | DESC], ...`: each item after a comma is a column, thus no action can follow
+     *
+     * @return non-empty-list<OrderByItem>
+     *
+     * @throws SqlSyntaxException
+     */
+    private function parseAlterOrder(): array
+    {
+        $tokens = $this->tokens;
+        $tokens->expectKeywords('ORDER', 'BY');
+        $items = [];
+
+        do {
+            $start = $tokens->getPosition();
+            $column = $this->session->expressions->parseIdentifier(allowJsonOperator: false);
+            $items[] = $tokens->locate(new OrderByItem($column, $tokens->tryKeywordOf(SortDirection::class)), $start);
+        } while ($tokens->trySymbol(','));
+
+        return $items;
     }
 
     private function isAddListStart(): bool
@@ -1694,18 +1722,6 @@ final class TableDdlParser
                 $tokens->next();
 
                 return $tokens->locate(new KeywordAction(KeywordActionKind::Force), $start);
-
-            case 'ORDER':
-                $tokens->next();
-                $tokens->expectKeyword('BY');
-                $items = [];
-                do {
-                    $itemStart = $tokens->getPosition();
-                    $column = $this->session->expressions->parseIdentifier(allowJsonOperator: false);
-                    $items[] = $tokens->locate(new OrderByItem($column, $tokens->tryKeywordOf(SortDirection::class)), $itemStart);
-                } while ($tokens->trySymbol(','));
-
-                return $tokens->locate(new OrderBy($items), $start);
 
             case 'DISCARD':
             case 'IMPORT':

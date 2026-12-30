@@ -578,6 +578,7 @@ final class SqlPrinterTest extends TestCase
                         new RenameColumn('max', 'b'),
                         new SetTableOption(self::parseTableComment(new ParserOptions(TestParser::SERVER_VERSION, noBackslashEscapes: true, ignoreSpace: true))),
                     ],
+                    [],
                     null,
                     null,
                     null,
@@ -807,7 +808,7 @@ final class SqlPrinterTest extends TestCase
 
     private static function createAlterTable(AlterAction $action): AlterTableStatement
     {
-        return new AlterTableStatement(new TableName(null, 't'), [$action], null, null, null, null);
+        return new AlterTableStatement(new TableName(null, 't'), [$action], [], null, null, null, null);
     }
 
     private static function createIndex(
@@ -900,6 +901,7 @@ final class SqlPrinterTest extends TestCase
                 new AddColumn($addColumn->column, new ColumnPosition(after: 'a')),
                 new AddColumn($addColumn->column, new ColumnPosition(after: null)),
             ],
+            $alter->orderBy,
             $alter->algorithm,
             $alter->lock,
             $alter->validation,
@@ -937,6 +939,7 @@ final class SqlPrinterTest extends TestCase
         $positioned = new AlterTableStatement(
             $alter->table,
             [$charset, $convert, new AddColumn($addColumn->column, new ColumnPosition(after: 'a')), $engine],
+            $alter->orderBy,
             $alter->algorithm,
             $alter->lock,
             $alter->validation,

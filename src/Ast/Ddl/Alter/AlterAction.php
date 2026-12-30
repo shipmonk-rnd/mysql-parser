@@ -16,7 +16,9 @@ abstract class AlterAction extends Node
 
     /**
      * The server accepts a standalone action only without other actions.
-     * ALGORITHM, LOCK and VALIDATION must be before it. These are the partition and tablespace actions.
+     * ALGORITHM, LOCK and VALIDATION must be before it, and ORDER BY and `PARTITION BY` cannot be after it.
+     * These are the actions of partitions, `DISCARD TABLESPACE`, `IMPORT TABLESPACE`, `SECONDARY_LOAD` and `SECONDARY_UNLOAD`.
+     * The table option `TABLESPACE = name` is not standalone.
      */
     public function isStandalone(): bool
     {

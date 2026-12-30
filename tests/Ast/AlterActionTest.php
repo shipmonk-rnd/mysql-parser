@@ -25,10 +25,13 @@ use ShipMonk\MySqlParser\Ast\Ddl\RemovePartitioning;
 use ShipMonk\MySqlParser\Ast\Ddl\TableOption;
 use ShipMonk\MySqlParser\Ast\Expression\Literal;
 use ShipMonk\MySqlParser\Ast\Expression\LiteralType;
+use ShipMonk\MySqlParser\Ast\Query\OrderByItem;
+use ShipMonk\MySqlParser\Ast\Query\SortDirection;
 use ShipMonk\MySqlParser\Ast\TableName;
 use ShipMonk\MySqlParser\Printer\SqlPrinter;
 use ShipMonk\MySqlParserTests\TestParser;
 use function array_map;
+use function array_reverse;
 
 final class AlterActionTest extends TestCase
 {
@@ -77,6 +80,7 @@ final class AlterActionTest extends TestCase
                 new DropColumnDefault('b'),
                 new SetColumnVisibility('c', visible: false),
             ],
+            [],
             null,
             null,
             null,
@@ -127,17 +131,19 @@ final class AlterActionTest extends TestCase
     ): void
     {
         $actions = [];
+        $orderBy = [];
         $partitioning = null;
         foreach ($statements as $sql) {
             $statement = self::parseAlterTable($sql);
             $actions = [...$actions, ...$statement->actions];
+            $orderBy = [...$orderBy, ...$statement->orderBy];
             $partitioning ??= $statement->partitioning;
         }
 
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage($expectedMessage);
 
-        (new SqlPrinter())->print(new AlterTableStatement(new TableName(null, 't'), $actions, null, null, null, $partitioning));
+        (new SqlPrinter())->print(new AlterTableStatement(new TableName(null, 't'), $actions, $orderBy, null, null, null, $partitioning));
     }
 
     /**
@@ -145,12 +151,43 @@ final class AlterActionTest extends TestCase
      */
     public static function provideActionsThatCannotBeTogether(): iterable
     {
-        $standalone = 'ALTER TABLE cannot have ' . DropPartitions::class . ' with another action or with partitioning.';
+        $standalone = 'ALTER TABLE cannot have ' . DropPartitions::class . ' with another action, ORDER BY or partitioning.';
 
-        yield 'two ORDER BY' => [['ALTER TABLE t ORDER BY a', 'ALTER TABLE t ORDER BY b'], 'ALTER TABLE cannot have more than one ORDER BY.'];
         yield 'standalone action first' => [['ALTER TABLE t DROP PARTITION p', "ALTER TABLE t COMMENT 'x'"], $standalone];
         yield 'standalone action last' => [["ALTER TABLE t COMMENT 'x'", 'ALTER TABLE t DROP PARTITION p'], $standalone];
+        yield 'standalone action and ORDER BY' => [['ALTER TABLE t DROP PARTITION p', 'ALTER TABLE t ORDER BY a'], $standalone];
         yield 'standalone action and partitioning' => [['ALTER TABLE t DROP PARTITION p', 'ALTER TABLE t REMOVE PARTITIONING'], $standalone];
+    }
+
+    public function testOrderByIsAfterActions(): void
+    {
+        $statement = self::parseAlterTable('ALTER TABLE t FORCE, LOCK NONE, order by a, t.b desc PARTITION BY HASH (a)');
+
+        self::assertCount(1, $statement->actions);
+        self::assertSame(['a', 't.b desc'], array_map(static fn (OrderByItem $item): string => $item->getSql(), $statement->orderBy));
+        self::assertSame(['a', 't.b'], array_map(static fn (OrderByItem $item): string => $item->expression->getSql(), $statement->orderBy));
+        self::assertSame([null, SortDirection::Desc], array_map(static fn (OrderByItem $item): ?SortDirection => $item->direction, $statement->orderBy));
+        self::assertSame([$statement->table, ...$statement->actions, ...$statement->orderBy, $statement->partitioning], $statement->getChildren());
+        self::assertSame("ALTER TABLE t\n    FORCE,\n    LOCK NONE,\n    ORDER BY a, t.b DESC\nPARTITION BY HASH (a)", (new SqlPrinter())->print($statement));
+    }
+
+    public function testRepeatedTableOptionsStayAndPartitionOptionsAreSeparate(): void
+    {
+        $statement = self::parseAlterTable("ALTER TABLE t COMMENT 'one', COMMENT 'two' PARTITION BY HASH (a) (PARTITION p COMMENT 'three')");
+        $getValue = static fn (TableOption $option): string => $option->value;
+
+        self::assertSame(['one', 'two'], array_map($getValue, $statement->getOptions()));
+        self::assertSame(['one', 'two', 'three'], array_map($getValue, $statement->find(TableOption::class)));
+    }
+
+    public function testRearrangedActionsOfOneStatementKeepGivenOrder(): void
+    {
+        $statement = self::parseAlterTable('ALTER TABLE t COLLATE utf8mb4_bin, CONVERT TO CHARACTER SET utf8mb4');
+        $actions = array_reverse($statement->actions);
+        $rearranged = new AlterTableStatement($statement->table, $actions, [], null, null, null, null);
+
+        self::assertSame([$statement->table, ...$actions], $rearranged->getChildren());
+        self::assertSame($actions, $rearranged->find(AlterAction::class));
     }
 
     public function testPrintsActionsOfTwoStatementsInGivenOrder(): void
@@ -161,11 +198,11 @@ final class AlterActionTest extends TestCase
 
             self::assertSame(
                 "ALTER TABLE t\n    CONVERT TO CHARACTER SET utf8mb4,\n    COLLATE utf8mb4_bin",
-                (new SqlPrinter())->print(new AlterTableStatement($convert->table, [...$convert->actions, ...$collate->actions], null, null, null, null)),
+                (new SqlPrinter())->print(new AlterTableStatement($convert->table, [...$convert->actions, ...$collate->actions], [], null, null, null, null)),
             );
             self::assertSame(
                 "ALTER TABLE t\n    COLLATE utf8mb4_bin,\n    CONVERT TO CHARACTER SET utf8mb4",
-                (new SqlPrinter())->print(new AlterTableStatement($convert->table, [...$collate->actions, ...$convert->actions], null, null, null, null)),
+                (new SqlPrinter())->print(new AlterTableStatement($convert->table, [...$collate->actions, ...$convert->actions], [], null, null, null, null)),
             );
         }
     }
@@ -180,7 +217,7 @@ final class AlterActionTest extends TestCase
         self::assertSame('REMOVE PARTITIONING', $removed->partitioning->getSql());
         self::assertSame([], $removed->partitioning->getChildren());
 
-        $handBuilt = new AlterTableStatement(new TableName(null, 't'), [], null, null, null, new RemovePartitioning());
+        $handBuilt = new AlterTableStatement(new TableName(null, 't'), [], [], null, null, null, new RemovePartitioning());
         self::assertSame("ALTER TABLE t\nREMOVE PARTITIONING", (new SqlPrinter(options: TestParser::createOptions()))->print($handBuilt));
     }
 
