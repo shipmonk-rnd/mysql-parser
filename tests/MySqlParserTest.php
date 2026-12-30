@@ -238,9 +238,23 @@ final class MySqlParserTest extends TestCase
         yield 'handler open' => ['HANDLER t OPEN', StatementKind::Handler, $notDdl, $noRowset];
         yield 'use' => ['USE d', StatementKind::Use, $notDdl, $noRowset];
         yield 'kill' => ['KILL 1', StatementKind::Kill, $notDdl, $noRowset];
-        yield 'start transaction' => ['START TRANSACTION', StatementKind::Transaction, $notDdl, $noRowset];
-        yield 'begin' => ['BEGIN', StatementKind::Transaction, $notDdl, $noRowset];
-        yield 'commit' => ['COMMIT', StatementKind::Transaction, $notDdl, $noRowset];
+        yield 'start transaction' => ['START TRANSACTION', StatementKind::StartTransaction, $notDdl, $noRowset];
+        yield 'start transaction read only' => ['START TRANSACTION READ ONLY', StatementKind::StartTransaction, $notDdl, $noRowset];
+        yield 'begin' => ['BEGIN', StatementKind::StartTransaction, $notDdl, $noRowset];
+        yield 'begin work' => ['BEGIN WORK', StatementKind::StartTransaction, $notDdl, $noRowset];
+        yield 'commit' => ['COMMIT', StatementKind::Commit, $notDdl, $noRowset];
+        yield 'commit work' => ['COMMIT WORK', StatementKind::Commit, $notDdl, $noRowset];
+        yield 'commit and chain' => ['COMMIT AND CHAIN', StatementKind::Commit, $notDdl, $noRowset];
+        yield 'commit release' => ['COMMIT RELEASE', StatementKind::Commit, $notDdl, $noRowset];
+        yield 'rollback' => ['ROLLBACK', StatementKind::Rollback, $notDdl, $noRowset];
+        yield 'rollback and chain' => ['ROLLBACK WORK AND CHAIN', StatementKind::Rollback, $notDdl, $noRowset];
+        yield 'rollback release' => ['ROLLBACK RELEASE', StatementKind::Rollback, $notDdl, $noRowset];
+        yield 'savepoint' => ['SAVEPOINT sp', StatementKind::Savepoint, $notDdl, $noRowset];
+        yield 'rollback to' => ['ROLLBACK TO sp', StatementKind::RollbackToSavepoint, $notDdl, $noRowset];
+        yield 'rollback to savepoint' => ['ROLLBACK WORK TO SAVEPOINT sp', StatementKind::RollbackToSavepoint, $notDdl, $noRowset];
+        yield 'release savepoint' => ['RELEASE SAVEPOINT sp', StatementKind::ReleaseSavepoint, $notDdl, $noRowset];
+        yield 'set transaction' => ['SET TRANSACTION READ ONLY', StatementKind::Set, $notDdl, $noRowset];
+        yield 'set autocommit' => ['SET autocommit = 0', StatementKind::Set, $notDdl, $noRowset];
         yield 'lock tables' => ['LOCK TABLES t WRITE', StatementKind::LockTables, $notDdl, $noRowset];
         yield 'unlock tables' => ['UNLOCK TABLES', StatementKind::UnlockTables, $notDdl, $noRowset];
         yield 'prepare' => ['PREPARE s FROM \'SELECT 1\'', StatementKind::Prepared, $notDdl, $noRowset];
@@ -259,8 +273,10 @@ final class MySqlParserTest extends TestCase
         yield 'cache index' => ['CACHE INDEX t IN hot', StatementKind::TableMaintenance, $notDdl, $rowset];
         yield 'load index' => ['LOAD INDEX INTO CACHE t IGNORE LEAVES', StatementKind::Load, $notDdl, $rowset];
         yield 'load data' => ['LOAD DATA INFILE \'/tmp/x\' INTO TABLE t', StatementKind::Load, $notDdl, $noRowset];
-        yield 'xa recover' => ['XA RECOVER CONVERT XID', StatementKind::Transaction, $notDdl, $rowset];
-        yield 'xa start' => ['XA START \'x\'', StatementKind::Transaction, $notDdl, $noRowset];
+        yield 'xa recover' => ['XA RECOVER CONVERT XID', StatementKind::Xa, $notDdl, $rowset];
+        yield 'xa start' => ['XA START \'x\'', StatementKind::Xa, $notDdl, $noRowset];
+        yield 'xa commit' => ['XA COMMIT \'x\' ONE PHASE', StatementKind::Xa, $notDdl, $noRowset];
+        yield 'xa rollback' => ['XA ROLLBACK \'x\'', StatementKind::Xa, $notDdl, $noRowset];
         yield 'execute' => ['EXECUTE s', StatementKind::Prepared, $notDdl, $noRowset];
     }
 
@@ -306,6 +322,24 @@ final class MySqlParserTest extends TestCase
 
         self::assertCount(3, $parser->parse('BEGIN; SELECT 1; COMMIT'));
         self::assertCount(1, $parser->parse('CREATE PROCEDURE p() BEGIN SELECT 1; END'));
+    }
+
+    public function testTransactionStatementsInStoredProgram(): void
+    {
+        $sql = 'CREATE PROCEDURE p() BEGIN START TRANSACTION; BEGIN END; ROLLBACK TO sp; ROLLBACK; END';
+        $kinds = [];
+        foreach ((new MySqlParser())->parseSingleStatement($sql)->find(GenericStatement::class) as $statement) {
+            $kinds[] = $statement->kind;
+        }
+
+        self::assertSame([
+            StatementKind::CreateProcedure,
+            StatementKind::Compound,
+            StatementKind::StartTransaction,
+            StatementKind::Compound,
+            StatementKind::RollbackToSavepoint,
+            StatementKind::Rollback,
+        ], $kinds);
     }
 
     public function testAlterTableActions(): void

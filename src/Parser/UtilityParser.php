@@ -47,7 +47,7 @@ final class UtilityParser
         'HANDLER' => StatementKind::Handler,
         'LOAD' => StatementKind::Load,
         'IMPORT' => StatementKind::ImportTable,
-        'XA' => StatementKind::Transaction,
+        'XA' => StatementKind::Xa,
         'CHANGE' => StatementKind::Replication,
         'PURGE' => StatementKind::Replication,
         'STOP' => StatementKind::Replication,
@@ -134,13 +134,13 @@ final class UtilityParser
                     } while ($tokens->trySymbol(','));
                 }
 
-                return $tokens->locate(new GenericStatement(StatementKind::Transaction, isChecked: true, parts: []), $start);
+                return $tokens->locate(new GenericStatement(StatementKind::StartTransaction, isChecked: true, parts: []), $start);
 
             case 'BEGIN':
                 $tokens->next();
                 $tokens->tryKeyword('WORK');
 
-                return $tokens->locate(new GenericStatement(StatementKind::Transaction, isChecked: true, parts: []), $start);
+                return $tokens->locate(new GenericStatement(StatementKind::StartTransaction, isChecked: true, parts: []), $start);
 
             case 'COMMIT':
             case 'ROLLBACK':
@@ -150,7 +150,7 @@ final class UtilityParser
                     $tokens->tryKeyword('SAVEPOINT');
                     $tokens->expectIdentifier('savepoint name');
 
-                    return $tokens->locate(new GenericStatement(StatementKind::Transaction, isChecked: true, parts: []), $start);
+                    return $tokens->locate(new GenericStatement(StatementKind::RollbackToSavepoint, isChecked: true, parts: []), $start);
                 }
                 $hasChain = false;
                 if ($tokens->tryKeyword('AND')) {
@@ -166,20 +166,20 @@ final class UtilityParser
                     $tokens->next();
                 }
 
-                return $tokens->locate(new GenericStatement(StatementKind::Transaction, isChecked: true, parts: []), $start);
+                return $tokens->locate(new GenericStatement($keyword === 'COMMIT' ? StatementKind::Commit : StatementKind::Rollback, isChecked: true, parts: []), $start);
 
             case 'SAVEPOINT':
                 $tokens->next();
                 $tokens->expectIdentifier('savepoint name');
 
-                return $tokens->locate(new GenericStatement(StatementKind::Transaction, isChecked: true, parts: []), $start);
+                return $tokens->locate(new GenericStatement(StatementKind::Savepoint, isChecked: true, parts: []), $start);
 
             case 'RELEASE':
                 $tokens->next();
                 $tokens->expectKeyword('SAVEPOINT');
                 $tokens->expectIdentifier('savepoint name');
 
-                return $tokens->locate(new GenericStatement(StatementKind::Transaction, isChecked: true, parts: []), $start);
+                return $tokens->locate(new GenericStatement(StatementKind::ReleaseSavepoint, isChecked: true, parts: []), $start);
 
             case 'LOCK':
                 $tokens->next();

@@ -65,7 +65,33 @@ enum StatementKind
     case Help;
     case Use;
     case Kill;
-    case Transaction;
+
+    /**
+     * START TRANSACTION and BEGIN [WORK]. The block BEGIN ... END of a stored program is Compound.
+     */
+    case StartTransaction;
+
+    /**
+     * COMMIT, also COMMIT AND CHAIN, which starts a new transaction after the commit
+     */
+    case Commit;
+
+    /**
+     * ROLLBACK of the whole transaction, also ROLLBACK AND CHAIN, which starts a new transaction after the rollback
+     */
+    case Rollback;
+    case Savepoint;
+
+    /**
+     * ROLLBACK TO [SAVEPOINT]. The transaction stays open.
+     */
+    case RollbackToSavepoint;
+    case ReleaseSavepoint;
+
+    /**
+     * All XA statements: XA START, XA END, XA PREPARE, XA COMMIT, XA ROLLBACK, XA RECOVER
+     */
+    case Xa;
     case LockTables;
     case UnlockTables;
     case LockInstance;
@@ -136,7 +162,13 @@ enum StatementKind
             self::Help,
             self::Use,
             self::Kill,
-            self::Transaction,
+            self::StartTransaction,
+            self::Commit,
+            self::Rollback,
+            self::Savepoint,
+            self::RollbackToSavepoint,
+            self::ReleaseSavepoint,
+            self::Xa,
             self::LockTables,
             self::UnlockTables,
             self::LockInstance,

@@ -41,7 +41,7 @@ foreach ($parser->parse('ALTER TABLE book ADD COLUMN price DECIMAL(10, 2) NOT NU
 
 - `parse()` returns a list of statements. Empty statements are left out.
 - `parseSingleStatement()` returns one statement. It throws when the text does not have exactly one.
-- `$statement->kind`, `isDdl()` and `returnsRowset()` work for every statement.
+- `$statement->kind`, `isDdl()` and `returnsRowset()` work for every statement. For example, `StatementKind::Commit` is `COMMIT`, and `StatementKind::Rollback` is `ROLLBACK` without `TO`.
 - `getSql()`, `getStartOffset()` and `getEndOffset()` of a node give its source text and position. The text includes comments.
 - `$statement->find(Placeholder::class)` returns all nodes of a class, see [Walking the tree](docs/walking-the-tree.md).
 
@@ -69,7 +69,7 @@ try {
 | `CREATE` / `ALTER VIEW`, `CALL`, `EXPLAIN` of a statement or a connection | yes | AST |
 | `SHOW`, `ANALYZE` / `CHECK` / `CHECKSUM` / `OPTIMIZE` / `REPAIR TABLE` | yes | AST |
 | `GRANT`, `REVOKE`, `CREATE` / `ALTER` / `DROP` / `RENAME USER`, `CREATE` / `DROP ROLE`, `SET PASSWORD`, `SET ROLE`, `SET DEFAULT ROLE` | yes | AST |
-| `DROP VIEW`, `DESCRIBE` of a table, triggers, stored programs, events, databases, `SET`, `DO`, transactions, locks, prepared statements | yes | `GenericStatement` with its kind and its parsed parts |
+| `DROP VIEW`, `DESCRIBE` of a table, triggers, stored programs, events, databases, `SET`, `DO`, `START TRANSACTION`, `BEGIN`, `COMMIT`, `ROLLBACK`, savepoints, locks, prepared statements | yes | `GenericStatement` with its kind and its parsed parts |
 | Replication, server administration, tablespaces, `LOAD`, `HANDLER`, `XA`, `HELP` and some other statements | leading keywords only | `GenericStatement` with `$isChecked === false` |
 
 Other facts:
