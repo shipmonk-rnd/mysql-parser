@@ -325,7 +325,7 @@ final class UtilityParser
         $tokens->expectKeyword('SET');
 
         $isSetPassword = $tokens->isKeyword('PASSWORD') && !$tokens->isSymbol('.', 1);
-        $isSetRole = $tokens->isKeyword('ROLE') && !$this->isVariableName();
+        $isSetRole = $tokens->isKeyword('ROLE') && !$this->isFollowedByAssignmentOrDot();
         if ($isSetPassword || $isSetRole || $tokens->isKeywords('DEFAULT', 'ROLE')) {
             return $this->session->accounts->parseSet($start);
         }
@@ -336,7 +336,7 @@ final class UtilityParser
         }
 
         $transactionAhead = $tokens->isAnyKeyword(...self::VARIABLE_SCOPES) ? 1 : 0;
-        if ($tokens->isKeyword('TRANSACTION', $transactionAhead) && !$this->isVariableName($transactionAhead)) {
+        if ($tokens->isKeyword('TRANSACTION', $transactionAhead) && !$this->isFollowedByAssignmentOrDot($transactionAhead)) {
             $tokens->skip($transactionAhead + 1);
             $this->parseTransactionCharacteristics();
 
@@ -364,10 +364,10 @@ final class UtilityParser
     }
 
     /**
-     * Is the word the name of a variable, or the first part of `name.name`: ROLE, TRANSACTION, NAMES and CHARSET
-     * start a form of SET, but they are not reserved. A stored program can have a variable with such a name.
+     * ROLE, TRANSACTION, NAMES and CHARSET start a form of SET, but they are not reserved, and a variable can have such a name.
+     * Then `=`, `:=` or `.` follows the word.
      */
-    private function isVariableName(int $ahead = 0): bool
+    private function isFollowedByAssignmentOrDot(int $ahead = 0): bool
     {
         $tokens = $this->tokens;
 
@@ -421,7 +421,7 @@ final class UtilityParser
         $dataTypes = $this->session->dataTypes;
         $start = $tokens->getPosition();
 
-        if ($tokens->isKeyword('NAMES') && !$this->isVariableName()) {
+        if ($tokens->isKeyword('NAMES') && !$this->isFollowedByAssignmentOrDot()) {
             $tokens->next();
             if (!$tokens->tryKeyword('DEFAULT')) {
                 $dataTypes->parseCharsetName();
@@ -433,7 +433,7 @@ final class UtilityParser
             return null;
         }
 
-        if ($dataTypes->isCharacterSetKeyword() && !$this->isVariableName()) {
+        if ($dataTypes->isCharacterSetKeyword() && !$this->isFollowedByAssignmentOrDot()) {
             $dataTypes->tryCharacterSetKeyword();
             if (!$tokens->tryKeyword('DEFAULT')) {
                 $dataTypes->parseCharsetName();

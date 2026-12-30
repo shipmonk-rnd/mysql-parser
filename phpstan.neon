@@ -56,6 +56,11 @@ parameters:
       paths:
         - src/Parser/TokenStream.php
         - src/Printer/SqlPrinter.php
+    # close() unsets the parsers to break a reference cycle; null would make each property nullable for the parsers
+    - identifiers:
+        - shipmonk.publicPropertyNotReadonly
+        - shipmonk.unsettingClassProperty
+      path: src/Parser/ParserSession.php
     # find() checks its argument at run time, for callers that PHPStan does not check
     - identifier: function.alreadyNarrowedType
       path: src/Ast/Node.php

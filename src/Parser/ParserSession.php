@@ -13,29 +13,29 @@ namespace ShipMonk\MySqlParser\Parser;
 final class ParserSession
 {
 
-    public ExpressionParser $expressions; // @phpstan-ignore shipmonk.publicPropertyNotReadonly (see close())
+    public ExpressionParser $expressions;
 
-    public QueryParser $queries; // @phpstan-ignore shipmonk.publicPropertyNotReadonly (see close())
+    public QueryParser $queries;
 
-    public DataTypeParser $dataTypes; // @phpstan-ignore shipmonk.publicPropertyNotReadonly (see close())
+    public DataTypeParser $dataTypes;
 
-    public DmlParser $dml; // @phpstan-ignore shipmonk.publicPropertyNotReadonly (see close())
+    public DmlParser $dml;
 
-    public TableDdlParser $tableDdl; // @phpstan-ignore shipmonk.publicPropertyNotReadonly (see close())
+    public TableDdlParser $tableDdl;
 
-    public TableMaintenanceParser $tableMaintenance; // @phpstan-ignore shipmonk.publicPropertyNotReadonly (see close())
+    public TableMaintenanceParser $tableMaintenance;
 
-    public SchemaDdlParser $schemaDdl; // @phpstan-ignore shipmonk.publicPropertyNotReadonly (see close())
+    public SchemaDdlParser $schemaDdl;
 
-    public CompoundStatementParser $compound; // @phpstan-ignore shipmonk.publicPropertyNotReadonly (see close())
+    public CompoundStatementParser $compound;
 
-    public UtilityParser $utility; // @phpstan-ignore shipmonk.publicPropertyNotReadonly (see close())
+    public UtilityParser $utility;
 
-    public ShowParser $show; // @phpstan-ignore shipmonk.publicPropertyNotReadonly (see close())
+    public ShowParser $show;
 
-    public AccountParser $accounts; // @phpstan-ignore shipmonk.publicPropertyNotReadonly (see close())
+    public AccountParser $accounts;
 
-    public StatementParser $statements; // @phpstan-ignore shipmonk.publicPropertyNotReadonly (see close())
+    public StatementParser $statements;
 
     public function __construct(
         public readonly TokenStream $tokens,
@@ -56,11 +56,11 @@ final class ParserSession
     }
 
     /**
-     * Breaks the reference cycle. PHP then frees the source text and the tokens immediately, and not in a later run of its cycle collector.
+     * Breaks the reference cycle. PHP then frees the tokens and the parsers immediately, and not in a later run of its cycle collector.
+     * The source text stays in memory as long as a node of the result, because each node refers to it.
      */
     public function close(): void
     {
-        // @phpstan-ignore shipmonk.unsettingClassProperty (null would make each property nullable for the parsers)
         unset(
             $this->expressions,
             $this->queries,

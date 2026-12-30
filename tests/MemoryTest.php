@@ -13,6 +13,8 @@ use function gc_enabled;
 final class MemoryTest extends TestCase
 {
 
+    private const REPETITIONS = 20;
+
     private bool $isCollectorEnabled;
 
     protected function setUp(): void
@@ -40,16 +42,19 @@ final class MemoryTest extends TestCase
         $parser = TestParser::create();
         gc_collect_cycles();
 
-        try {
-            $parser->parse($sql);
-            $hasError = false;
-        } catch (SqlSyntaxException $e) {
-            $hasError = true;
-            unset($e);
+        $errorCount = 0;
+        // Xdebug keeps the last exceptions, and with them the values of their stack frames
+        for ($i = 0; $i < self::REPETITIONS; $i++) {
+            try {
+                $parser->parse($sql);
+            } catch (SqlSyntaxException $e) {
+                $errorCount++;
+                unset($e);
+            }
         }
 
         self::assertSame(0, gc_collect_cycles());
-        self::assertSame($isValid, !$hasError);
+        self::assertSame($isValid ? 0 : self::REPETITIONS, $errorCount);
     }
 
     /**
