@@ -67,6 +67,50 @@ final class CompoundStatementParser
         'WHILE' => true,
     ];
 
+    /**
+     * Words that are not reserved, but that the server does not accept as a label without quotes
+     */
+    private const NON_LABEL_WORDS = [
+        'ASCII' => true,
+        'BEGIN' => true,
+        'BYTE' => true,
+        'CACHE' => true,
+        'CHARSET' => true,
+        'CHECKSUM' => true,
+        'CLONE' => true,
+        'COMMENT' => true,
+        'COMMIT' => true,
+        'CONTAINS' => true,
+        'DEALLOCATE' => true,
+        'DO' => true,
+        'END' => true,
+        'EXECUTE' => true,
+        'FLUSH' => true,
+        'FOLLOWS' => true,
+        'HANDLER' => true,
+        'HELP' => true,
+        'IMPORT' => true,
+        'INSTALL' => true,
+        'LANGUAGE' => true,
+        'NO' => true,
+        'PRECEDES' => true,
+        'PREPARE' => true,
+        'REPAIR' => true,
+        'RESET' => true,
+        'RESTART' => true,
+        'ROLLBACK' => true,
+        'SAVEPOINT' => true,
+        'SHUTDOWN' => true,
+        'SIGNED' => true,
+        'SLAVE' => true,
+        'START' => true,
+        'STOP' => true,
+        'TRUNCATE' => true,
+        'UNICODE' => true,
+        'UNINSTALL' => true,
+        'XA' => true,
+    ];
+
     private const CONDITION_INFORMATION_ITEMS = [
         'CLASS_ORIGIN',
         'SUBCLASS_ORIGIN',
@@ -112,7 +156,7 @@ final class CompoundStatementParser
         $keyword = $token->upper;
 
         $label = null;
-        if ($tokens->isIdentifier() && $tokens->isSymbol(':', 1)) {
+        if ($this->isLabel() && $tokens->isSymbol(':', 1)) {
             $label = TokenStream::identifierName($token);
             $tokens->skip(2);
             $token = $tokens->peek();
@@ -120,7 +164,7 @@ final class CompoundStatementParser
             if ($token->type !== TokenType::Word || !isset(self::LABELED_STATEMENTS[$keyword])) {
                 throw $tokens->error('expected BEGIN, LOOP, REPEAT or WHILE after the label');
             }
-        } elseif ($tokens->isIdentifier() && $this->isLabeledKeywordAfterColon()) {
+        } elseif ($this->isLabel() && $this->isLabeledKeywordAfterColon()) {
             $label = TokenStream::identifierName($token);
             $tokens->next();
             $keyword = strtoupper(substr($tokens->peek()->text, 1));
@@ -201,12 +245,12 @@ final class CompoundStatementParser
 
             case 'LEAVE':
                 $tokens->next();
-                $statement = new LeaveStatement($tokens->expectIdentifier('label'));
+                $statement = new LeaveStatement($this->expectLabel());
                 break;
 
             case 'ITERATE':
                 $tokens->next();
-                $statement = new IterateStatement($tokens->expectIdentifier('label'));
+                $statement = new IterateStatement($this->expectLabel());
                 break;
 
             case 'RETURN':
@@ -247,6 +291,26 @@ final class CompoundStatementParser
         return $tokens->locate($statement, $start);
     }
 
+    private function isLabel(): bool
+    {
+        $token = $this->tokens->peek();
+
+        return $this->tokens->isIdentifier()
+            && ($token->type === TokenType::QuotedIdentifier || !isset(self::NON_LABEL_WORDS[$token->upper]));
+    }
+
+    /**
+     * @throws SqlSyntaxException
+     */
+    private function expectLabel(): string
+    {
+        if (!$this->isLabel()) {
+            throw $this->tokens->error('expected label');
+        }
+
+        return $this->tokens->expectIdentifier();
+    }
+
     /**
      * In `label :LOOP`, the lexer reads `:LOOP` as a named placeholder.
      */
@@ -274,7 +338,7 @@ final class CompoundStatementParser
      */
     private function tryEndLabel(?string $label): void
     {
-        if ($label !== null && $this->tokens->isIdentifier()) {
+        if ($label !== null && $this->isLabel()) {
             $this->tokens->next();
         }
     }
