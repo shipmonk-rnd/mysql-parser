@@ -7,11 +7,11 @@ use ShipMonk\MySqlParser\Ast\Expression\UserVariable;
 use ShipMonk\MySqlParser\Ast\Node;
 
 /**
- * `target = item` in GET DIAGNOSTICS, e.g. `@n = NUMBER` or `msg = MESSAGE_TEXT`
+ * `target = item` in GET DIAGNOSTICS
  *
  * @api
  */
-final class DiagnosticsAssignment extends Node
+abstract class DiagnosticsAssignment extends Node
 {
 
     /**
@@ -19,7 +19,6 @@ final class DiagnosticsAssignment extends Node
      */
     public function __construct(
         public readonly UserVariable|Identifier $target,
-        public readonly DiagnosticsItem $item,
     )
     {
     }

@@ -69,6 +69,7 @@ try {
 | `CREATE` / `ALTER VIEW`, `CALL`, `EXPLAIN` of a statement or a connection | yes | AST |
 | `SHOW`, `ANALYZE` / `CHECK` / `CHECKSUM` / `OPTIMIZE` / `REPAIR TABLE` | yes | AST |
 | `GRANT`, `REVOKE`, `CREATE` / `ALTER` / `DROP` / `RENAME USER`, `CREATE` / `DROP ROLE`, `SET PASSWORD`, `SET ROLE`, `SET DEFAULT ROLE` | yes | AST |
+| Body of a stored program: blocks, `DECLARE`, flow control, cursors. `SIGNAL`, `RESIGNAL`, `GET DIAGNOSTICS` | yes | AST |
 | `DROP VIEW`, `DESCRIBE` of a table, triggers, stored programs, events, databases, `SET`, `DO`, `START TRANSACTION`, `BEGIN`, `COMMIT`, `ROLLBACK`, savepoints, locks, prepared statements | yes | `GenericStatement` with its kind and its parsed parts |
 | Replication, server administration, tablespaces, `LOAD`, `HANDLER`, `XA`, `HELP` and some other statements | leading keywords only | `GenericStatement` with `$isChecked === false` |
 

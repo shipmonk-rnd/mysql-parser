@@ -223,7 +223,7 @@ enum StatementKind
 
     /**
      * BEGIN ... END in a stored program. BEGIN outside of a stored program is StartTransaction.
-     * The DECLARE statements of the block are not nodes. The parts of the block hold their data types, expressions, queries and handler statements.
+     * The DECLARE forms of the block have no kind: they are nodes of the class Declaration, not statements.
      */
     case Block;
     case If;
