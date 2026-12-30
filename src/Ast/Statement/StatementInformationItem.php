@@ -3,7 +3,7 @@
 namespace ShipMonk\MySqlParser\Ast\Statement;
 
 /**
- * Information about the last statement, which GET DIAGNOSTICS without CONDITION reads
+ * Information about the last statement that GET DIAGNOSTICS reads
  *
  * @api
  */

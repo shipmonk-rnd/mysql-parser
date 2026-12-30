@@ -2,18 +2,23 @@
 
 namespace ShipMonk\MySqlParser\Parser;
 
-use ShipMonk\MySqlParser\Ast\Expression\Expression;
 use ShipMonk\MySqlParser\Ast\Expression\Identifier;
 use ShipMonk\MySqlParser\Ast\Expression\Literal;
 use ShipMonk\MySqlParser\Ast\Expression\LiteralType;
+use ShipMonk\MySqlParser\Ast\Expression\SystemVariable;
+use ShipMonk\MySqlParser\Ast\Expression\UserVariable;
+use ShipMonk\MySqlParser\Ast\Statement\ConditionInformationAssignment;
 use ShipMonk\MySqlParser\Ast\Statement\ConditionInformationItem;
 use ShipMonk\MySqlParser\Ast\Statement\DiagnosticsArea;
-use ShipMonk\MySqlParser\Ast\Statement\DiagnosticsAssignment;
+use ShipMonk\MySqlParser\Ast\Statement\GetConditionInformationStatement;
 use ShipMonk\MySqlParser\Ast\Statement\GetDiagnosticsStatement;
+use ShipMonk\MySqlParser\Ast\Statement\GetStatementInformationStatement;
 use ShipMonk\MySqlParser\Ast\Statement\ResignalStatement;
-use ShipMonk\MySqlParser\Ast\Statement\SignalInformation;
+use ShipMonk\MySqlParser\Ast\Statement\SignalAssignment;
+use ShipMonk\MySqlParser\Ast\Statement\SignalInformationItem;
 use ShipMonk\MySqlParser\Ast\Statement\SignalStatement;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
+use ShipMonk\MySqlParser\Ast\Statement\StatementInformationAssignment;
 use ShipMonk\MySqlParser\Ast\Statement\StatementInformationItem;
 use ShipMonk\MySqlParser\Ast\StoredProgram\BlockStatement;
 use ShipMonk\MySqlParser\Ast\StoredProgram\CaseStatement;
@@ -111,21 +116,6 @@ final class CompoundStatementParser
         'UNICODE' => true,
         'UNINSTALL' => true,
         'XA' => true,
-    ];
-
-    private const SIGNAL_INFORMATION_ITEMS = [
-        'CLASS_ORIGIN',
-        'SUBCLASS_ORIGIN',
-        'CONSTRAINT_CATALOG',
-        'CONSTRAINT_SCHEMA',
-        'CONSTRAINT_NAME',
-        'CATALOG_NAME',
-        'SCHEMA_NAME',
-        'TABLE_NAME',
-        'COLUMN_NAME',
-        'CURSOR_NAME',
-        'MESSAGE_TEXT',
-        'MYSQL_ERRNO',
     ];
 
     private const MAX_ERROR_CODE = 0xFFFFFFFF;
@@ -553,17 +543,17 @@ final class CompoundStatementParser
             $condition = $tokens->locate(new NamedCondition($tokens->expectIdentifier('condition name')), $conditionStart);
         }
 
-        $information = [];
+        $assignments = [];
         if ($tokens->tryKeyword('SET')) {
             do {
                 $itemStart = $tokens->getPosition();
-                $item = ConditionInformationItem::from($tokens->expectAnyKeyword(...self::SIGNAL_INFORMATION_ITEMS));
+                $item = $tokens->expectKeywordOf(SignalInformationItem::class);
                 $tokens->expectSymbol('=');
-                $information[] = $tokens->locate(new SignalInformation($item, $this->parseSignalValue()), $itemStart);
+                $assignments[] = $tokens->locate(new SignalAssignment($item, $this->parseSignalValue()), $itemStart);
             } while ($tokens->trySymbol(','));
         }
 
-        return $tokens->locate($isResignal ? new ResignalStatement($condition, $information) : new SignalStatement($condition, $information), $start);
+        return $tokens->locate($isResignal ? new ResignalStatement($condition, $assignments) : new SignalStatement($condition, $assignments), $start);
     }
 
     /**
@@ -571,7 +561,7 @@ final class CompoundStatementParser
      *
      * @throws SqlSyntaxException
      */
-    private function parseSignalValue(): Expression
+    private function parseSignalValue(): Literal|Identifier|UserVariable|SystemVariable
     {
         $tokens = $this->tokens;
 
@@ -605,20 +595,41 @@ final class CompoundStatementParser
         $area = $tokens->tryKeywordOf(DiagnosticsArea::class) ?? DiagnosticsArea::Current;
         $tokens->expectKeyword('DIAGNOSTICS');
 
-        $conditionNumber = $tokens->tryKeyword('CONDITION') ? $this->parseSignalValue() : null;
+        if (!$tokens->tryKeyword('CONDITION')) {
+            $assignments = [];
+            do {
+                $assignmentStart = $tokens->getPosition();
+                $target = $this->parseDiagnosticsTarget();
+                $assignments[] = $tokens->locate(new StatementInformationAssignment($target, $tokens->expectKeywordOf(StatementInformationItem::class)), $assignmentStart);
+            } while ($tokens->trySymbol(','));
 
+            return $tokens->locate(new GetStatementInformationStatement($area, $assignments), $start);
+        }
+
+        $conditionNumber = $this->parseSignalValue();
         $assignments = [];
         do {
             $assignmentStart = $tokens->getPosition();
-            $target = $tokens->isSingleAt()
-                ? $this->session->expressions->parseUserVariable()
-                : $this->parseVariable();
-            $tokens->expectSymbol('=');
-            $item = $tokens->expectKeywordOf($conditionNumber !== null ? ConditionInformationItem::class : StatementInformationItem::class);
-            $assignments[] = $tokens->locate(new DiagnosticsAssignment($target, $item), $assignmentStart);
+            $target = $this->parseDiagnosticsTarget();
+            $assignments[] = $tokens->locate(new ConditionInformationAssignment($target, $tokens->expectKeywordOf(ConditionInformationItem::class)), $assignmentStart);
         } while ($tokens->trySymbol(','));
 
-        return $tokens->locate(new GetDiagnosticsStatement($area, $conditionNumber, $assignments), $start);
+        return $tokens->locate(new GetConditionInformationStatement($area, $conditionNumber, $assignments), $start);
+    }
+
+    /**
+     * `target =` in GET DIAGNOSTICS
+     *
+     * @throws SqlSyntaxException
+     */
+    private function parseDiagnosticsTarget(): UserVariable|Identifier
+    {
+        $target = $this->tokens->isSingleAt()
+            ? $this->session->expressions->parseUserVariable()
+            : $this->parseVariable();
+        $this->tokens->expectSymbol('=');
+
+        return $target;
     }
 
 }

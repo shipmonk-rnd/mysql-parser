@@ -15,22 +15,22 @@ final class ResignalStatement extends Statement
 
     /**
      * @param SqlStateCondition|NamedCondition|null $condition   null keeps the condition that the handler caught
-     * @param list<SignalInformation>               $information empty without SET
+     * @param list<SignalAssignment>                $assignments empty without SET
      */
     public function __construct(
         public readonly SqlStateCondition|NamedCondition|null $condition,
-        public readonly array $information,
+        public readonly array $assignments,
     )
     {
         parent::__construct(StatementKind::Resignal);
     }
 
     /**
-     * @return list<SqlStateCondition|NamedCondition|SignalInformation>
+     * @return list<SqlStateCondition|NamedCondition|SignalAssignment>
      */
     public function getChildren(): array
     {
-        return self::collect($this->condition, $this->information);
+        return self::collect($this->condition, $this->assignments);
     }
 
 }

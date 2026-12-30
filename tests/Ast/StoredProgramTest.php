@@ -7,7 +7,8 @@ use ShipMonk\MySqlParser\Ast\Expression\Identifier;
 use ShipMonk\MySqlParser\Ast\Expression\Placeholder;
 use ShipMonk\MySqlParser\Ast\Node;
 use ShipMonk\MySqlParser\Ast\Statement\DiagnosticsArea;
-use ShipMonk\MySqlParser\Ast\Statement\GetDiagnosticsStatement;
+use ShipMonk\MySqlParser\Ast\Statement\GetConditionInformationStatement;
+use ShipMonk\MySqlParser\Ast\Statement\GetStatementInformationStatement;
 use ShipMonk\MySqlParser\Ast\Statement\ResignalStatement;
 use ShipMonk\MySqlParser\Ast\Statement\SignalStatement;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
@@ -298,7 +299,7 @@ final class StoredProgramTest extends TestCase
         self::assertInstanceOf(SignalStatement::class, $signal);
         self::assertInstanceOf(SqlStateCondition::class, $signal->condition);
         self::assertSame('45000', $signal->condition->sqlState);
-        self::assertSame(["MESSAGE_TEXT = 'x'", 'MYSQL_ERRNO = 1'], self::getTexts($signal->information));
+        self::assertSame(["MESSAGE_TEXT = 'x'", 'MYSQL_ERRNO = 1'], self::getTexts($signal->assignments));
 
         $named = TestParser::create()->parseSingleStatement('SIGNAL x');
         self::assertInstanceOf(SignalStatement::class, $named);
@@ -308,18 +309,17 @@ final class StoredProgramTest extends TestCase
         self::assertInstanceOf(ResignalStatement::class, $resignal);
         self::assertNull($resignal->condition);
         self::assertSame([], $resignal->find(ConditionValue::class));
-        self::assertCount(1, $resignal->information);
+        self::assertCount(1, $resignal->assignments);
 
         $diagnostics = TestParser::create()->parseSingleStatement('GET STACKED DIAGNOSTICS CONDITION 1 @a = MESSAGE_TEXT');
-        self::assertInstanceOf(GetDiagnosticsStatement::class, $diagnostics);
+        self::assertInstanceOf(GetConditionInformationStatement::class, $diagnostics);
         self::assertSame(DiagnosticsArea::Stacked, $diagnostics->area);
-        self::assertSame('1', $diagnostics->conditionNumber?->getSql());
+        self::assertSame('1', $diagnostics->conditionNumber->getSql());
         self::assertSame(['@a = MESSAGE_TEXT'], self::getTexts($diagnostics->assignments));
 
         $statementDiagnostics = TestParser::create()->parseSingleStatement('GET DIAGNOSTICS @a = NUMBER');
-        self::assertInstanceOf(GetDiagnosticsStatement::class, $statementDiagnostics);
+        self::assertInstanceOf(GetStatementInformationStatement::class, $statementDiagnostics);
         self::assertSame(DiagnosticsArea::Current, $statementDiagnostics->area);
-        self::assertNull($statementDiagnostics->conditionNumber);
     }
 
     public function testDeeplyNestedBody(): void

@@ -11,8 +11,8 @@ use ShipMonk\MySqlParser\Ast\Expression\LiteralType;
 use ShipMonk\MySqlParser\Ast\Expression\SystemVariable;
 use ShipMonk\MySqlParser\Ast\Expression\UserVariable;
 use ShipMonk\MySqlParser\Ast\Node;
-use ShipMonk\MySqlParser\Ast\Statement\DiagnosticsAssignment;
-use ShipMonk\MySqlParser\Ast\Statement\SignalInformation;
+use ShipMonk\MySqlParser\Ast\Statement\ConditionInformationAssignment;
+use ShipMonk\MySqlParser\Ast\Statement\SignalAssignment;
 use ShipMonk\MySqlParser\Ast\Statement\VariableAssignment;
 use ShipMonk\MySqlParserTests\TestParser;
 use function array_map;
@@ -97,13 +97,13 @@ final class VariableTest extends TestCase
         $signal = $parser->parseSingleStatement("SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @m, MYSQL_ERRNO = 1001, TABLE_NAME = NULL");
         self::assertSame(
             ['MESSAGE_TEXT = @m', 'MYSQL_ERRNO = 1001', 'TABLE_NAME = NULL'],
-            array_map(static fn (SignalInformation $item): string => $item->item->value . ' = ' . self::describe($item->value), $signal->find(SignalInformation::class)),
+            array_map(static fn (SignalAssignment $item): string => $item->item->value . ' = ' . self::describe($item->value), $signal->find(SignalAssignment::class)),
         );
 
         $diagnostics = $parser->parseSingleStatement('GET DIAGNOSTICS CONDITION @n @a = MYSQL_ERRNO, @b = RETURNED_SQLSTATE');
         self::assertSame(
             ['@a = MYSQL_ERRNO', '@b = RETURNED_SQLSTATE'],
-            array_map(static fn (DiagnosticsAssignment $assignment): string => self::describe($assignment->target) . ' = ' . $assignment->item->value, $diagnostics->find(DiagnosticsAssignment::class)),
+            array_map(static fn (ConditionInformationAssignment $assignment): string => self::describe($assignment->target) . ' = ' . $assignment->item->value, $diagnostics->find(ConditionInformationAssignment::class)),
         );
         self::assertCount(3, $diagnostics->find(UserVariable::class));
     }

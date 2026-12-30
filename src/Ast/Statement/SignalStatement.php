@@ -14,22 +14,22 @@ final class SignalStatement extends Statement
 {
 
     /**
-     * @param list<SignalInformation> $information empty without SET
+     * @param list<SignalAssignment> $assignments empty without SET
      */
     public function __construct(
         public readonly SqlStateCondition|NamedCondition $condition,
-        public readonly array $information,
+        public readonly array $assignments,
     )
     {
         parent::__construct(StatementKind::Signal);
     }
 
     /**
-     * @return list<SqlStateCondition|NamedCondition|SignalInformation>
+     * @return list<SqlStateCondition|NamedCondition|SignalAssignment>
      */
     public function getChildren(): array
     {
-        return [$this->condition, ...$this->information];
+        return [$this->condition, ...$this->assignments];
     }
 
 }

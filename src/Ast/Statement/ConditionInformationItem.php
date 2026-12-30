@@ -3,16 +3,13 @@
 namespace ShipMonk\MySqlParser\Ast\Statement;
 
 /**
- * Information about one condition. SIGNAL and RESIGNAL set it, and GET DIAGNOSTICS CONDITION reads it.
+ * Information about one condition that GET DIAGNOSTICS reads
  *
  * @api
  */
 enum ConditionInformationItem: string
 {
 
-    /**
-     * Only for GET DIAGNOSTICS. SIGNAL sets this value with its SQLSTATE condition.
-     */
     case ReturnedSqlState = 'RETURNED_SQLSTATE';
     case ClassOrigin = 'CLASS_ORIGIN';
     case SubclassOrigin = 'SUBCLASS_ORIGIN';
