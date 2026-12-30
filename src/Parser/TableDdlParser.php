@@ -94,11 +94,9 @@ use ShipMonk\MySqlParser\Ast\Expression\Subquery;
 use ShipMonk\MySqlParser\Ast\Node;
 use ShipMonk\MySqlParser\Ast\Query\OrderByItem;
 use ShipMonk\MySqlParser\Ast\Query\SortDirection;
-use ShipMonk\MySqlParser\Ast\TableName;
 use ShipMonk\MySqlParser\Lexer\TokenType;
 use ShipMonk\MySqlParser\SqlSyntaxException;
 use function array_column;
-use function array_map;
 use function array_pop;
 use function assert;
 use function implode;
@@ -1067,9 +1065,8 @@ final class TableDdlParser
                     } while ($tokens->trySymbol(','));
                 }
                 $tokens->expectSymbol(')');
-                $tableNames = array_map(static fn (TableName $table): string => $table->getFullName(), $tables);
 
-                return $tokens->locate(new TableOption($name, implode(', ', $tableNames), TableOptionValueKind::TableList, $tables), $start);
+                return $tokens->locate(new TableOption($name, '', TableOptionValueKind::TableList, $tables), $start);
 
             case 'DEFAULT':
             case 'CHARSET':

@@ -7,8 +7,10 @@ use PHPUnit\Framework\TestCase;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\TableOption;
 use ShipMonk\MySqlParser\Ast\Ddl\TableOptionValueKind;
+use ShipMonk\MySqlParser\Ast\TableName;
 use ShipMonk\MySqlParser\SqlSyntaxException;
 use ShipMonk\MySqlParserTests\TestParser;
+use function array_map;
 
 final class TableOptionTest extends TestCase
 {
@@ -59,6 +61,17 @@ final class TableOptionTest extends TestCase
         yield ['4MB'];
         yield ['`4`'];
         yield ['`4 M`'];
+    }
+
+    public function testUnionHoldsItsTablesOnlyAsNodes(): void
+    {
+        $oneTable = self::parseOption('UNION = (`a, b`)');
+        $twoTables = self::parseOption('UNION = (a, s.b)');
+
+        self::assertSame([TableOptionValueKind::TableList, ''], [$oneTable->valueKind, $oneTable->value]);
+        self::assertSame(['a, b'], array_map(static fn (TableName $table): string => $table->getFullName(), $oneTable->tables));
+        self::assertSame('', $twoTables->value);
+        self::assertSame(['a', 's.b'], array_map(static fn (TableName $table): string => $table->getFullName(), $twoTables->tables));
     }
 
     private static function parseOption(string $sql): TableOption

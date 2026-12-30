@@ -20,7 +20,7 @@ final class TableOption extends Node
 
     /**
      * @param string          $name   upper-case canonical option name, e.g. `ENGINE`, `CHARACTER SET`, `COLLATE`, `COMMENT`, `DATA DIRECTORY`
-     * @param string          $value  decoded text for a string and a name, source text for the other kinds
+     * @param string          $value  decoded text for a string and a name, source text for the other kinds, empty for UNION and an option without a value
      * @param list<TableName> $tables tables of the UNION option
      */
     public function __construct(
