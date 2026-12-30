@@ -14,8 +14,8 @@ final class IfStatement extends Statement
 {
 
     /**
-     * @param non-empty-list<IfBranch>       $branches the IF branch, then the ELSEIF branches
-     * @param non-empty-list<Statement>|null $else     null without ELSE. The server rejects an empty ELSE.
+     * @param non-empty-list<IfStatementBranch> $branches the IF branch, then the ELSEIF branches
+     * @param non-empty-list<Statement>|null    $else     null without ELSE. The server rejects an empty ELSE.
      */
     public function __construct(
         public readonly array $branches,
@@ -26,7 +26,7 @@ final class IfStatement extends Statement
     }
 
     /**
-     * @return list<IfBranch|Statement>
+     * @return list<IfStatementBranch|Statement>
      */
     public function getChildren(): array
     {

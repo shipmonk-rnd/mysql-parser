@@ -34,8 +34,8 @@ use ShipMonk\MySqlParser\Ast\StoredProgram\ErrorCodeCondition;
 use ShipMonk\MySqlParser\Ast\StoredProgram\FetchCursorStatement;
 use ShipMonk\MySqlParser\Ast\StoredProgram\HandlerAction;
 use ShipMonk\MySqlParser\Ast\StoredProgram\HandlerDeclaration;
-use ShipMonk\MySqlParser\Ast\StoredProgram\IfBranch;
 use ShipMonk\MySqlParser\Ast\StoredProgram\IfStatement;
+use ShipMonk\MySqlParser\Ast\StoredProgram\IfStatementBranch;
 use ShipMonk\MySqlParser\Ast\StoredProgram\IterateStatement;
 use ShipMonk\MySqlParser\Ast\StoredProgram\LeaveStatement;
 use ShipMonk\MySqlParser\Ast\StoredProgram\LoopStatement;
@@ -185,7 +185,7 @@ final class CompoundStatementParser
                     $tokens->next();
                     $condition = $expressions->parseExpression();
                     $tokens->expectKeyword('THEN');
-                    $branches[] = $tokens->locate(new IfBranch($condition, $this->parseStatementList(['ELSEIF', 'ELSE', 'END'])), $branchStart);
+                    $branches[] = $tokens->locate(new IfStatementBranch($condition, $this->parseStatementList(['ELSEIF', 'ELSE', 'END'])), $branchStart);
                 } while ($tokens->isKeyword('ELSEIF'));
                 $else = $tokens->tryKeyword('ELSE') ? $this->parseStatementList(['END']) : null;
                 $tokens->expectKeywords('END', 'IF');

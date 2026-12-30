@@ -24,8 +24,8 @@ use ShipMonk\MySqlParser\Ast\StoredProgram\ErrorCodeCondition;
 use ShipMonk\MySqlParser\Ast\StoredProgram\FetchCursorStatement;
 use ShipMonk\MySqlParser\Ast\StoredProgram\HandlerAction;
 use ShipMonk\MySqlParser\Ast\StoredProgram\HandlerDeclaration;
-use ShipMonk\MySqlParser\Ast\StoredProgram\IfBranch;
 use ShipMonk\MySqlParser\Ast\StoredProgram\IfStatement;
+use ShipMonk\MySqlParser\Ast\StoredProgram\IfStatementBranch;
 use ShipMonk\MySqlParser\Ast\StoredProgram\IterateStatement;
 use ShipMonk\MySqlParser\Ast\StoredProgram\LeaveStatement;
 use ShipMonk\MySqlParser\Ast\StoredProgram\LoopStatement;
@@ -163,7 +163,7 @@ final class StoredProgramTest extends TestCase
     {
         $if = self::parseBody('IF a THEN DO 1; DO 2; ELSEIF b THEN DO 3; ELSE DO 4; END IF');
         self::assertInstanceOf(IfStatement::class, $if);
-        self::assertSame(['a', 'b'], array_map(static fn (IfBranch $branch): string => $branch->condition->getSql(), $if->branches));
+        self::assertSame(['a', 'b'], array_map(static fn (IfStatementBranch $branch): string => $branch->condition->getSql(), $if->branches));
         self::assertSame(['DO 1', 'DO 2'], self::getTexts($if->branches[0]->statements));
         self::assertSame(['DO 3'], self::getTexts($if->branches[1]->statements));
         self::assertSame(['IF a THEN DO 1; DO 2;', 'ELSEIF b THEN DO 3;'], self::getTexts($if->branches));

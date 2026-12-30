@@ -11,7 +11,7 @@ use ShipMonk\MySqlParser\Ast\Statement\Statement;
  *
  * @api
  */
-final class IfBranch extends Node
+final class IfStatementBranch extends Node
 {
 
     /**
