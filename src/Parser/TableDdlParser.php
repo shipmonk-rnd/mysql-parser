@@ -628,6 +628,7 @@ final class TableDdlParser
         $type = $dataTypes->parseDataType();
 
         $nullable = null;
+        $hasNull = false;
         $default = null;
         $onUpdate = null;
         $autoIncrement = false;
@@ -679,6 +680,7 @@ final class TableDdlParser
                 case 'NULL':
                     $tokens->next();
                     $nullable = true;
+                    $hasNull = true;
                     continue 2;
 
                 case 'NOT':
@@ -726,12 +728,14 @@ final class TableDdlParser
                 case 'AUTO_INCREMENT':
                     $tokens->next();
                     $autoIncrement = true;
+                    $nullable = $nullable === null ? null : false;
                     continue 2;
 
                 case 'SERIAL':
                     $tokens->next();
                     $tokens->expectKeywords('DEFAULT', 'VALUE');
                     $serialDefaultValue = true;
+                    $nullable = $nullable === null ? null : false;
                     continue 2;
 
                 case 'PRIMARY':
@@ -812,6 +816,11 @@ final class TableDdlParser
         }
 
         $reference = $tokens->isKeyword('REFERENCES') ? $this->parseReference() : null;
+
+        if ($primaryKey && $hasNull) {
+            // the server rejects a primary key with NULL, also when NOT NULL follows
+            $nullable = true;
+        }
 
         return $tokens->locate(
             new ColumnDefinition(

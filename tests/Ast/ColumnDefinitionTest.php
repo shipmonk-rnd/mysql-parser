@@ -6,6 +6,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ShipMonk\MySqlParser\Ast\Ddl\ColumnDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateTableStatement;
+use ShipMonk\MySqlParser\Printer\SqlPrinter;
 use ShipMonk\MySqlParserTests\TestParser;
 
 final class ColumnDefinitionTest extends TestCase
@@ -31,6 +32,35 @@ final class ColumnDefinitionTest extends TestCase
         foreach (['INT', 'INT SIGNED', 'BOOL', 'VARCHAR(5)', 'INT SERIAL DEFAULT VALUE'] as $type) {
             yield $type => [$type, false];
         }
+    }
+
+    #[DataProvider('provideNullability')]
+    public function testLastClauseDecidesAboutNull(
+        string $clauses,
+        ?bool $isNullable,
+        string $printedClauses,
+    ): void
+    {
+        $column = self::parseColumn("a INT {$clauses}");
+
+        self::assertSame($isNullable, $column->nullable);
+        self::assertSame("a INT {$printedClauses}", (new SqlPrinter())->printColumnDefinition($column));
+    }
+
+    /**
+     * @return iterable<string, array{string, bool|null, string}>
+     */
+    public static function provideNullability(): iterable
+    {
+        yield 'only AUTO_INCREMENT' => ['AUTO_INCREMENT', null, 'AUTO_INCREMENT'];
+        yield 'NOT NULL after NULL' => ['NULL NOT NULL', false, 'NOT NULL'];
+        yield 'NULL after NOT NULL' => ['NOT NULL NULL', true, 'NULL'];
+        yield 'AUTO_INCREMENT after NULL' => ['NULL AUTO_INCREMENT UNIQUE', false, 'NOT NULL AUTO_INCREMENT UNIQUE'];
+        yield 'NULL after AUTO_INCREMENT' => ['AUTO_INCREMENT UNIQUE NULL', true, 'AUTO_INCREMENT NULL UNIQUE'];
+        yield 'SERIAL DEFAULT VALUE after NULL' => ['NULL SERIAL DEFAULT VALUE', false, 'NOT NULL SERIAL DEFAULT VALUE'];
+        yield 'NULL after SERIAL DEFAULT VALUE' => ['SERIAL DEFAULT VALUE NULL', true, 'SERIAL DEFAULT VALUE NULL'];
+        yield 'NOT NULL after NULL in a primary key' => ['NULL NOT NULL PRIMARY KEY', true, 'NULL PRIMARY KEY'];
+        yield 'AUTO_INCREMENT after NULL in a primary key' => ['KEY NULL AUTO_INCREMENT', true, 'AUTO_INCREMENT NULL PRIMARY KEY'];
     }
 
     private static function parseColumn(string $definition): ColumnDefinition

@@ -362,7 +362,9 @@ final class SqlPrinter
             $result .= ' SRID ' . $column->srid;
         }
 
-        if ($column->nullable !== null) {
+        // AUTO_INCREMENT and SERIAL DEFAULT VALUE make the column NOT NULL, unless NULL follows
+        $isNullLast = $column->nullable === true && ($column->autoIncrement || $column->serialDefaultValue);
+        if ($column->nullable !== null && !$isNullLast) {
             $result .= $column->nullable ? ' NULL' : ' NOT NULL';
         }
         if ($column->notSecondary) {
@@ -379,6 +381,9 @@ final class SqlPrinter
         }
         if ($column->autoIncrement) {
             $result .= ' AUTO_INCREMENT';
+        }
+        if ($isNullLast) {
+            $result .= ' NULL';
         }
         if ($column->onUpdate !== null) {
             $result .= ' ON UPDATE ' . $this->printExpression($column->onUpdate);
