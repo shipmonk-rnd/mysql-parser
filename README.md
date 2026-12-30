@@ -160,7 +160,7 @@ Outside of the repository, we compare the parser with the server on the statemen
 | The server accepts, the parser rejects | 0 |
 | The server rejects, the parser accepts | 205 (0.12 %) |
 
-145 of the 206 statements are of a kind that the parser recognizes by its leading keywords only.
+145 of the 205 statements are of a kind that the parser recognizes by its leading keywords only.
 
 ## Backward compatibility
 
