@@ -51,11 +51,13 @@ final class TokenStream
     public readonly ParserOptions $options;
 
     /**
-     * @param list<Token> $tokens the last token is of type End
+     * @param list<Token>      $tokens                      the last token is of type End
+     * @param array<int, true> $semicolonsInVersionComments the keys are byte offsets
      */
     public function __construct(
         public readonly SourceText $source,
         private readonly array $tokens,
+        private readonly array $semicolonsInVersionComments,
     )
     {
         $this->lastIndex = count($tokens) - 1;
@@ -105,6 +107,14 @@ final class TokenStream
         }
 
         return $token;
+    }
+
+    /**
+     * Is the current token a `;` in a version comment that ends after it
+     */
+    public function isSemicolonInVersionComment(): bool
+    {
+        return isset($this->semicolonsInVersionComments[$this->tokens[$this->position]->offset]);
     }
 
     public function isEnd(): bool

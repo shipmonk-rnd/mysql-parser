@@ -44,6 +44,10 @@ final class StatementParser
 
         while (!$tokens->isEnd()) {
             if ($tokens->isSymbol(';')) {
+                if ($tokens->isSemicolonInVersionComment()) {
+                    $this->skipSemicolonInVersionComment();
+                    continue;
+                }
                 $startOffset = $tokens->next()->offset + 1;
                 continue;
             }
@@ -54,9 +58,14 @@ final class StatementParser
             if ($terminator->type !== TokenType::End && !($terminator->type === TokenType::Symbol && $terminator->text === ';')) {
                 throw $tokens->error('unexpected input after the statement');
             }
+            if ($tokens->isSemicolonInVersionComment()) {
+                $this->skipSemicolonInVersionComment();
+                $terminator = $tokens->peek();
+            }
 
             // The text of a top level statement goes from delimiter to delimiter. Thus it keeps
             // its comments and a version comment at its start or end stays complete.
+            // A `;` in a version comment is a part of the text, because the comment ends after it.
             $startOffset += strspn($text, self::WHITESPACE, $startOffset);
             $endOffset = $startOffset + strlen(rtrim(substr($text, $startOffset, $terminator->offset - $startOffset)));
             $statement->setSource($source, $startOffset, $endOffset);
@@ -64,6 +73,20 @@ final class StatementParser
         }
 
         return $statements;
+    }
+
+    /**
+     * The server accepts `/*!80000 SELECT 1; *\/`, but no statement after that semicolon, in the comment or directly after it.
+     *
+     * @throws SqlSyntaxException
+     */
+    private function skipSemicolonInVersionComment(): void
+    {
+        $tokens = $this->tokens;
+        $tokens->next();
+        if (!$tokens->isEnd() && (!$tokens->isSymbol(';') || $tokens->isSemicolonInVersionComment())) {
+            throw $tokens->error('unexpected input after a semicolon in a version comment');
+        }
     }
 
     /**

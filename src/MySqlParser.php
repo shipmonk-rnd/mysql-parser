@@ -45,8 +45,8 @@ final class MySqlParser
     public function parse(string $sql): array
     {
         $source = new SourceText($sql, $this->options);
-        $tokens = $this->lexer->tokenize($sql);
-        $session = new ParserSession(new TokenStream($source, $tokens));
+        $tokens = $this->lexer->tokenize($sql, semicolonsInVersionComments: $semicolonsInVersionComments);
+        $session = new ParserSession(new TokenStream($source, $tokens, $semicolonsInVersionComments));
 
         try {
             return $session->statements->parseStatements();

@@ -1325,7 +1325,6 @@ final class MySqlParserTest extends TestCase
         self::assertCount(1, $parser->parse('SELECT t.order, t.select FROM t'));
         // the server runs a version comment when its own version is not lower
         self::assertCount(1, $parser->parse('SELECT 1 /*!80000 + 1 */ /*!99999 ) nonsense ( */'));
-        self::assertCount(2, $parser->parse('SELECT 1 /*!50000 ; SELECT 2 */'));
     }
 
     #[DataProvider('provideStringLiterals')]

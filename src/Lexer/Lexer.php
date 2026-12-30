@@ -114,16 +114,20 @@ final class Lexer
     }
 
     /**
-     * @param bool $isFragment the text is a part of a statement, thus a version comment can be open at its end
+     * @param bool                  $isFragment                  the text is a part of a statement, thus a version comment can be open at its end
+     * @param array<int, true>|null $semicolonsInVersionComments the method sets it: its keys are the offsets of each `;` in a version comment that the server reads
      * @return list<Token> the last token is always of type End
      *
+     * @param-out array<int, true> $semicolonsInVersionComments
      * @throws SqlSyntaxException
      */
     public function tokenize(
         string $sql,
         bool $isFragment = false,
+        ?array &$semicolonsInVersionComments = null,
     ): array
     {
+        $semicolonsInVersionComments = [];
         $tokens = [];
         $length = strlen($sql);
         $position = 0;
@@ -337,6 +341,9 @@ final class Lexer
             }
 
             if (strpos(self::ONE_CHAR_SYMBOLS, $char) !== false) {
+                if ($inExecutableComment && $char === ';') {
+                    $semicolonsInVersionComments[$start] = true;
+                }
                 $previous = new Token(TokenType::Symbol, $char, $char, $start);
                 $tokens[] = $previous;
                 $position++;

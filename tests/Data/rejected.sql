@@ -992,6 +992,14 @@ SELECT 1 /*!80000 + 1
 ;
 SELECT 1 /*! + 1
 ;
+/*!80000 SELECT 1; SELECT 2 */
+;
+/*!80000 SELECT 1; */ SELECT 2
+;
+/*!80000 SELECT 1;; */
+;
+SELECT 1 /*!80000 ; */ + 2
+;
 SELECT 1 /*!800000 + 1 */
 ;
 SELECT 1 /*!080040 + 1 */

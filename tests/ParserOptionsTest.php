@@ -5,6 +5,7 @@ namespace ShipMonk\MySqlParserTests;
 use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use ShipMonk\MySqlParser\Ast\Expression\Literal;
 use ShipMonk\MySqlParser\MySqlParser;
 use ShipMonk\MySqlParser\ParserOptions;
 
@@ -110,7 +111,7 @@ final class ParserOptionsTest extends TestCase
     {
         $parser = new MySqlParser(new ParserOptions($serverVersion));
 
-        self::assertCount($isRead ? 2 : 1, $parser->parse($sql));
+        self::assertCount($isRead ? 2 : 1, $parser->parseSingleStatement($sql)->find(Literal::class));
     }
 
     /**
@@ -118,13 +119,13 @@ final class ParserOptionsTest extends TestCase
      */
     public static function provideVersionComments(): iterable
     {
-        yield ['8.0.40', 'SELECT 1 /*!80040 ; SELECT 2 */', true];
-        yield ['8.0.40', 'SELECT 1 /*!80041 ; SELECT 2 */', false];
-        yield ['8.0.34', 'SELECT 1 /*!80034 ; SELECT 2 */', true];
-        yield ['8.0.34', 'SELECT 1 /*!80035 ; SELECT 2 */', false];
-        yield ['8.0.34-log', 'SELECT 1 /*!80035 ; SELECT 2 */', false];
-        yield ['8.0.34', 'SELECT 1 /*!50700 ; SELECT 2 */', true];
-        yield ['8.0.34', 'SELECT 1 /*! ; SELECT 2 */', true];
+        yield ['8.0.40', 'SELECT 1 /*!80040 , 2 */', true];
+        yield ['8.0.40', 'SELECT 1 /*!80041 , 2 */', false];
+        yield ['8.0.34', 'SELECT 1 /*!80034 , 2 */', true];
+        yield ['8.0.34', 'SELECT 1 /*!80035 , 2 */', false];
+        yield ['8.0.34-log', 'SELECT 1 /*!80035 , 2 */', false];
+        yield ['8.0.34', 'SELECT 1 /*!50700 , 2 */', true];
+        yield ['8.0.34', 'SELECT 1 /*! , 2 */', true];
     }
 
     /**
