@@ -704,7 +704,7 @@ final class SqlPrinterTest extends TestCase
         ];
 
         yield 'expression with a prefix length' => [
-            new CreateIndexStatement(self::createIndex(IndexKind::Index, 'i', new IndexPart(null, $one, '5', null)), $table, null, null),
+            self::createTable([new IndexDefinition(IndexKind::Index, null, null, [new IndexPart(null, $one, '5', null)], null, null, null, null, null, null, null)]),
             'An index part with an expression has no prefix length.',
         ];
     }
