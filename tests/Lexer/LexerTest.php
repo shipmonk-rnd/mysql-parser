@@ -209,8 +209,11 @@ final class LexerTest extends TestCase
             ['(', ')', '[', ']', ',', ';', '.', '+', '-', '*', '/', '%', '=', '<', '>', '!', '~', '^', '|', '&', '{', '}'],
             range(0, 21),
         )];
-        yield 'symbol: longest symbol first' => ['<==', ['Symbol <= @0', 'Symbol = @2']];
-        yield 'symbol: shift and equals' => ['<<=', ['Symbol << @0', 'Symbol = @2']];
+        yield 'symbol: longest symbol first' => ['>==', ['Symbol >= @0', 'Symbol = @2']];
+        yield 'symbol: < does not join a third <' => ['<=<', ['Symbol <= @0', 'Symbol < @2']];
+        yield 'symbol: two ! are one' => ['!!!a', ['Symbol !! @0 {!}', 'Symbol ! @2', 'Word a @3 {A}']];
+        yield 'symbol: ! joins < and >' => ['!<!>a', ['Symbol !< @0 {!}', 'Symbol !> @2 {!}', 'Word a @4 {A}']];
+        yield 'symbol: ! after an operator' => ['a>=!b<=>!c', ['Word a @0 {A}', 'Symbol >= @1', 'Symbol ! @3', 'Word b @4 {B}', 'Symbol <=> @5', 'Symbol ! @8', 'Word c @9 {C}']];
         yield 'symbol: three bars' => ['|||', ['Symbol || @0', 'Symbol | @2']];
         yield 'symbol: three ampersands' => ['&&&', ['Symbol && @0', 'Symbol & @2']];
         yield 'symbol: arrow with a space' => ['-> >', ['Symbol -> @0', 'Symbol > @3']];
@@ -312,6 +315,9 @@ final class LexerTest extends TestCase
      */
     public static function provideErrors(): iterable
     {
+        foreach (['=!', '==', '=<', '=>', '<!', '><', '>!', '<=!', '<==', '<<=', '<<!', '<>='] as $operator) {
+            yield "unknown operator {$operator}" => ["a {$operator}b", "Syntax error near '{$operator}b' at line 1, column 3: unknown operator."];
+        }
         yield 'unterminated string' => ["SELECT 'abc", "Syntax error near ''abc' at line 1, column 8: unterminated string."];
         yield 'string that ends with an escaped quote' => ["SELECT 'abc\\'", "Syntax error near ''abc\\'' at line 1, column 8: unterminated string."];
         yield 'unterminated double-quoted string' => ['SELECT "a""', "Syntax error near '\"a\"\"' at line 1, column 8: unterminated string."];

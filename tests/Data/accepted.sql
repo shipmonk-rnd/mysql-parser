@@ -1303,6 +1303,8 @@ SELECT ADDDATE(a, INTERVAL(1, 2) + 1), a + INTERVAL(1, 2) COLLATE utf8mb4_bin
 ;
 SELECT INTERVAL(1, 2) DAY
 ;
+SELECT !!a, !<a, !>a, a >=!b, a >>!b, a <=>!b, a !=!b, a -!!b, a = !b
+;
 SELECT INTERVAL 1 DAY + NOT a, INTERVAL 1 DAY + a IN (1, 2) OR b, a BETWEEN INTERVAL 1 DAY + b AND c
 ;
 SELECT ADDDATE(a, INTERVAL 1 DAY + b), SUBDATE(a, INTERVAL (1) DAY + b = c OR d)

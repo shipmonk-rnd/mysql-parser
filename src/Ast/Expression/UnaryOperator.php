@@ -14,7 +14,8 @@ enum UnaryOperator: string
     case Plus = '+';
     case BitNot = '~';
     /**
-     * `!` binds stronger than `NOT`, but as strong as `NOT` with HIGH_NOT_PRECEDENCE
+     * `!` binds stronger than `NOT`, but as strong as `NOT` with HIGH_NOT_PRECEDENCE.
+     * The server reads `!!`, `!<` and `!>` as one `!`, thus `!!a` is one negation and `! !a` is two.
      */
     case LogicalNot = '!';
 

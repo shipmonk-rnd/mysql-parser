@@ -611,7 +611,7 @@ final class ExpressionParser
                 return $tokens->locate(new Placeholder($token->text === '?' ? null : substr($token->text, 1)), $start);
 
             case TokenType::Symbol:
-                switch ($token->text) {
+                switch ($token->upper) {
                     case '@':
                         if ($tokens->isDoubleAt()) {
                             return $this->parseSystemVariable(isSetTarget: false);
@@ -632,7 +632,7 @@ final class ExpressionParser
                     case '!':
                         $tokens->next();
 
-                        return $tokens->locate(new UnaryOperation(UnaryOperator::from($token->text), $this->parseSimpleExpression(concatAllowed: false)), $start);
+                        return $tokens->locate(new UnaryOperation(UnaryOperator::from($token->upper), $this->parseSimpleExpression(concatAllowed: false)), $start);
 
                     case '{':
                         $tokens->next();

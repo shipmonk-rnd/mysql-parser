@@ -32,6 +32,10 @@ final class ExpressionGroupingTest extends TestCase
      */
     public static function provideGroupings(): iterable
     {
+        yield 'two ! without a space are one' => ['!!3', '(! 3)', '(! (! 3))'];
+        yield 'two ! with a space' => ['! !3', '(! (! 3))', '(! 3)'];
+        yield 'three !' => ['!!!3', '(! (! 3))', '(! 3)'];
+        yield '! joins a > after it' => ['!>3 + 1', '((! 3) + 1)', '(! (3 + 1))'];
         yield 'INTERVAL function before *' => ['1 + INTERVAL(1, 1, 2) * 2', '(1 + (INTERVAL(1, 1, 2) * 2))', '((1 + INTERVAL(1, 1, 2)) * 2)'];
         yield 'INTERVAL function before ^' => ['10 - INTERVAL(1, 1) ^ 3', '(10 - (INTERVAL(1, 1) ^ 3))', '((10 - INTERVAL(1, 1)) ^ 3)'];
         yield 'comparison after a date interval' => ["INTERVAL 1 DAY + '2020-01-01' = '2020-01-02'", "(INTERVAL 1 DAY + ('2020-01-01' = '2020-01-02'))", "((INTERVAL 1 DAY + '2020-01-01') = '2020-01-02')"];

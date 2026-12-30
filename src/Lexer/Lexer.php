@@ -40,22 +40,34 @@ final class Lexer
 
     private const HEX_DIGITS = '0123456789abcdefABCDEF';
 
-    private const THREE_CHAR_SYMBOLS = ['<=>' => true, '->>' => true];
+    /**
+     * Characters that the server lexer joins to one operator, also when no such operator exists
+     */
+    private const COMPARISON_CHARS = '=<>!';
 
-    private const TWO_CHAR_SYMBOLS = [
+    private const COMPARISON_OPERATORS = [
+        '=' => true,
+        '<' => true,
+        '>' => true,
         '<=' => true,
         '>=' => true,
         '<>' => true,
         '!=' => true,
         '<<' => true,
         '>>' => true,
+        '<=>' => true,
+    ];
+
+    private const THREE_CHAR_SYMBOLS = ['->>' => true];
+
+    private const TWO_CHAR_SYMBOLS = [
         ':=' => true,
         '||' => true,
         '&&' => true,
         '->' => true,
     ];
 
-    private const ONE_CHAR_SYMBOLS = '()[],;.+-*/%=<>!~^|&{}@:';
+    private const ONE_CHAR_SYMBOLS = '()[],;.+-*/%~^|&{}@:';
 
     /**
      * Words that the server lexer maps to the token of another word.
@@ -320,6 +332,13 @@ final class Lexer
                 continue;
             }
 
+            if ($char === '=' || $char === '<' || $char === '>' || $char === '!') {
+                $previous = $this->readComparisonOperator($sql, $position);
+                $tokens[] = $previous;
+                $position += strlen($previous->text);
+                continue;
+            }
+
             $three = substr($sql, $position, 3);
             if (isset(self::THREE_CHAR_SYMBOLS[$three])) {
                 $previous = new Token(TokenType::Symbol, $three, $three, $start);
@@ -359,6 +378,34 @@ final class Lexer
         $tokens[] = new Token(TokenType::End, '', '', $length);
 
         return $tokens;
+    }
+
+    /**
+     * The server joins two characters, and after `<` also a third one that is not `<`.
+     * It reads an unknown operator as its first character. No rule of the grammar has the `=`, `<` or `>` that it gets then, but `!` is a negation.
+     * Thus `!!a` and `!>a` are one negation, and `a =! b` is an error.
+     *
+     * @throws SqlSyntaxException
+     */
+    private function readComparisonOperator(
+        string $sql,
+        int $position,
+    ): Token
+    {
+        $length = strspn($sql, self::COMPARISON_CHARS, $position, 2);
+        if ($length === 2 && $sql[$position] === '<') {
+            $length += strspn($sql, '=>!', $position + 2, 1);
+        }
+
+        $operator = substr($sql, $position, $length);
+        if (isset(self::COMPARISON_OPERATORS[$operator])) {
+            return new Token(TokenType::Symbol, $operator, $operator, $position);
+        }
+        if ($operator[0] === '!') {
+            return new Token(TokenType::Symbol, $operator, '!', $position);
+        }
+
+        throw SqlSyntaxException::create('unknown operator', $sql, $position);
     }
 
     private function isDoubleDashComment(

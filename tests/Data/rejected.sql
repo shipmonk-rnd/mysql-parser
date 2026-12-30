@@ -1036,6 +1036,20 @@ SELECT ADDDATE(a, INTERVAL(1, 2) DAY)
 ;
 SELECT INTERVAL(1, 2) DAY + a
 ;
+SELECT a =!b
+;
+SELECT a <!b
+;
+SELECT a >!b
+;
+SELECT a <=!b
+;
+SELECT a <<!b
+;
+SELECT a == b
+;
+SET @a =!b
+;
 SELECT DATE_ADD(a, INTERVAL 1 DAY + b)
 ;
 SELECT POSITION(INTERVAL 1 DAY + a IN b)
