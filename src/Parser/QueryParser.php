@@ -717,10 +717,6 @@ final class QueryParser
         $tokens = $this->tokens;
         $start = $tokens->getPosition();
         $tokens->expectKeyword('WITH');
-        if ($tokens->isKeyword('ROLLUP')) {
-            // the server lexer reads WITH ROLLUP as one token, thus the first name after WITH cannot be ROLLUP
-            throw $tokens->error('expected name');
-        }
         $recursive = $tokens->tryKeyword('RECURSIVE');
 
         $expressions = [];
