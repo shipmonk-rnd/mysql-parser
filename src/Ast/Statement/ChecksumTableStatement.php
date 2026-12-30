@@ -21,7 +21,7 @@ final class ChecksumTableStatement extends TableMaintenanceStatement
         public readonly ?ChecksumMethod $method,
     )
     {
-        parent::__construct($tables);
+        parent::__construct(StatementKind::ChecksumTable, $tables);
     }
 
 }

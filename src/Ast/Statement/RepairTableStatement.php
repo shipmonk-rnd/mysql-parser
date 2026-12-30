@@ -23,7 +23,7 @@ final class RepairTableStatement extends TableMaintenanceStatement
         public readonly array $options,
     )
     {
-        parent::__construct($tables);
+        parent::__construct(StatementKind::RepairTable, $tables);
     }
 
 }

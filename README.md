@@ -41,7 +41,7 @@ foreach ($parser->parse('ALTER TABLE book ADD COLUMN price DECIMAL(10, 2) NOT NU
 
 - `parse()` returns a list of statements. Empty statements are left out.
 - `parseSingleStatement()` returns one statement. It throws when the text does not have exactly one.
-- `$statement->kind`, `isDdl()` and `returnsRowset()` work for every statement. For example, `StatementKind::Commit` is `COMMIT`, and `StatementKind::Rollback` is `ROLLBACK` without `TO`.
+- `$statement->kind`, `isDdl()` and `returnsRowset()` work for every statement. The kind names the verb of the statement and the type of its object, for example `StatementKind::Commit`, `StatementKind::CreateUser` or `StatementKind::SetNames`.
 - `getSql()`, `getStartOffset()` and `getEndOffset()` of a node give its source text and position. The text includes comments.
 - `$statement->find(Placeholder::class)` returns all nodes of a class, see [Walking the tree](docs/walking-the-tree.md).
 

@@ -67,7 +67,7 @@ final class AccountManagementTest extends TestCase
         $statement = TestParser::create()->parseSingleStatement("GRANT SELECT (a, b), BACKUP_ADMIN, CREATE VIEW ON TABLE db.t TO u, 'v'@'%' WITH GRANT OPTION AS root WITH ROLE ALL EXCEPT r1");
 
         self::assertInstanceOf(GrantPrivilegesStatement::class, $statement);
-        self::assertSame(StatementKind::UserManagement, $statement->kind);
+        self::assertSame(StatementKind::Grant, $statement->kind);
         self::assertIsArray($statement->privileges);
         [$select, $backupAdmin, $createView] = $statement->privileges;
         self::assertInstanceOf(StaticPrivilege::class, $select);
@@ -299,7 +299,7 @@ final class AccountManagementTest extends TestCase
 
         $password = $parser->parseSingleStatement("SET PASSWORD FOR u TO RANDOM REPLACE 'y'");
         self::assertInstanceOf(SetPasswordStatement::class, $password);
-        self::assertSame(StatementKind::Set, $password->kind);
+        self::assertSame(StatementKind::SetPassword, $password->kind);
         self::assertInstanceOf(RandomPassword::class, $password->password);
         self::assertNotNull($password->replace);
 

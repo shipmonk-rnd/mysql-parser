@@ -32,7 +32,7 @@ final class CreateUserStatement extends Statement
         public readonly ?UserAttribute $attribute,
     )
     {
-        parent::__construct(StatementKind::UserManagement);
+        parent::__construct(StatementKind::CreateUser);
     }
 
     /**

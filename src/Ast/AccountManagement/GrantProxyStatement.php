@@ -23,7 +23,7 @@ final class GrantProxyStatement extends Statement
         public readonly bool $withGrantOption,
     )
     {
-        parent::__construct(StatementKind::UserManagement);
+        parent::__construct(StatementKind::Grant);
     }
 
     /**

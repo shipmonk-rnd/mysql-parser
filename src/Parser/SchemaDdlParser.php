@@ -80,7 +80,7 @@ final class SchemaDdlParser
         }
 
         if ($orReplace && $tokens->isKeywords('SPATIAL', 'REFERENCE')) {
-            return $this->finishUnchecked(StatementKind::SpatialReferenceSystem, $start);
+            return $this->finishUnchecked(StatementKind::CreateSpatialReferenceSystem, $start);
         }
 
         if ($orReplace || $hasViewPrefix) {
@@ -183,7 +183,7 @@ final class SchemaDdlParser
             return $this->session->accounts->parseCreate($start);
         }
 
-        $kind = $this->getUncheckedObjectKind();
+        $kind = $this->getUncheckedObjectKind('CREATE');
         if ($kind === null) {
             throw $tokens->error('expected object type');
         }
@@ -278,7 +278,7 @@ final class SchemaDdlParser
             return $this->session->accounts->parseAlterUser($start);
         }
 
-        $kind = $this->getUncheckedObjectKind();
+        $kind = $this->getUncheckedObjectKind('ALTER');
         if ($kind === null) {
             throw $tokens->error('expected object type');
         }
@@ -330,14 +330,14 @@ final class SchemaDdlParser
         if ($tokens->tryKeyword('PREPARE')) {
             $tokens->expectIdentifier('statement name');
 
-            return $tokens->locate(new GenericStatement(StatementKind::Prepared, isChecked: true, parts: []), $start);
+            return $tokens->locate(new GenericStatement(StatementKind::Deallocate, isChecked: true, parts: []), $start);
         }
 
         if ($tokens->isAnyKeyword('USER', 'ROLE')) {
             return $this->session->accounts->parseDrop($start);
         }
 
-        $kind = $this->getUncheckedObjectKind();
+        $kind = $this->getUncheckedObjectKind('DROP');
         if ($kind === null) {
             throw $tokens->error('expected object type');
         }
@@ -347,8 +347,10 @@ final class SchemaDdlParser
 
     /**
      * Kind of the object types whose statements the parser does not check
+     *
+     * @param 'CREATE'|'ALTER'|'DROP' $verb
      */
-    private function getUncheckedObjectKind(): ?StatementKind
+    private function getUncheckedObjectKind(string $verb): ?StatementKind
     {
         $tokens = $this->tokens;
         $token = $tokens->peek();
@@ -356,13 +358,27 @@ final class SchemaDdlParser
             return null;
         }
 
-        return match ($token->upper) {
-            'TABLESPACE' => StatementKind::Tablespace,
-            'UNDO' => $tokens->isKeyword('TABLESPACE', 1) ? StatementKind::Tablespace : null,
-            'LOGFILE' => $tokens->isKeyword('GROUP', 1) ? StatementKind::LogfileGroup : null,
-            'SERVER' => StatementKind::Server,
-            'SPATIAL' => $tokens->isKeyword('REFERENCE', 1) ? StatementKind::SpatialReferenceSystem : null,
-            'RESOURCE' => $tokens->isKeyword('GROUP', 1) ? StatementKind::ServerAdministration : null,
+        $isTablespace = $token->upper === 'TABLESPACE' || $tokens->isKeywords('UNDO', 'TABLESPACE');
+
+        return match (true) {
+            $isTablespace => match ($verb) {
+                'CREATE' => StatementKind::CreateTablespace,
+                'ALTER' => StatementKind::AlterTablespace,
+                'DROP' => StatementKind::DropTablespace,
+            },
+            $tokens->isKeywords('LOGFILE', 'GROUP') => match ($verb) {
+                'CREATE' => StatementKind::CreateLogfileGroup,
+                'ALTER' => StatementKind::AlterLogfileGroup,
+                'DROP' => StatementKind::DropLogfileGroup,
+            },
+            $token->upper === 'SERVER' => match ($verb) {
+                'CREATE' => StatementKind::CreateServer,
+                'ALTER' => StatementKind::AlterServer,
+                'DROP' => StatementKind::DropServer,
+            },
+            // the server has no ALTER here, but the parser accepts it, because it does not check these statements
+            $tokens->isKeywords('SPATIAL', 'REFERENCE') => $verb === 'DROP' ? StatementKind::DropSpatialReferenceSystem : StatementKind::CreateSpatialReferenceSystem,
+            $tokens->isKeywords('RESOURCE', 'GROUP') => StatementKind::ServerAdministration,
             default => null,
         };
     }

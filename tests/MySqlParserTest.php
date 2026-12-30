@@ -82,6 +82,7 @@ use ShipMonk\MySqlParser\Ast\Statement\DmlOption;
 use ShipMonk\MySqlParser\Ast\Statement\GenericStatement;
 use ShipMonk\MySqlParser\Ast\Statement\InsertStatement;
 use ShipMonk\MySqlParser\Ast\Statement\SelectStatement;
+use ShipMonk\MySqlParser\Ast\Statement\Statement;
 use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
 use ShipMonk\MySqlParser\Ast\Statement\UpdateStatement;
 use ShipMonk\MySqlParser\Ast\TableName;
@@ -228,8 +229,8 @@ final class MySqlParserTest extends TestCase
         yield 'alter function' => ['ALTER FUNCTION f SQL SECURITY INVOKER', StatementKind::AlterFunction, $ddl, $noRowset];
         yield 'create procedure' => ['CREATE PROCEDURE p() BEGIN SELECT 1; SELECT 2; END', StatementKind::CreateProcedure, $ddl, $noRowset];
         yield 'create event' => ['CREATE EVENT e ON SCHEDULE EVERY 1 DAY DO DELETE FROM t', StatementKind::CreateEvent, $ddl, $noRowset];
-        yield 'create tablespace' => ['CREATE TABLESPACE ts ADD DATAFILE \'f.ibd\'', StatementKind::Tablespace, $ddl, $noRowset];
-        yield 'set' => ['SET FOREIGN_KEY_CHECKS = 0', StatementKind::Set, $notDdl, $noRowset];
+        yield 'create tablespace' => ['CREATE TABLESPACE ts ADD DATAFILE \'f.ibd\'', StatementKind::CreateTablespace, $ddl, $noRowset];
+        yield 'set' => ['SET FOREIGN_KEY_CHECKS = 0', StatementKind::SetVariable, $notDdl, $noRowset];
         yield 'show' => ['SHOW CREATE TABLE t', StatementKind::Show, $notDdl, $rowset];
         yield 'explain' => ['EXPLAIN SELECT 1', StatementKind::Explain, $notDdl, $rowset];
         yield 'describe' => ['DESCRIBE t', StatementKind::Describe, $notDdl, $rowset];
@@ -253,33 +254,76 @@ final class MySqlParserTest extends TestCase
         yield 'rollback to' => ['ROLLBACK TO sp', StatementKind::RollbackToSavepoint, $notDdl, $noRowset];
         yield 'rollback to savepoint' => ['ROLLBACK WORK TO SAVEPOINT sp', StatementKind::RollbackToSavepoint, $notDdl, $noRowset];
         yield 'release savepoint' => ['RELEASE SAVEPOINT sp', StatementKind::ReleaseSavepoint, $notDdl, $noRowset];
-        yield 'set transaction' => ['SET TRANSACTION READ ONLY', StatementKind::Set, $notDdl, $noRowset];
-        yield 'set autocommit' => ['SET autocommit = 0', StatementKind::Set, $notDdl, $noRowset];
+        yield 'set transaction' => ['SET TRANSACTION READ ONLY', StatementKind::SetTransaction, $notDdl, $noRowset];
+        yield 'set autocommit' => ['SET autocommit = 0', StatementKind::SetVariable, $notDdl, $noRowset];
         yield 'lock tables' => ['LOCK TABLES t WRITE', StatementKind::LockTables, $notDdl, $noRowset];
         yield 'unlock tables' => ['UNLOCK TABLES', StatementKind::UnlockTables, $notDdl, $noRowset];
         yield 'lock instance' => ['LOCK INSTANCE FOR BACKUP', StatementKind::LockInstance, $notDdl, $noRowset];
         yield 'unlock instance' => ['UNLOCK INSTANCE', StatementKind::UnlockInstance, $notDdl, $noRowset];
-        yield 'prepare' => ['PREPARE s FROM \'SELECT 1\'', StatementKind::Prepared, $notDdl, $noRowset];
-        yield 'analyze' => ['ANALYZE TABLE t', StatementKind::TableMaintenance, $notDdl, $rowset];
-        yield 'grant' => ['GRANT SELECT ON *.* TO u', StatementKind::UserManagement, $notDdl, $noRowset];
-        yield 'create user' => ['CREATE USER u', StatementKind::UserManagement, $notDdl, $noRowset];
+        yield 'prepare' => ['PREPARE s FROM \'SELECT 1\'', StatementKind::Prepare, $notDdl, $noRowset];
+        yield 'analyze' => ['ANALYZE TABLE t', StatementKind::AnalyzeTable, $notDdl, $rowset];
+        yield 'grant' => ['GRANT SELECT ON *.* TO u', StatementKind::Grant, $notDdl, $noRowset];
+        yield 'create user' => ['CREATE USER u', StatementKind::CreateUser, $notDdl, $noRowset];
         yield 'flush' => ['FLUSH TABLES', StatementKind::ServerAdministration, $notDdl, $noRowset];
-        yield 'signal' => ['SIGNAL SQLSTATE \'45000\'', StatementKind::Diagnostics, $notDdl, $noRowset];
+        yield 'signal' => ['SIGNAL SQLSTATE \'45000\'', StatementKind::Signal, $notDdl, $noRowset];
         yield 'create temporary table select' => ['CREATE TEMPORARY TABLE t SELECT 1 AS a', StatementKind::CreateTable, $notDdl, $noRowset];
         yield 'drop temporary table' => ['DROP TEMPORARY TABLE IF EXISTS t', StatementKind::DropTable, $notDdl, $noRowset];
         yield 'import table' => ['IMPORT TABLE FROM \'t_*.sdi\'', StatementKind::ImportTable, $ddl, $noRowset];
-        yield 'check table' => ['CHECK TABLE t, u EXTENDED', StatementKind::TableMaintenance, $notDdl, $rowset];
-        yield 'checksum table' => ['CHECKSUM TABLE t QUICK', StatementKind::TableMaintenance, $notDdl, $rowset];
-        yield 'optimize table' => ['OPTIMIZE LOCAL TABLE t', StatementKind::TableMaintenance, $notDdl, $rowset];
-        yield 'repair table' => ['REPAIR TABLE t QUICK', StatementKind::TableMaintenance, $notDdl, $rowset];
-        yield 'cache index' => ['CACHE INDEX t IN hot', StatementKind::TableMaintenance, $notDdl, $rowset];
-        yield 'load index' => ['LOAD INDEX INTO CACHE t IGNORE LEAVES', StatementKind::Load, $notDdl, $rowset];
+        yield 'check table' => ['CHECK TABLE t, u EXTENDED', StatementKind::CheckTable, $notDdl, $rowset];
+        yield 'checksum table' => ['CHECKSUM TABLE t QUICK', StatementKind::ChecksumTable, $notDdl, $rowset];
+        yield 'optimize table' => ['OPTIMIZE LOCAL TABLE t', StatementKind::OptimizeTable, $notDdl, $rowset];
+        yield 'repair table' => ['REPAIR TABLE t QUICK', StatementKind::RepairTable, $notDdl, $rowset];
+        yield 'cache index' => ['CACHE INDEX t IN hot', StatementKind::CacheIndex, $notDdl, $rowset];
+        yield 'load index' => ['LOAD INDEX INTO CACHE t IGNORE LEAVES', StatementKind::LoadIndex, $notDdl, $rowset];
         yield 'load data' => ['LOAD DATA INFILE \'/tmp/x\' INTO TABLE t', StatementKind::Load, $notDdl, $noRowset];
         yield 'xa recover' => ['XA RECOVER CONVERT XID', StatementKind::Xa, $notDdl, $rowset];
         yield 'xa start' => ['XA START \'x\'', StatementKind::Xa, $notDdl, $noRowset];
         yield 'xa commit' => ['XA COMMIT \'x\' ONE PHASE', StatementKind::Xa, $notDdl, $noRowset];
         yield 'xa rollback' => ['XA ROLLBACK \'x\'', StatementKind::Xa, $notDdl, $noRowset];
-        yield 'execute' => ['EXECUTE s', StatementKind::Prepared, $notDdl, $noRowset];
+        yield 'execute' => ['EXECUTE s', StatementKind::Execute, $notDdl, $noRowset];
+        yield 'create undo tablespace' => ['CREATE UNDO TABLESPACE ts ADD DATAFILE \'f.ibu\'', StatementKind::CreateTablespace, $ddl, $noRowset];
+        yield 'alter tablespace' => ['ALTER TABLESPACE ts RENAME TO ts2', StatementKind::AlterTablespace, $ddl, $noRowset];
+        yield 'alter undo tablespace' => ['ALTER UNDO TABLESPACE ts SET INACTIVE', StatementKind::AlterTablespace, $ddl, $noRowset];
+        yield 'drop tablespace' => ['DROP TABLESPACE ts', StatementKind::DropTablespace, $ddl, $noRowset];
+        yield 'drop undo tablespace' => ['DROP UNDO TABLESPACE ts', StatementKind::DropTablespace, $ddl, $noRowset];
+        yield 'create logfile group' => ['CREATE LOGFILE GROUP g ADD UNDOFILE \'f\' ENGINE = NDB', StatementKind::CreateLogfileGroup, $ddl, $noRowset];
+        yield 'alter logfile group' => ['ALTER LOGFILE GROUP g ADD UNDOFILE \'f\' ENGINE = NDB', StatementKind::AlterLogfileGroup, $ddl, $noRowset];
+        yield 'drop logfile group' => ['DROP LOGFILE GROUP g ENGINE = NDB', StatementKind::DropLogfileGroup, $ddl, $noRowset];
+        yield 'create server' => ['CREATE SERVER s FOREIGN DATA WRAPPER mysql OPTIONS (HOST \'h\')', StatementKind::CreateServer, $ddl, $noRowset];
+        yield 'alter server' => ['ALTER SERVER s OPTIONS (USER \'x\')', StatementKind::AlterServer, $ddl, $noRowset];
+        yield 'drop server' => ['DROP SERVER IF EXISTS s', StatementKind::DropServer, $ddl, $noRowset];
+        yield 'create spatial reference system' => ['CREATE SPATIAL REFERENCE SYSTEM 4120 NAME \'x\' DEFINITION \'y\'', StatementKind::CreateSpatialReferenceSystem, $ddl, $noRowset];
+        yield 'create or replace spatial reference system' => ['CREATE OR REPLACE SPATIAL REFERENCE SYSTEM 4120 NAME \'x\' DEFINITION \'y\'', StatementKind::CreateSpatialReferenceSystem, $ddl, $noRowset];
+        yield 'drop spatial reference system' => ['DROP SPATIAL REFERENCE SYSTEM 4120', StatementKind::DropSpatialReferenceSystem, $ddl, $noRowset];
+        yield 'drop resource group' => ['DROP RESOURCE GROUP g', StatementKind::ServerAdministration, $notDdl, $noRowset];
+        yield 'set names' => ['SET NAMES utf8mb4', StatementKind::SetNames, $notDdl, $noRowset];
+        yield 'set names and a variable' => ['SET NAMES utf8mb4, @a = 1', StatementKind::SetVariable, $notDdl, $noRowset];
+        yield 'set a variable and names' => ['SET @a = 1, NAMES utf8mb4', StatementKind::SetVariable, $notDdl, $noRowset];
+        yield 'set names and character set' => ['SET NAMES utf8mb4, CHARACTER SET utf8mb4', StatementKind::SetNames, $notDdl, $noRowset];
+        yield 'set character set and names' => ['SET CHARACTER SET utf8mb4, NAMES utf8mb4', StatementKind::SetCharacterSet, $notDdl, $noRowset];
+        yield 'set charset' => ['SET CHARSET DEFAULT', StatementKind::SetCharacterSet, $notDdl, $noRowset];
+        yield 'set session transaction' => ['SET SESSION TRANSACTION READ WRITE', StatementKind::SetTransaction, $notDdl, $noRowset];
+        yield 'set password' => ['SET PASSWORD = \'x\'', StatementKind::SetPassword, $notDdl, $noRowset];
+        yield 'set role' => ['SET ROLE ALL', StatementKind::SetRole, $notDdl, $noRowset];
+        yield 'set default role' => ['SET DEFAULT ROLE NONE TO u', StatementKind::SetDefaultRole, $notDdl, $noRowset];
+        yield 'set resource group' => ['SET RESOURCE GROUP rg', StatementKind::SetResourceGroup, $notDdl, $noRowset];
+        yield 'deallocate prepare' => ['DEALLOCATE PREPARE s', StatementKind::Deallocate, $notDdl, $noRowset];
+        yield 'drop prepare' => ['DROP PREPARE s', StatementKind::Deallocate, $notDdl, $noRowset];
+        yield 'alter user' => ['ALTER USER u ACCOUNT LOCK', StatementKind::AlterUser, $notDdl, $noRowset];
+        yield 'alter user default role' => ['ALTER USER u DEFAULT ROLE ALL', StatementKind::AlterUser, $notDdl, $noRowset];
+        yield 'alter user registration' => ['ALTER USER u 2 FACTOR UNREGISTER', StatementKind::AlterUser, $notDdl, $noRowset];
+        yield 'drop user' => ['DROP USER u', StatementKind::DropUser, $notDdl, $noRowset];
+        yield 'rename user' => ['RENAME USER a TO b', StatementKind::RenameUser, $notDdl, $noRowset];
+        yield 'create role' => ['CREATE ROLE r', StatementKind::CreateRole, $notDdl, $noRowset];
+        yield 'drop role' => ['DROP ROLE r', StatementKind::DropRole, $notDdl, $noRowset];
+        yield 'grant role' => ['GRANT r TO u', StatementKind::Grant, $notDdl, $noRowset];
+        yield 'grant proxy' => ['GRANT PROXY ON a TO b', StatementKind::Grant, $notDdl, $noRowset];
+        yield 'revoke' => ['REVOKE SELECT ON *.* FROM u', StatementKind::Revoke, $notDdl, $noRowset];
+        yield 'revoke all' => ['REVOKE ALL, GRANT OPTION FROM u', StatementKind::Revoke, $notDdl, $noRowset];
+        yield 'revoke role' => ['REVOKE r FROM u', StatementKind::Revoke, $notDdl, $noRowset];
+        yield 'revoke proxy' => ['REVOKE PROXY ON a FROM b', StatementKind::Revoke, $notDdl, $noRowset];
+        yield 'resignal' => ['RESIGNAL', StatementKind::Resignal, $notDdl, $noRowset];
+        yield 'get diagnostics' => ['GET DIAGNOSTICS @n = NUMBER', StatementKind::GetDiagnostics, $notDdl, $noRowset];
     }
 
     public function testStatementWithoutGrammarCheckIsMarked(): void
@@ -326,22 +370,54 @@ final class MySqlParserTest extends TestCase
         self::assertCount(1, $parser->parse('CREATE PROCEDURE p() BEGIN SELECT 1; END'));
     }
 
-    public function testTransactionStatementsInStoredProgram(): void
+    /**
+     * @param list<StatementKind> $kinds
+     */
+    #[DataProvider('provideStoredProgramBodies')]
+    public function testStatementKindsInStoredProgram(
+        string $body,
+        array $kinds,
+    ): void
     {
-        $sql = 'CREATE PROCEDURE p() BEGIN START TRANSACTION; BEGIN END; ROLLBACK TO sp; ROLLBACK; END';
-        $kinds = [];
-        foreach ((new MySqlParser())->parseSingleStatement($sql)->find(GenericStatement::class) as $statement) {
-            $kinds[] = $statement->kind;
-        }
+        $procedure = TestParser::create()->parseSingleStatement("CREATE PROCEDURE p() {$body}");
+        $statements = $procedure->find(Statement::class);
 
-        self::assertSame([
-            StatementKind::CreateProcedure,
-            StatementKind::Compound,
-            StatementKind::StartTransaction,
-            StatementKind::Compound,
-            StatementKind::RollbackToSavepoint,
-            StatementKind::Rollback,
-        ], $kinds);
+        self::assertSame(
+            [StatementKind::CreateProcedure, ...$kinds],
+            array_map(static fn (Statement $statement): StatementKind => $statement->kind, $statements),
+        );
+        foreach ($statements as $statement) {
+            self::assertSame($statement === $procedure, $statement->isDdl());
+            self::assertFalse($statement->returnsRowset());
+        }
+    }
+
+    /**
+     * @return iterable<string, array{string, list<StatementKind>}>
+     */
+    public static function provideStoredProgramBodies(): iterable
+    {
+        yield 'transaction' => [
+            'BEGIN START TRANSACTION; BEGIN END; ROLLBACK TO sp; ROLLBACK; END',
+            [StatementKind::Block, StatementKind::StartTransaction, StatementKind::Block, StatementKind::RollbackToSavepoint, StatementKind::Rollback],
+        ];
+        yield 'if' => ['IF 1 THEN DO 1; ELSE SET @a = 1; END IF', [StatementKind::If, StatementKind::Do, StatementKind::SetVariable]];
+        yield 'case' => ['CASE WHEN 1 THEN DO 1; END CASE', [StatementKind::Case, StatementKind::Do]];
+        yield 'loop' => ['l: LOOP ITERATE l; LEAVE l; END LOOP', [StatementKind::Loop, StatementKind::Iterate, StatementKind::Leave]];
+        yield 'repeat' => ['REPEAT DO 1; UNTIL 1 END REPEAT', [StatementKind::Repeat, StatementKind::Do]];
+        yield 'while' => ['WHILE 1 DO DO 1; END WHILE', [StatementKind::While, StatementKind::Do]];
+        yield 'cursor' => [
+            'BEGIN DECLARE a INT; DECLARE c CURSOR FOR SELECT 1; OPEN c; FETCH c INTO a; CLOSE c; END',
+            [StatementKind::Block, StatementKind::OpenCursor, StatementKind::FetchCursor, StatementKind::CloseCursor],
+        ];
+        yield 'handler' => ['BEGIN DECLARE EXIT HANDLER FOR SQLEXCEPTION RESIGNAL; END', [StatementKind::Block, StatementKind::Resignal]];
+    }
+
+    public function testReturnStatementKind(): void
+    {
+        $function = TestParser::create()->parseSingleStatement('CREATE FUNCTION f() RETURNS INT RETURN 1');
+
+        self::assertSame(StatementKind::Return, $function->find(Statement::class)[1]->kind);
     }
 
     public function testAlterTableActions(): void

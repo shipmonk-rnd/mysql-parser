@@ -17,10 +17,11 @@ abstract class TableMaintenanceStatement extends Statement
      * @param non-empty-list<TableName> $tables
      */
     public function __construct(
+        StatementKind $kind,
         public readonly array $tables,
     )
     {
-        parent::__construct(StatementKind::TableMaintenance);
+        parent::__construct($kind);
     }
 
     /**

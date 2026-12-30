@@ -96,7 +96,7 @@ final class TableMaintenanceParser
                     $tokens->expectIdentifier('key cache name');
                 }
 
-                return $tokens->locate(new GenericStatement(StatementKind::TableMaintenance, isChecked: true, parts: $parts), $start);
+                return $tokens->locate(new GenericStatement(StatementKind::CacheIndex, isChecked: true, parts: $parts), $start);
 
             default:
                 throw new LogicException("Unexpected table maintenance keyword {$keyword}");
@@ -115,7 +115,7 @@ final class TableMaintenanceParser
         $tokens->expectKeywords('LOAD', 'INDEX', 'INTO', 'CACHE');
         $parts = $this->parseKeyCacheTables(isLoad: true);
 
-        return $tokens->locate(new GenericStatement(StatementKind::Load, isChecked: true, parts: $parts, returnsRowset: true), $start);
+        return $tokens->locate(new GenericStatement(StatementKind::LoadIndex, isChecked: true, parts: $parts, returnsRowset: true), $start);
     }
 
     /**

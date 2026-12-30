@@ -17,7 +17,7 @@ final class SetRoleStatement extends Statement
         public readonly RoleSet $roles,
     )
     {
-        parent::__construct(StatementKind::Set);
+        parent::__construct(StatementKind::SetRole);
     }
 
     /**

@@ -22,7 +22,7 @@ final class DropUserStatement extends Statement
         public readonly array $users,
     )
     {
-        parent::__construct(StatementKind::UserManagement);
+        parent::__construct(StatementKind::DropUser);
     }
 
     /**

@@ -24,7 +24,7 @@ final class RevokeProxyStatement extends Statement
         public readonly bool $ignoreUnknownUser,
     )
     {
-        parent::__construct(StatementKind::UserManagement);
+        parent::__construct(StatementKind::Revoke);
     }
 
     /**

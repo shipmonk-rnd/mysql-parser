@@ -20,7 +20,7 @@ final class RenameUserStatement extends Statement
         public readonly array $renames,
     )
     {
-        parent::__construct(StatementKind::UserManagement);
+        parent::__construct(StatementKind::RenameUser);
     }
 
     /**

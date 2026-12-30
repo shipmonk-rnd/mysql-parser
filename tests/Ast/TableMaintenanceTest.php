@@ -32,7 +32,7 @@ final class TableMaintenanceTest extends TestCase
         self::assertSame(['t', 's.u'], self::tableNames($statement));
         self::assertTrue($statement->noWriteToBinlog);
         self::assertNull($statement->histogram);
-        self::assertSame(StatementKind::TableMaintenance, $statement->kind);
+        self::assertSame(StatementKind::AnalyzeTable, $statement->kind);
         self::assertTrue($statement->returnsRowset());
         self::assertFalse($statement->isDdl());
     }
@@ -108,14 +108,14 @@ final class TableMaintenanceTest extends TestCase
         $cache = $parser->parseSingleStatement('CACHE INDEX t KEY (a, PRIMARY), s.u IN hot');
         self::assertInstanceOf(GenericStatement::class, $cache);
         self::assertTrue($cache->isChecked);
-        self::assertSame(StatementKind::TableMaintenance, $cache->kind);
+        self::assertSame(StatementKind::CacheIndex, $cache->kind);
         self::assertTrue($cache->returnsRowset());
         self::assertSame(['t', 's.u'], array_map(static fn (TableName $name): string => $name->getFullName(), $cache->find(TableName::class)));
 
         $load = $parser->parseSingleStatement('LOAD INDEX INTO CACHE t PARTITION (ALL) IGNORE LEAVES');
         self::assertInstanceOf(GenericStatement::class, $load);
         self::assertTrue($load->isChecked);
-        self::assertSame(StatementKind::Load, $load->kind);
+        self::assertSame(StatementKind::LoadIndex, $load->kind);
         self::assertTrue($load->returnsRowset());
         self::assertCount(1, $load->find(TableName::class));
     }

@@ -23,7 +23,7 @@ final class AnalyzeTableStatement extends TableMaintenanceStatement
         public readonly ?HistogramAction $histogram,
     )
     {
-        parent::__construct($tables);
+        parent::__construct(StatementKind::AnalyzeTable, $tables);
     }
 
     /**
