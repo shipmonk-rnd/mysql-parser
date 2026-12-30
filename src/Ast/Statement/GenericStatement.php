@@ -19,13 +19,14 @@ final class GenericStatement extends Statement
 {
 
     /**
-     * @param list<Node> $parts parsed parts in the source order
+     * @param list<Node> $parts         parsed parts in the source order
+     * @param bool       $returnsRowset does the server send a result set for the statement. The caller must give the right value, because $kind does not override it.
      */
     public function __construct(
         StatementKind $kind,
         public readonly bool $isChecked,
         public readonly array $parts,
-        private readonly bool $returnsRowset = false,
+        private readonly bool $returnsRowset,
     )
     {
         parent::__construct($kind);
@@ -41,7 +42,7 @@ final class GenericStatement extends Statement
 
     public function returnsRowset(): bool
     {
-        return $this->returnsRowset || parent::returnsRowset();
+        return $this->returnsRowset;
     }
 
 }

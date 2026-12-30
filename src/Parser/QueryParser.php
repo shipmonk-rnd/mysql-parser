@@ -401,7 +401,7 @@ final class QueryParser
             $itemStart = $tokens->getPosition();
             $tokens->next();
             $asterisk = $tokens->locate(new Asterisk([]), $itemStart);
-            $items[] = $tokens->locate(new SelectItem($asterisk), $itemStart);
+            $items[] = $tokens->locate(new SelectItem($asterisk, null), $itemStart);
         } else {
             $items[] = $this->parseSelectItem();
         }
@@ -426,7 +426,7 @@ final class QueryParser
                 $qualifier = [$tokens->expectIdentifier()];
                 $tokens->skip(2);
 
-                return $tokens->locate(new SelectItem($tokens->locate(new Asterisk($qualifier), $start)), $start);
+                return $tokens->locate(new SelectItem($tokens->locate(new Asterisk($qualifier), $start), null), $start);
             }
             if ($tokens->isSymbol('.', 3) && $tokens->isSymbol('*', 4)) {
                 $qualifier = [$tokens->expectIdentifier()];
@@ -434,7 +434,7 @@ final class QueryParser
                 $qualifier[] = $tokens->expectIdentifierAfterDot();
                 $tokens->skip(2);
 
-                return $tokens->locate(new SelectItem($tokens->locate(new Asterisk($qualifier), $start)), $start);
+                return $tokens->locate(new SelectItem($tokens->locate(new Asterisk($qualifier), $start), null), $start);
             }
         }
 
@@ -517,7 +517,7 @@ final class QueryParser
         if ($token->type === TokenType::Integer) {
             $tokens->next();
 
-            return $tokens->locate(new Literal(LiteralType::Integer, $token->text), $start);
+            return $tokens->locate(new Literal(LiteralType::Integer, $token->text, null), $start);
         }
 
         if ($token->type === TokenType::Placeholder) {
@@ -651,11 +651,11 @@ final class QueryParser
         $token = $tokens->peek();
 
         if ($token->type === TokenType::String) {
-            $literal = new Literal(LiteralType::String, $tokens->stringValue($token));
+            $literal = new Literal(LiteralType::String, $tokens->stringValue($token), null);
         } elseif ($token->type === TokenType::HexLiteral) {
-            $literal = new Literal(LiteralType::Hexadecimal, $token->text);
+            $literal = new Literal(LiteralType::Hexadecimal, $token->text, null);
         } elseif ($token->type === TokenType::BitLiteral) {
-            $literal = new Literal(LiteralType::Bit, $token->text);
+            $literal = new Literal(LiteralType::Bit, $token->text, null);
         } else {
             throw $tokens->error('expected string');
         }

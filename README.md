@@ -133,7 +133,7 @@ CREATE TABLE book (
 
 You can build a new table or index statement from parsed parts and print it:
 
-- Expressions must come from the parser, because the printer writes their source text. Literals can be new.
+- Expressions must come from the parser, because the printer writes their source text. Literals can be new, for example `new Literal(LiteralType::Integer, '5', null)`. The last argument is the character set of an introducer, such as `latin1` for `_latin1'a'`.
 - Partition definitions, the query of `CREATE TABLE ... SELECT` and the `ALTER TABLE` actions `KeywordAction`, `OrderBy` and those of partitions must also come from the parser.
 - Comments between the parts are not printed.
 

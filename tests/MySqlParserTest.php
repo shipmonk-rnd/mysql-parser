@@ -326,6 +326,8 @@ final class MySqlParserTest extends TestCase
         yield 'revoke proxy' => ['REVOKE PROXY ON a FROM b', StatementKind::Revoke, $notDdl, $noRowset];
         yield 'resignal' => ['RESIGNAL', StatementKind::Resignal, $notDdl, $noRowset];
         yield 'get diagnostics' => ['GET DIAGNOSTICS @n = NUMBER', StatementKind::GetDiagnostics, $notDdl, $noRowset];
+        yield 'create loadable function' => ['CREATE FUNCTION f RETURNS INTEGER SONAME \'f.so\'', StatementKind::CreateFunction, $ddl, $noRowset];
+        yield 'alter event' => ['ALTER EVENT e ENABLE', StatementKind::AlterEvent, $ddl, $noRowset];
     }
 
     public function testStatementWithoutGrammarCheckIsMarked(): void

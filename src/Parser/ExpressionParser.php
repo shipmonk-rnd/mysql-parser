@@ -575,27 +575,27 @@ final class ExpressionParser
             case TokenType::Integer:
                 $tokens->next();
 
-                return $tokens->locate(new Literal(LiteralType::Integer, $token->text), $start);
+                return $tokens->locate(new Literal(LiteralType::Integer, $token->text, null), $start);
 
             case TokenType::Decimal:
                 $tokens->next();
 
-                return $tokens->locate(new Literal(LiteralType::Decimal, $token->text), $start);
+                return $tokens->locate(new Literal(LiteralType::Decimal, $token->text, null), $start);
 
             case TokenType::Float:
                 $tokens->next();
 
-                return $tokens->locate(new Literal(LiteralType::Float, $token->text), $start);
+                return $tokens->locate(new Literal(LiteralType::Float, $token->text, null), $start);
 
             case TokenType::HexLiteral:
                 $tokens->next();
 
-                return $tokens->locate(new Literal(LiteralType::Hexadecimal, $token->text), $start);
+                return $tokens->locate(new Literal(LiteralType::Hexadecimal, $token->text, null), $start);
 
             case TokenType::BitLiteral:
                 $tokens->next();
 
-                return $tokens->locate(new Literal(LiteralType::Bit, $token->text), $start);
+                return $tokens->locate(new Literal(LiteralType::Bit, $token->text, null), $start);
 
             case TokenType::Placeholder:
                 $tokens->next();
@@ -658,13 +658,13 @@ final class ExpressionParser
             case 'NULL':
                 $tokens->next();
 
-                return $tokens->locate(new Literal(LiteralType::Null, 'NULL'), $start);
+                return $tokens->locate(new Literal(LiteralType::Null, 'NULL', null), $start);
 
             case 'TRUE':
             case 'FALSE':
                 $tokens->next();
 
-                return $tokens->locate(new Literal(LiteralType::Boolean, $upper), $start);
+                return $tokens->locate(new Literal(LiteralType::Boolean, $upper, null), $start);
 
             case 'BINARY':
                 $tokens->next();
@@ -781,7 +781,7 @@ final class ExpressionParser
             if ($temporalType !== null) {
                 $tokens->skip(2);
 
-                return $tokens->locate(new Literal($temporalType, $tokens->stringValue($next)), $start);
+                return $tokens->locate(new Literal($temporalType, $tokens->stringValue($next), null), $start);
             }
         }
 
@@ -847,7 +847,7 @@ final class ExpressionParser
         if ($allowJsonOperator && ($tokens->isSymbol('->') || $tokens->isSymbol('->>'))) {
             $operator = $tokens->next()->text;
             $pathStart = $tokens->getPosition();
-            $path = $tokens->locate(new Literal(LiteralType::String, $tokens->expectString('JSON path')), $pathStart);
+            $path = $tokens->locate(new Literal(LiteralType::String, $tokens->expectString('JSON path'), null), $pathStart);
 
             return $tokens->locate(new BinaryOperation($identifier, BinaryOperator::from($operator), $path, $operator), $start);
         }
@@ -1226,7 +1226,7 @@ final class ExpressionParser
             $arguments = [];
             if ($takesPrecision && $tokens->isType(TokenType::Integer)) {
                 $argumentStart = $tokens->getPosition();
-                $arguments[] = $tokens->locate(new Literal(LiteralType::Integer, $tokens->next()->text), $argumentStart);
+                $arguments[] = $tokens->locate(new Literal(LiteralType::Integer, $tokens->next()->text, null), $argumentStart);
             }
             $tokens->expectSymbol(')');
 
@@ -1460,7 +1460,7 @@ final class ExpressionParser
                 $tokens->expectKeywords('TIME', 'ZONE');
                 $tokens->tryKeyword('INTERVAL');
                 $timeZoneStart = $tokens->getPosition();
-                $timeZone = $tokens->locate(new Literal(LiteralType::String, $tokens->expectString('time zone')), $timeZoneStart);
+                $timeZone = $tokens->locate(new Literal(LiteralType::String, $tokens->expectString('time zone'), null), $timeZoneStart);
                 $expression = $tokens->locate(new AtTimeZoneExpression($expression, $timeZone), $expressionStart);
                 $tokens->expectKeyword('AS');
                 $typeStart = $tokens->getPosition();
@@ -1511,11 +1511,11 @@ final class ExpressionParser
         $token = $tokens->peek();
 
         if ($token->type === TokenType::String) {
-            $literal = new Literal(LiteralType::String, $tokens->stringValue($token));
+            $literal = new Literal(LiteralType::String, $tokens->stringValue($token), null);
         } elseif ($token->type === TokenType::HexLiteral) {
-            $literal = new Literal(LiteralType::Hexadecimal, $token->text);
+            $literal = new Literal(LiteralType::Hexadecimal, $token->text, null);
         } elseif ($token->type === TokenType::BitLiteral) {
-            $literal = new Literal(LiteralType::Bit, $token->text);
+            $literal = new Literal(LiteralType::Bit, $token->text, null);
         } else {
             throw $tokens->error('expected separator string');
         }
@@ -1627,7 +1627,7 @@ final class ExpressionParser
             case TokenType::Integer:
                 $tokens->next();
 
-                return $tokens->locate(new Literal(LiteralType::Integer, $token->text), $start);
+                return $tokens->locate(new Literal(LiteralType::Integer, $token->text, null), $start);
 
             case TokenType::Placeholder:
                 $tokens->next();
@@ -1884,33 +1884,33 @@ final class ExpressionParser
             case TokenType::Integer:
                 $tokens->next();
 
-                return $tokens->locate(new Literal(LiteralType::Integer, $token->text), $start);
+                return $tokens->locate(new Literal(LiteralType::Integer, $token->text, null), $start);
 
             case TokenType::Decimal:
                 $tokens->next();
 
-                return $tokens->locate(new Literal(LiteralType::Decimal, $token->text), $start);
+                return $tokens->locate(new Literal(LiteralType::Decimal, $token->text, null), $start);
 
             case TokenType::Float:
                 $tokens->next();
 
-                return $tokens->locate(new Literal(LiteralType::Float, $token->text), $start);
+                return $tokens->locate(new Literal(LiteralType::Float, $token->text, null), $start);
 
             case TokenType::HexLiteral:
                 $tokens->next();
 
-                return $tokens->locate(new Literal(LiteralType::Hexadecimal, $token->text), $start);
+                return $tokens->locate(new Literal(LiteralType::Hexadecimal, $token->text, null), $start);
 
             case TokenType::BitLiteral:
                 $tokens->next();
 
-                return $tokens->locate(new Literal(LiteralType::Bit, $token->text), $start);
+                return $tokens->locate(new Literal(LiteralType::Bit, $token->text, null), $start);
 
             case TokenType::Word:
                 if ($token->upper === 'TRUE' || $token->upper === 'FALSE') {
                     $tokens->next();
 
-                    return $tokens->locate(new Literal(LiteralType::Boolean, $token->upper), $start);
+                    return $tokens->locate(new Literal(LiteralType::Boolean, $token->upper, null), $start);
                 }
 
                 return $this->tryParsePrefixedLiteral() ?? throw $tokens->error('expected literal');
@@ -1952,7 +1952,7 @@ final class ExpressionParser
     {
         $start = $this->tokens->getPosition();
         if ($this->tokens->tryKeyword('NULL')) {
-            return $this->tokens->locate(new Literal(LiteralType::Null, 'NULL'), $start);
+            return $this->tokens->locate(new Literal(LiteralType::Null, 'NULL', null), $start);
         }
 
         return $this->parseSignedLiteral();

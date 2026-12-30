@@ -485,7 +485,7 @@ final class ShowParser
         $start = $tokens->getPosition();
         $tokens->next();
         $patternStart = $tokens->getPosition();
-        $pattern = $tokens->locate(new Literal(LiteralType::String, $tokens->expectString('pattern')), $patternStart);
+        $pattern = $tokens->locate(new Literal(LiteralType::String, $tokens->expectString('pattern'), null), $patternStart);
 
         return $tokens->locate(new ShowLikeFilter($pattern), $start);
     }

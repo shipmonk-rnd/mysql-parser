@@ -28,7 +28,7 @@ use function strlen;
 use function substr;
 
 /**
- * Compares getChildren() of each node class with the public properties of the class.
+ * Checks each node class: getChildren() against the public properties, and the parameters of the constructor.
  * A node class without a statement in accepted.sql fails the test.
  */
 final class NodeChildrenTest extends TestCase
@@ -58,7 +58,7 @@ final class NodeChildrenTest extends TestCase
             self::assertSame($expected, $actual, 'Children of ' . $node::class . ': ' . $node->getSql());
         }
 
-        self::assertSame([], array_values(array_diff(self::getNodeClasses(), array_keys($testedClasses))), 'accepted.sql must contain each node class.');
+        self::assertSame([], array_values(array_diff(self::getNodeClasses(includeAbstract: false), array_keys($testedClasses))), 'accepted.sql must contain each node class.');
     }
 
     public function testChildrenAreInSourceOrderAndInsideParent(): void
@@ -75,6 +75,21 @@ final class NodeChildrenTest extends TestCase
         }
     }
 
+    public function testConstructorsHaveNoDefaultValues(): void
+    {
+        $optionalParameters = [];
+
+        foreach (self::getNodeClasses(includeAbstract: true) as $class) {
+            foreach ((new ReflectionClass($class))->getConstructor()?->getParameters() ?? [] as $parameter) {
+                if ($parameter->isOptional()) {
+                    $optionalParameters[] = "{$class}::\${$parameter->getName()}";
+                }
+            }
+        }
+
+        self::assertSame([], $optionalParameters);
+    }
+
     /**
      * PHP permits such a property, but then an array cast and a dump show two properties with one name.
      */
@@ -84,7 +99,7 @@ final class NodeChildrenTest extends TestCase
         $privateNames = array_map($getName, (new ReflectionClass(Node::class))->getProperties(ReflectionProperty::IS_PRIVATE));
         self::assertNotSame([], $privateNames);
 
-        foreach (self::getNodeClasses() as $class) {
+        foreach (self::getNodeClasses(includeAbstract: false) as $class) {
             $names = array_map($getName, (new ReflectionClass($class))->getProperties());
             self::assertSame([], array_values(array_intersect($names, $privateNames)), $class);
         }
@@ -140,7 +155,7 @@ final class NodeChildrenTest extends TestCase
     /**
      * @return list<class-string<Node>>
      */
-    private static function getNodeClasses(): array
+    private static function getNodeClasses(bool $includeAbstract): array
     {
         $directory = dirname(__DIR__, 2) . '/src/Ast';
         $classes = [];
@@ -148,7 +163,7 @@ final class NodeChildrenTest extends TestCase
         /** @var SplFileInfo $file */
         foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($directory, FilesystemIterator::SKIP_DOTS)) as $file) {
             $class = 'ShipMonk\MySqlParser\Ast' . str_replace('/', '\\', substr($file->getPathname(), strlen($directory), -strlen('.php')));
-            if (is_subclass_of($class, Node::class) && !(new ReflectionClass($class))->isAbstract()) {
+            if (is_subclass_of($class, Node::class) && ($includeAbstract || !(new ReflectionClass($class))->isAbstract())) {
                 $classes[] = $class;
             }
         }

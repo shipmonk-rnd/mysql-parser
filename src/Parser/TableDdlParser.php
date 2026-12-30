@@ -984,22 +984,22 @@ final class TableDdlParser
                 throw $tokens->error('expected number');
             }
 
-            return $tokens->locate(new TableOption($name, $this->parseNumber(), TableOptionValueKind::Number), $start);
+            return $tokens->locate(new TableOption($name, $this->parseNumber(), TableOptionValueKind::Number, []), $start);
         }
 
         if (isset(self::STRING_TABLE_OPTIONS[$name])) {
             $tokens->trySymbol('=');
 
-            return $tokens->locate(new TableOption($name, $tokens->expectString(), TableOptionValueKind::String), $start);
+            return $tokens->locate(new TableOption($name, $tokens->expectString(), TableOptionValueKind::String, []), $start);
         }
 
         if (isset(self::TERNARY_TABLE_OPTIONS[$name])) {
             $tokens->trySymbol('=');
             if ($tokens->tryKeyword('DEFAULT')) {
-                return $tokens->locate(new TableOption($name, 'DEFAULT', TableOptionValueKind::Keyword), $start);
+                return $tokens->locate(new TableOption($name, 'DEFAULT', TableOptionValueKind::Keyword, []), $start);
             }
 
-            return $tokens->locate(new TableOption($name, $this->parseNumber(), TableOptionValueKind::Number), $start);
+            return $tokens->locate(new TableOption($name, $this->parseNumber(), TableOptionValueKind::Number, []), $start);
         }
 
         switch ($name) {
@@ -1007,28 +1007,28 @@ final class TableDdlParser
                 $tokens->trySymbol('=');
                 $value = $this->parseNameOrString('engine name');
 
-                return $tokens->locate(new TableOption($name, $value[0], $value[1]), $start);
+                return $tokens->locate(new TableOption($name, $value[0], $value[1], []), $start);
 
             case 'SECONDARY_ENGINE':
                 $tokens->trySymbol('=');
                 if ($tokens->tryKeyword('NULL')) {
-                    return $tokens->locate(new TableOption($name, 'NULL', TableOptionValueKind::Keyword), $start);
+                    return $tokens->locate(new TableOption($name, 'NULL', TableOptionValueKind::Keyword, []), $start);
                 }
                 $value = $this->parseNameOrString('engine name');
 
-                return $tokens->locate(new TableOption($name, $value[0], $value[1]), $start);
+                return $tokens->locate(new TableOption($name, $value[0], $value[1], []), $start);
 
             case 'ROW_FORMAT':
                 $tokens->trySymbol('=');
                 $format = $tokens->expectAnyKeyword('DEFAULT', 'FIXED', 'DYNAMIC', 'COMPRESSED', 'REDUNDANT', 'COMPACT');
 
-                return $tokens->locate(new TableOption($name, $format, TableOptionValueKind::Keyword), $start);
+                return $tokens->locate(new TableOption($name, $format, TableOptionValueKind::Keyword, []), $start);
 
             case 'INSERT_METHOD':
                 $tokens->trySymbol('=');
                 $method = $tokens->expectAnyKeyword('NO', 'FIRST', 'LAST');
 
-                return $tokens->locate(new TableOption($name, $method, TableOptionValueKind::Keyword), $start);
+                return $tokens->locate(new TableOption($name, $method, TableOptionValueKind::Keyword, []), $start);
 
             case 'UNION':
                 $tokens->trySymbol('=');
@@ -1053,34 +1053,34 @@ final class TableDdlParser
                 if ($tokens->tryKeyword('COLLATE')) {
                     $tokens->trySymbol('=');
 
-                    return $tokens->locate(new TableOption(TableOption::COLLATE, $dataTypes->parseCollationName(), TableOptionValueKind::Name), $start);
+                    return $tokens->locate(new TableOption(TableOption::COLLATE, $dataTypes->parseCollationName(), TableOptionValueKind::Name, []), $start);
                 }
                 $dataTypes->tryCharacterSetKeyword();
                 $tokens->trySymbol('=');
 
-                return $tokens->locate(new TableOption(TableOption::CHARACTER_SET, $dataTypes->parseCharsetName(), TableOptionValueKind::Name), $start);
+                return $tokens->locate(new TableOption(TableOption::CHARACTER_SET, $dataTypes->parseCharsetName(), TableOptionValueKind::Name, []), $start);
 
             case 'DATA':
             case 'INDEX':
                 $tokens->expectKeyword('DIRECTORY');
                 $tokens->trySymbol('=');
 
-                return $tokens->locate(new TableOption("{$name} DIRECTORY", $tokens->expectString(), TableOptionValueKind::String), $start);
+                return $tokens->locate(new TableOption("{$name} DIRECTORY", $tokens->expectString(), TableOptionValueKind::String, []), $start);
 
             case 'TABLESPACE':
                 $tokens->trySymbol('=');
 
-                return $tokens->locate(new TableOption($name, $tokens->expectIdentifier('tablespace name'), TableOptionValueKind::Name), $start);
+                return $tokens->locate(new TableOption($name, $tokens->expectIdentifier('tablespace name'), TableOptionValueKind::Name, []), $start);
 
             case 'STORAGE':
                 $media = $tokens->expectAnyKeyword('DISK', 'MEMORY');
 
-                return $tokens->locate(new TableOption($name, $media, TableOptionValueKind::Keyword), $start);
+                return $tokens->locate(new TableOption($name, $media, TableOptionValueKind::Keyword, []), $start);
 
             case 'START':
                 $tokens->expectKeyword('TRANSACTION');
 
-                return $tokens->locate(new TableOption('START TRANSACTION', '', TableOptionValueKind::None), $start);
+                return $tokens->locate(new TableOption('START TRANSACTION', '', TableOptionValueKind::None, []), $start);
 
             case 'AUTOEXTEND_SIZE':
                 $tokens->trySymbol('=');
@@ -1091,10 +1091,10 @@ final class TableDdlParser
                 if ($size->type === TokenType::Word) {
                     $tokens->next();
 
-                    return $tokens->locate(new TableOption($name, $size->text, TableOptionValueKind::Number), $start);
+                    return $tokens->locate(new TableOption($name, $size->text, TableOptionValueKind::Number, []), $start);
                 }
 
-                return $tokens->locate(new TableOption($name, $this->parseNumber(), TableOptionValueKind::Number), $start);
+                return $tokens->locate(new TableOption($name, $this->parseNumber(), TableOptionValueKind::Number, []), $start);
 
             default:
                 throw new LogicException("Unknown table option {$name}");
@@ -1362,25 +1362,25 @@ final class TableDdlParser
 
             if ($tokens->tryKeyword('TABLESPACE')) {
                 $tokens->trySymbol('=');
-                $option = new TableOption('TABLESPACE', $tokens->expectIdentifier('tablespace name'), TableOptionValueKind::Name);
+                $option = new TableOption('TABLESPACE', $tokens->expectIdentifier('tablespace name'), TableOptionValueKind::Name, []);
             } elseif ($tokens->isKeyword('ENGINE') || $tokens->isKeywords('STORAGE', 'ENGINE')) {
                 $tokens->tryKeyword('STORAGE');
                 $tokens->next();
                 $tokens->trySymbol('=');
                 [$engine, $valueKind] = $this->parseNameOrString('engine name');
-                $option = new TableOption(TableOption::ENGINE, $engine, $valueKind);
+                $option = new TableOption(TableOption::ENGINE, $engine, $valueKind, []);
             } elseif ($tokens->isAnyKeyword('NODEGROUP', 'MAX_ROWS', 'MIN_ROWS')) {
                 $name = $tokens->next()->upper;
                 $tokens->trySymbol('=');
-                $option = new TableOption($name, $this->parseInteger(), TableOptionValueKind::Number);
+                $option = new TableOption($name, $this->parseInteger(), TableOptionValueKind::Number, []);
             } elseif ($tokens->isAnyKeyword('DATA', 'INDEX') && $tokens->isKeyword('DIRECTORY', 1)) {
                 $name = $tokens->next()->upper . ' DIRECTORY';
                 $tokens->next();
                 $tokens->trySymbol('=');
-                $option = new TableOption($name, $tokens->expectString('directory'), TableOptionValueKind::String);
+                $option = new TableOption($name, $tokens->expectString('directory'), TableOptionValueKind::String, []);
             } elseif ($tokens->tryKeyword('COMMENT')) {
                 $tokens->trySymbol('=');
-                $option = new TableOption(TableOption::COMMENT, $tokens->expectString('comment'), TableOptionValueKind::String);
+                $option = new TableOption(TableOption::COMMENT, $tokens->expectString('comment'), TableOptionValueKind::String, []);
             } else {
                 return $options;
             }

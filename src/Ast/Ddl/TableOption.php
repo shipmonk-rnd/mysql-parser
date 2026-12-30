@@ -27,7 +27,7 @@ final class TableOption extends Node
         public readonly string $name,
         public readonly string $value,
         public readonly TableOptionValueKind $valueKind,
-        public readonly array $tables = [],
+        public readonly array $tables,
     )
     {
     }

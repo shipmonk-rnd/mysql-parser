@@ -16,7 +16,7 @@ final class Literal extends Expression
     public function __construct(
         public readonly LiteralType $type,
         public readonly string $value,
-        public readonly ?string $charset = null,
+        public readonly ?string $charset,
     )
     {
     }

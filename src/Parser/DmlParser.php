@@ -383,7 +383,7 @@ final class DmlParser
         // the same list as after SELECT, also with `*`, `t.*` and aliases
         $items = $this->session->queries->parseSelectItemList();
 
-        return $tokens->locate(new GenericStatement(StatementKind::Do, isChecked: true, parts: $items), $start);
+        return $tokens->locate(new GenericStatement(StatementKind::Do, isChecked: true, parts: $items, returnsRowset: false), $start);
     }
 
 }

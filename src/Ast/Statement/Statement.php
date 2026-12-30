@@ -15,14 +15,11 @@ abstract class Statement extends Node
         StatementKind::Show,
         StatementKind::Call,
         StatementKind::Explain,
-        StatementKind::Describe,
-        StatementKind::Help,
         StatementKind::AnalyzeTable,
         StatementKind::CheckTable,
         StatementKind::ChecksumTable,
         StatementKind::OptimizeTable,
         StatementKind::RepairTable,
-        StatementKind::CacheIndex,
     ];
 
     public function __construct(

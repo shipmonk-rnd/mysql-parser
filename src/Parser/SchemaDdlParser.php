@@ -100,7 +100,7 @@ final class SchemaDdlParser
             }
             $parts[] = $this->session->compound->parseBody();
 
-            return $tokens->locate(new GenericStatement(StatementKind::CreateTrigger, isChecked: true, parts: $parts), $start);
+            return $tokens->locate(new GenericStatement(StatementKind::CreateTrigger, isChecked: true, parts: $parts, returnsRowset: false), $start);
         }
 
         if ($tokens->tryKeyword('PROCEDURE')) {
@@ -118,7 +118,7 @@ final class SchemaDdlParser
             $this->parseRoutineCharacteristics(create: true);
             $parts[] = $this->session->compound->parseBody();
 
-            return $tokens->locate(new GenericStatement(StatementKind::CreateProcedure, isChecked: true, parts: $parts), $start);
+            return $tokens->locate(new GenericStatement(StatementKind::CreateProcedure, isChecked: true, parts: $parts, returnsRowset: false), $start);
         }
 
         if ($tokens->isKeyword('FUNCTION') || $tokens->isKeywords('AGGREGATE', 'FUNCTION')) {
@@ -133,7 +133,7 @@ final class SchemaDdlParser
                 $tokens->expectKeyword('SONAME');
                 $tokens->expectString('library name');
 
-                return $tokens->locate(new GenericStatement(StatementKind::CreateFunction, isChecked: true, parts: $parts), $start);
+                return $tokens->locate(new GenericStatement(StatementKind::CreateFunction, isChecked: true, parts: $parts, returnsRowset: false), $start);
             }
             if ($isAggregate) {
                 throw $tokens->error('expected RETURNS');
@@ -152,7 +152,7 @@ final class SchemaDdlParser
             $this->parseRoutineCharacteristics(create: true);
             $parts[] = $this->session->compound->parseBody();
 
-            return $tokens->locate(new GenericStatement(StatementKind::CreateFunction, isChecked: true, parts: $parts), $start);
+            return $tokens->locate(new GenericStatement(StatementKind::CreateFunction, isChecked: true, parts: $parts, returnsRowset: false), $start);
         }
 
         if ($tokens->tryKeyword('EVENT')) {
@@ -164,7 +164,7 @@ final class SchemaDdlParser
             $tokens->expectKeyword('DO');
             $parts[] = $this->session->compound->parseBody();
 
-            return $tokens->locate(new GenericStatement(StatementKind::CreateEvent, isChecked: true, parts: $parts), $start);
+            return $tokens->locate(new GenericStatement(StatementKind::CreateEvent, isChecked: true, parts: $parts, returnsRowset: false), $start);
         }
 
         if ($hasDefiner) {
@@ -176,7 +176,7 @@ final class SchemaDdlParser
             $tokens->expectIdentifier('database name');
             $this->parseDatabaseOptions(alter: false);
 
-            return $tokens->locate(new GenericStatement(StatementKind::CreateDatabase, isChecked: true, parts: []), $start);
+            return $tokens->locate(new GenericStatement(StatementKind::CreateDatabase, isChecked: true, parts: [], returnsRowset: false), $start);
         }
 
         if ($tokens->isAnyKeyword('USER', 'ROLE')) {
@@ -246,7 +246,7 @@ final class SchemaDdlParser
                 throw $tokens->error('expected ON SCHEDULE, RENAME, ENABLE, DISABLE, COMMENT or DO');
             }
 
-            return $tokens->locate(new GenericStatement(StatementKind::AlterEvent, isChecked: true, parts: $parts), $start);
+            return $tokens->locate(new GenericStatement(StatementKind::AlterEvent, isChecked: true, parts: $parts, returnsRowset: false), $start);
         }
 
         if ($hasDefiner) {
@@ -258,7 +258,7 @@ final class SchemaDdlParser
             $routine = $this->session->queries->parseStoredProgramName('routine name');
             $this->parseRoutineCharacteristics(create: false);
 
-            return $tokens->locate(new GenericStatement($kind, isChecked: true, parts: [$routine]), $start);
+            return $tokens->locate(new GenericStatement($kind, isChecked: true, parts: [$routine], returnsRowset: false), $start);
         }
 
         if ($tokens->tryKeyword('DATABASE')) {
@@ -267,7 +267,7 @@ final class SchemaDdlParser
             }
             $this->parseDatabaseOptions(alter: true);
 
-            return $tokens->locate(new GenericStatement(StatementKind::AlterDatabase, isChecked: true, parts: []), $start);
+            return $tokens->locate(new GenericStatement(StatementKind::AlterDatabase, isChecked: true, parts: [], returnsRowset: false), $start);
         }
 
         if ($tokens->isKeyword('INSTANCE')) {
@@ -299,7 +299,7 @@ final class SchemaDdlParser
             $this->session->tableDdl->tryIfExists();
             $tokens->expectIdentifier('database name');
 
-            return $tokens->locate(new GenericStatement(StatementKind::DropDatabase, isChecked: true, parts: []), $start);
+            return $tokens->locate(new GenericStatement(StatementKind::DropDatabase, isChecked: true, parts: [], returnsRowset: false), $start);
         }
 
         if ($tokens->tryKeyword('VIEW')) {
@@ -310,7 +310,7 @@ final class SchemaDdlParser
             } while ($tokens->trySymbol(','));
             $tokens->tryAnyKeyword('RESTRICT', 'CASCADE');
 
-            return $tokens->locate(new GenericStatement(StatementKind::DropView, isChecked: true, parts: $views), $start);
+            return $tokens->locate(new GenericStatement(StatementKind::DropView, isChecked: true, parts: $views, returnsRowset: false), $start);
         }
 
         $kind = match ($tokens->tryAnyKeyword('TRIGGER', 'FUNCTION', 'PROCEDURE', 'EVENT')) {
@@ -324,13 +324,13 @@ final class SchemaDdlParser
             $this->session->tableDdl->tryIfExists();
             $name = $this->session->queries->parseStoredProgramName('name');
 
-            return $tokens->locate(new GenericStatement($kind, isChecked: true, parts: [$name]), $start);
+            return $tokens->locate(new GenericStatement($kind, isChecked: true, parts: [$name], returnsRowset: false), $start);
         }
 
         if ($tokens->tryKeyword('PREPARE')) {
             $tokens->expectIdentifier('statement name');
 
-            return $tokens->locate(new GenericStatement(StatementKind::Deallocate, isChecked: true, parts: []), $start);
+            return $tokens->locate(new GenericStatement(StatementKind::Deallocate, isChecked: true, parts: [], returnsRowset: false), $start);
         }
 
         if ($tokens->isAnyKeyword('USER', 'ROLE')) {
@@ -397,7 +397,7 @@ final class SchemaDdlParser
     {
         $this->session->utility->skipToStatementEnd();
 
-        return $this->tokens->locate(new GenericStatement($kind, isChecked: false, parts: []), $start);
+        return $this->tokens->locate(new GenericStatement($kind, isChecked: false, parts: [], returnsRowset: false), $start);
     }
 
     /**
