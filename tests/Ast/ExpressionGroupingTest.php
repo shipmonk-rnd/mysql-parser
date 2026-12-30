@@ -1,0 +1,52 @@
+<?php declare(strict_types = 1);
+
+namespace ShipMonk\MySqlParserTests\Ast;
+
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use ShipMonk\MySqlParser\Ast\Expression\Expression;
+use ShipMonk\MySqlParser\Ast\Query\SelectSpecification;
+use ShipMonk\MySqlParser\Ast\Statement\SelectStatement;
+use ShipMonk\MySqlParserTests\ExpressionGrouping;
+use ShipMonk\MySqlParserTests\TestParser;
+
+/**
+ * Trees of expressions where a close reading of the grammar decides the grouping. ExpressionValueTest checks them with the server.
+ */
+final class ExpressionGroupingTest extends TestCase
+{
+
+    #[DataProvider('provideGroupings')]
+    public function testGrouping(
+        string $expression,
+        string $grouping,
+        string $otherGrouping,
+    ): void
+    {
+        self::assertSame($grouping, ExpressionGrouping::group(self::parseExpression($expression)));
+        self::assertNotSame($grouping, $otherGrouping);
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}> expression, its grouping, and another grouping that has another value
+     */
+    public static function provideGroupings(): iterable
+    {
+        yield 'INTERVAL function before *' => ['1 + INTERVAL(1, 1, 2) * 2', '(1 + (INTERVAL(1, 1, 2) * 2))', '((1 + INTERVAL(1, 1, 2)) * 2)'];
+        yield 'INTERVAL function before ^' => ['10 - INTERVAL(1, 1) ^ 3', '(10 - (INTERVAL(1, 1) ^ 3))', '((10 - INTERVAL(1, 1)) ^ 3)'];
+        yield 'date interval before *' => ['2 * INTERVAL 1 DAY + 20200101', '(2 * (INTERVAL 1 DAY + 20200101))', '(2 * 20200101)'];
+        yield 'date interval with parentheses' => ["'2020-01-01' + INTERVAL (1) DAY", "('2020-01-01' + INTERVAL (1) DAY)", "'2020-01-01'"];
+        yield 'date interval that starts with parentheses' => ["'2020-01-01' + INTERVAL (1) + 1 DAY", "('2020-01-01' + INTERVAL ((1) + 1) DAY)", "('2020-01-01' + INTERVAL 1 DAY)"];
+    }
+
+    private static function parseExpression(string $sql): Expression
+    {
+        $statement = TestParser::create()->parseSingleStatement("SELECT {$sql}");
+        self::assertInstanceOf(SelectStatement::class, $statement);
+        self::assertInstanceOf(SelectSpecification::class, $statement->query->body);
+        self::assertCount(1, $statement->query->body->items);
+
+        return $statement->query->body->items[0]->expression;
+    }
+
+}

@@ -513,8 +513,8 @@ final class ExpressionParser
 
             $this->tokens->next();
 
-            if (($operator === '+' || $operator === '-') && $this->tokens->isKeyword('INTERVAL')) {
-                $right = $this->parseInterval(asOperand: true);
+            if (($operator === '+' || $operator === '-') && $this->tokens->isKeyword('INTERVAL') && !$this->isIntervalFunction()) {
+                $right = $this->parseIntervalValue();
             } else {
                 $right = $this->parseBitExpression($precedence + 1);
             }
@@ -691,7 +691,7 @@ final class ExpressionParser
                 return $this->parseMatch();
 
             case 'INTERVAL':
-                return $this->parseInterval(asOperand: false);
+                return $this->parseIntervalOperand();
 
             case 'ROW':
                 if ($hasParenthesis) {
@@ -1004,45 +1004,48 @@ final class ExpressionParser
     }
 
     /**
-     * `INTERVAL expr unit` or the function `INTERVAL(expr, expr, ...)`.
-     *
-     * @param bool $asOperand true after `+` or `-`. Otherwise the interval comes first and `+ expr` must follow.
+     * The function `INTERVAL(expr, expr, ...)` or the date addition `INTERVAL expr unit + expr`
      *
      * @throws SqlSyntaxException
      */
-    private function parseInterval(bool $asOperand): Expression
+    private function parseIntervalOperand(): Expression
     {
         $tokens = $this->tokens;
         $start = $tokens->getPosition();
-        $writtenName = $tokens->peek()->text;
-        $tokens->expectKeyword('INTERVAL');
 
-        if ($tokens->isSymbol('(')) {
-            // INTERVAL(a, b, ...) is a function unless a unit follows the closing parenthesis
-            $position = $tokens->getPosition();
-            $operand = $this->parseParenthesized();
-            if ($operand instanceof RowExpression && !$this->isIntervalUnit()) {
-                return $tokens->locate(new PlainFunctionCall($writtenName, $operand->items, schema: null), $start);
-            }
-            $tokens->rewind($position);
+        if ($this->isIntervalFunction()) {
+            $writtenName = $tokens->next()->text;
+            $list = $this->parseParenthesized();
+            assert($list instanceof RowExpression);
+
+            return $tokens->locate(new PlainFunctionCall($writtenName, $list->items, schema: null), $start);
         }
 
-        $value = $this->parseExpression();
-        $unit = $this->tokens->tryKeywordOf(IntervalUnit::class);
-
-        if ($unit === null) {
-            throw $tokens->error('expected interval unit');
-        }
-
-        $interval = $tokens->locate(new IntervalExpression($value, $unit), $start);
-        if ($asOperand) {
-            return $interval;
-        }
-
+        $interval = $this->parseIntervalValue();
         $tokens->expectSymbol('+');
         $right = $this->parseSimpleExpression();
 
         return $tokens->locate(new BinaryOperation($interval, BinaryOperator::Plus, $right, '+'), $start);
+    }
+
+    /**
+     * Is the current INTERVAL the function: a list of two or more expressions in parentheses follows it.
+     * The server decides this at the first comma, thus a unit after the list does not make it a date interval.
+     *
+     * @throws SqlSyntaxException
+     */
+    private function isIntervalFunction(): bool
+    {
+        if (!$this->tokens->isSymbol('(', 1)) {
+            return false;
+        }
+
+        $position = $this->tokens->getPosition();
+        $this->tokens->next();
+        $content = $this->parseParenthesized();
+        $this->tokens->rewind($position);
+
+        return $content instanceof RowExpression;
     }
 
     /**
@@ -1085,13 +1088,6 @@ final class ExpressionParser
         $writtenName = $tokens->next()->text;
 
         return $tokens->locate(new PlainFunctionCall($writtenName, [], schema: null), $start);
-    }
-
-    private function isIntervalUnit(): bool
-    {
-        $token = $this->tokens->peek();
-
-        return $token->type === TokenType::Word && IntervalUnit::tryFrom($token->upper) !== null;
     }
 
     /**
@@ -1532,19 +1528,8 @@ final class ExpressionParser
      */
     private function parseIntervalArgument(bool $functionAllowed): Expression
     {
-        if (!$functionAllowed) {
+        if (!$functionAllowed || !$this->isIntervalFunction()) {
             return $this->parseIntervalValue();
-        }
-
-        $position = $this->tokens->getPosition();
-        try {
-            return $this->parseIntervalValue();
-        } catch (SqlSyntaxException $e) {
-            $this->tokens->rewind($position);
-            // only the function INTERVAL(a, b, ...) can succeed where `INTERVAL expr unit` fails
-            if (!$this->tokens->isSymbol('(', 1)) {
-                throw $e;
-            }
         }
 
         return $this->parseExpression();
