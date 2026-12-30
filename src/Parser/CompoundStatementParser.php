@@ -6,14 +6,15 @@ use ShipMonk\MySqlParser\Ast\Expression\Expression;
 use ShipMonk\MySqlParser\Ast\Expression\Identifier;
 use ShipMonk\MySqlParser\Ast\Expression\Literal;
 use ShipMonk\MySqlParser\Ast\Expression\LiteralType;
+use ShipMonk\MySqlParser\Ast\Statement\ConditionInformationItem;
 use ShipMonk\MySqlParser\Ast\Statement\DiagnosticsArea;
 use ShipMonk\MySqlParser\Ast\Statement\DiagnosticsAssignment;
-use ShipMonk\MySqlParser\Ast\Statement\DiagnosticsItem;
 use ShipMonk\MySqlParser\Ast\Statement\GetDiagnosticsStatement;
 use ShipMonk\MySqlParser\Ast\Statement\ResignalStatement;
 use ShipMonk\MySqlParser\Ast\Statement\SignalInformation;
 use ShipMonk\MySqlParser\Ast\Statement\SignalStatement;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
+use ShipMonk\MySqlParser\Ast\Statement\StatementInformationItem;
 use ShipMonk\MySqlParser\Ast\StoredProgram\BlockStatement;
 use ShipMonk\MySqlParser\Ast\StoredProgram\CaseStatement;
 use ShipMonk\MySqlParser\Ast\StoredProgram\CaseStatementBranch;
@@ -111,7 +112,7 @@ final class CompoundStatementParser
         'XA' => true,
     ];
 
-    private const CONDITION_INFORMATION_ITEMS = [
+    private const SIGNAL_INFORMATION_ITEMS = [
         'CLASS_ORIGIN',
         'SUBCLASS_ORIGIN',
         'CONSTRAINT_CATALOG',
@@ -508,7 +509,7 @@ final class CompoundStatementParser
         $isResignal = $tokens->expectAnyKeyword('SIGNAL', 'RESIGNAL') === 'RESIGNAL';
 
         $condition = $this->trySqlState();
-        if ($condition === null && (!$isResignal || ($tokens->isIdentifier() && !$tokens->isKeyword('SET')))) {
+        if ($condition === null && (!$isResignal || $tokens->isIdentifier())) {
             $conditionStart = $tokens->getPosition();
             $condition = $tokens->locate(new NamedCondition($tokens->expectIdentifier('condition name')), $conditionStart);
         }
@@ -517,7 +518,7 @@ final class CompoundStatementParser
         if ($tokens->tryKeyword('SET')) {
             do {
                 $itemStart = $tokens->getPosition();
-                $item = DiagnosticsItem::from($tokens->expectAnyKeyword(...self::CONDITION_INFORMATION_ITEMS));
+                $item = ConditionInformationItem::from($tokens->expectAnyKeyword(...self::SIGNAL_INFORMATION_ITEMS));
                 $tokens->expectSymbol('=');
                 $information[] = $tokens->locate(new SignalInformation($item, $this->parseSignalValue()), $itemStart);
             } while ($tokens->trySymbol(','));
@@ -574,9 +575,7 @@ final class CompoundStatementParser
                 ? $this->session->expressions->parseUserVariable()
                 : $this->parseVariable();
             $tokens->expectSymbol('=');
-            $item = DiagnosticsItem::from($conditionNumber !== null
-                ? $tokens->expectAnyKeyword('RETURNED_SQLSTATE', ...self::CONDITION_INFORMATION_ITEMS)
-                : $tokens->expectAnyKeyword('NUMBER', 'ROW_COUNT'));
+            $item = $tokens->expectKeywordOf($conditionNumber !== null ? ConditionInformationItem::class : StatementInformationItem::class);
             $assignments[] = $tokens->locate(new DiagnosticsAssignment($target, $item), $assignmentStart);
         } while ($tokens->trySymbol(','));
 

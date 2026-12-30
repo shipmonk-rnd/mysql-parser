@@ -17,7 +17,7 @@ final class SignalInformation extends Node
      * @param Expression $value literal, NULL literal, variable, or name of a variable of a stored program
      */
     public function __construct(
-        public readonly DiagnosticsItem $item,
+        public readonly ConditionInformationItem $item,
         public readonly Expression $value,
     )
     {

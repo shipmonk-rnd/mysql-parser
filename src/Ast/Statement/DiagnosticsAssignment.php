@@ -19,7 +19,7 @@ final class DiagnosticsAssignment extends Node
      */
     public function __construct(
         public readonly UserVariable|Identifier $target,
-        public readonly DiagnosticsItem $item,
+        public readonly StatementInformationItem|ConditionInformationItem $item,
     )
     {
     }

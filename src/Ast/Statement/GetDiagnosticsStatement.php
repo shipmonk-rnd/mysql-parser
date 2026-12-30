@@ -14,7 +14,7 @@ final class GetDiagnosticsStatement extends Statement
 
     /**
      * @param Expression|null                       $conditionNumber literal, NULL literal, variable, or name of a variable of a stored program.
-     *                                                               Without CONDITION it is null, and the items are only NUMBER and ROW_COUNT.
+     *                                                               When it is null, each item is a StatementInformationItem. Otherwise, each item is a ConditionInformationItem.
      * @param non-empty-list<DiagnosticsAssignment> $assignments
      */
     public function __construct(

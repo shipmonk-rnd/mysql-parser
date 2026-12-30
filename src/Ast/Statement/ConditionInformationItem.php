@@ -3,14 +3,17 @@
 namespace ShipMonk\MySqlParser\Ast\Statement;
 
 /**
- * Item of the diagnostics area in SIGNAL, RESIGNAL and GET DIAGNOSTICS.
- * SIGNAL sets condition items. GET DIAGNOSTICS also reads RETURNED_SQLSTATE and the statement items NUMBER and ROW_COUNT.
+ * Information about one condition. SIGNAL and RESIGNAL set it, and GET DIAGNOSTICS CONDITION reads it.
  *
  * @api
  */
-enum DiagnosticsItem: string
+enum ConditionInformationItem: string
 {
 
+    /**
+     * Only for GET DIAGNOSTICS. SIGNAL sets this value with its SQLSTATE condition.
+     */
+    case ReturnedSqlState = 'RETURNED_SQLSTATE';
     case ClassOrigin = 'CLASS_ORIGIN';
     case SubclassOrigin = 'SUBCLASS_ORIGIN';
     case ConstraintCatalog = 'CONSTRAINT_CATALOG';
@@ -23,8 +26,5 @@ enum DiagnosticsItem: string
     case CursorName = 'CURSOR_NAME';
     case MessageText = 'MESSAGE_TEXT';
     case MySqlErrno = 'MYSQL_ERRNO';
-    case ReturnedSqlState = 'RETURNED_SQLSTATE';
-    case Number = 'NUMBER';
-    case RowCount = 'ROW_COUNT';
 
 }
