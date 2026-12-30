@@ -25,7 +25,7 @@ final class SetPasswordStatement extends Statement
         public readonly bool $retainCurrentPassword,
     )
     {
-        parent::__construct(StatementKind::Set);
+        parent::__construct(StatementKind::SetPassword);
     }
 
     /**

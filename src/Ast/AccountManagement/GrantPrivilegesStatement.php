@@ -28,7 +28,7 @@ final class GrantPrivilegesStatement extends Statement
         public readonly ?GrantAs $as,
     )
     {
-        parent::__construct(StatementKind::UserManagement);
+        parent::__construct(StatementKind::Grant);
     }
 
     /**

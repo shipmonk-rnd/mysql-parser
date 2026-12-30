@@ -22,7 +22,7 @@ final class SetDefaultRoleStatement extends Statement
         public readonly array $to,
     )
     {
-        parent::__construct(StatementKind::Set);
+        parent::__construct(StatementKind::SetDefaultRole);
     }
 
     /**

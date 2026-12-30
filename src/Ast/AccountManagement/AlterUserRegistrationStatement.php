@@ -26,7 +26,7 @@ final class AlterUserRegistrationStatement extends Statement
         public readonly ?AuthenticationString $challengeResponse,
     )
     {
-        parent::__construct(StatementKind::UserManagement);
+        parent::__construct(StatementKind::AlterUser);
     }
 
     /**

@@ -22,7 +22,7 @@ final class DropRoleStatement extends Statement
         public readonly array $roles,
     )
     {
-        parent::__construct(StatementKind::UserManagement);
+        parent::__construct(StatementKind::DropRole);
     }
 
     /**

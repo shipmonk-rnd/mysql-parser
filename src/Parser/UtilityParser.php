@@ -47,7 +47,7 @@ final class UtilityParser
         'HANDLER' => StatementKind::Handler,
         'LOAD' => StatementKind::Load,
         'IMPORT' => StatementKind::ImportTable,
-        'XA' => StatementKind::Transaction,
+        'XA' => StatementKind::Xa,
         'CHANGE' => StatementKind::Replication,
         'PURGE' => StatementKind::Replication,
         'STOP' => StatementKind::Replication,
@@ -59,7 +59,7 @@ final class UtilityParser
         'RESTART' => StatementKind::ServerAdministration,
         'CLONE' => StatementKind::ServerAdministration,
         'BINLOG' => StatementKind::ServerAdministration,
-        'GET' => StatementKind::Diagnostics,
+        'GET' => StatementKind::GetDiagnostics,
     ];
 
     private const VARIABLE_SCOPES = ['GLOBAL', 'SESSION', 'LOCAL', 'PERSIST', 'PERSIST_ONLY'];
@@ -134,13 +134,13 @@ final class UtilityParser
                     } while ($tokens->trySymbol(','));
                 }
 
-                return $tokens->locate(new GenericStatement(StatementKind::Transaction, isChecked: true, parts: []), $start);
+                return $tokens->locate(new GenericStatement(StatementKind::StartTransaction, isChecked: true, parts: []), $start);
 
             case 'BEGIN':
                 $tokens->next();
                 $tokens->tryKeyword('WORK');
 
-                return $tokens->locate(new GenericStatement(StatementKind::Transaction, isChecked: true, parts: []), $start);
+                return $tokens->locate(new GenericStatement(StatementKind::StartTransaction, isChecked: true, parts: []), $start);
 
             case 'COMMIT':
             case 'ROLLBACK':
@@ -150,7 +150,7 @@ final class UtilityParser
                     $tokens->tryKeyword('SAVEPOINT');
                     $tokens->expectIdentifier('savepoint name');
 
-                    return $tokens->locate(new GenericStatement(StatementKind::Transaction, isChecked: true, parts: []), $start);
+                    return $tokens->locate(new GenericStatement(StatementKind::RollbackToSavepoint, isChecked: true, parts: []), $start);
                 }
                 $hasChain = false;
                 if ($tokens->tryKeyword('AND')) {
@@ -166,20 +166,20 @@ final class UtilityParser
                     $tokens->next();
                 }
 
-                return $tokens->locate(new GenericStatement(StatementKind::Transaction, isChecked: true, parts: []), $start);
+                return $tokens->locate(new GenericStatement($keyword === 'COMMIT' ? StatementKind::Commit : StatementKind::Rollback, isChecked: true, parts: []), $start);
 
             case 'SAVEPOINT':
                 $tokens->next();
                 $tokens->expectIdentifier('savepoint name');
 
-                return $tokens->locate(new GenericStatement(StatementKind::Transaction, isChecked: true, parts: []), $start);
+                return $tokens->locate(new GenericStatement(StatementKind::Savepoint, isChecked: true, parts: []), $start);
 
             case 'RELEASE':
                 $tokens->next();
                 $tokens->expectKeyword('SAVEPOINT');
                 $tokens->expectIdentifier('savepoint name');
 
-                return $tokens->locate(new GenericStatement(StatementKind::Transaction, isChecked: true, parts: []), $start);
+                return $tokens->locate(new GenericStatement(StatementKind::ReleaseSavepoint, isChecked: true, parts: []), $start);
 
             case 'LOCK':
                 $tokens->next();
@@ -206,7 +206,7 @@ final class UtilityParser
             case 'UNLOCK':
                 $tokens->next();
                 if ($tokens->tryKeyword('INSTANCE')) {
-                    return $tokens->locate(new GenericStatement(StatementKind::LockInstance, isChecked: true, parts: []), $start);
+                    return $tokens->locate(new GenericStatement(StatementKind::UnlockInstance, isChecked: true, parts: []), $start);
                 }
                 $tokens->expectAnyKeyword('TABLES', 'TABLE');
 
@@ -225,7 +225,7 @@ final class UtilityParser
                     throw $tokens->error('expected string or user variable');
                 }
 
-                return $tokens->locate(new GenericStatement(StatementKind::Prepared, isChecked: true, parts: [$source]), $start);
+                return $tokens->locate(new GenericStatement(StatementKind::Prepare, isChecked: true, parts: [$source]), $start);
 
             case 'EXECUTE':
                 $tokens->next();
@@ -237,14 +237,14 @@ final class UtilityParser
                     } while ($tokens->trySymbol(','));
                 }
 
-                return $tokens->locate(new GenericStatement(StatementKind::Prepared, isChecked: true, parts: $variables), $start);
+                return $tokens->locate(new GenericStatement(StatementKind::Execute, isChecked: true, parts: $variables), $start);
 
             case 'DEALLOCATE':
                 $tokens->next();
                 $tokens->expectKeyword('PREPARE');
                 $tokens->expectIdentifier('statement name');
 
-                return $tokens->locate(new GenericStatement(StatementKind::Prepared, isChecked: true, parts: []), $start);
+                return $tokens->locate(new GenericStatement(StatementKind::Deallocate, isChecked: true, parts: []), $start);
 
             case 'ANALYZE':
             case 'CHECK':
@@ -296,7 +296,7 @@ final class UtilityParser
      * Accepts the rest of the statement without a grammar check.
      */
     public function parseUnchecked(
-        StatementKind $kind = StatementKind::UserManagement,
+        StatementKind $kind,
         bool $returnsRowset = false,
     ): GenericStatement
     {
@@ -331,7 +331,7 @@ final class UtilityParser
         if ($tokens->isKeywords('RESOURCE', 'GROUP')) {
             $this->skipToStatementEnd();
 
-            return $tokens->locate(new GenericStatement(StatementKind::Set, isChecked: false, parts: []), $start);
+            return $tokens->locate(new GenericStatement(StatementKind::SetResourceGroup, isChecked: false, parts: []), $start);
         }
 
         $hasScope = $tokens->isAnyKeyword(...self::VARIABLE_SCOPES);
@@ -339,12 +339,13 @@ final class UtilityParser
             $tokens->skip($hasScope ? 2 : 1);
             $this->parseTransactionCharacteristics();
 
-            return $tokens->locate(new GenericStatement(StatementKind::Set, isChecked: true, parts: []), $start);
+            return $tokens->locate(new GenericStatement(StatementKind::SetTransaction, isChecked: true, parts: []), $start);
         }
 
         // a scope keyword stays in effect for the names without a scope that follow it
         $scope = null;
         $parts = [];
+        $startsWithNames = $tokens->isKeyword('NAMES');
         do {
             $assignment = $this->parseSetItem($scope);
             if ($assignment !== null) {
@@ -352,7 +353,13 @@ final class UtilityParser
             }
         } while ($tokens->trySymbol(','));
 
-        return $tokens->locate(new GenericStatement(StatementKind::Set, isChecked: true, parts: $parts), $start);
+        $kind = match (true) {
+            $parts !== [] => StatementKind::SetVariable,
+            $startsWithNames => StatementKind::SetNames,
+            default => StatementKind::SetCharacterSet,
+        };
+
+        return $tokens->locate(new GenericStatement($kind, isChecked: true, parts: $parts), $start);
     }
 
     /**

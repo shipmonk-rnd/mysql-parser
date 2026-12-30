@@ -93,6 +93,7 @@ final class CompoundStatementParser
 
         switch ($token->upper) {
             case 'BEGIN':
+                $kind = StatementKind::Block;
                 $tokens->next();
                 $parts = $this->parseDeclarations();
                 $parts = [...$parts, ...$this->parseStatementList(['END'], allowEmpty: true)];
@@ -101,6 +102,7 @@ final class CompoundStatementParser
                 break;
 
             case 'IF':
+                $kind = StatementKind::If;
                 $tokens->next();
                 $parts[] = $expressions->parseExpression();
                 $tokens->expectKeyword('THEN');
@@ -117,6 +119,7 @@ final class CompoundStatementParser
                 break;
 
             case 'CASE':
+                $kind = StatementKind::Case;
                 $tokens->next();
                 if (!$tokens->isKeyword('WHEN')) {
                     $parts[] = $expressions->parseExpression();
@@ -134,6 +137,7 @@ final class CompoundStatementParser
                 break;
 
             case 'LOOP':
+                $kind = StatementKind::Loop;
                 $tokens->next();
                 $parts = $this->parseStatementList(['END']);
                 $tokens->expectKeywords('END', 'LOOP');
@@ -141,6 +145,7 @@ final class CompoundStatementParser
                 break;
 
             case 'REPEAT':
+                $kind = StatementKind::Repeat;
                 $tokens->next();
                 $parts = $this->parseStatementList(['UNTIL']);
                 $tokens->expectKeyword('UNTIL');
@@ -150,6 +155,7 @@ final class CompoundStatementParser
                 break;
 
             case 'WHILE':
+                $kind = StatementKind::While;
                 $tokens->next();
                 $parts[] = $expressions->parseExpression();
                 $tokens->expectKeyword('DO');
@@ -160,22 +166,26 @@ final class CompoundStatementParser
 
             case 'LEAVE':
             case 'ITERATE':
+                $kind = $token->upper === 'LEAVE' ? StatementKind::Leave : StatementKind::Iterate;
                 $tokens->next();
                 $tokens->expectIdentifier('label');
                 break;
 
             case 'RETURN':
+                $kind = StatementKind::Return;
                 $tokens->next();
                 $parts[] = $expressions->parseExpression();
                 break;
 
             case 'OPEN':
             case 'CLOSE':
+                $kind = $token->upper === 'OPEN' ? StatementKind::OpenCursor : StatementKind::CloseCursor;
                 $tokens->next();
                 $tokens->expectIdentifier('cursor name');
                 break;
 
             case 'FETCH':
+                $kind = StatementKind::FetchCursor;
                 $tokens->next();
                 if ($tokens->tryKeyword('NEXT')) {
                     $tokens->expectKeyword('FROM');
@@ -193,7 +203,7 @@ final class CompoundStatementParser
                 return $this->session->statements->parseStatement();
         }
 
-        return $tokens->locate(new GenericStatement(StatementKind::Compound, isChecked: true, parts: $parts), $start);
+        return $tokens->locate(new GenericStatement($kind, isChecked: true, parts: $parts), $start);
     }
 
     private function tryEndLabel(?string $label): void
@@ -346,7 +356,7 @@ final class CompoundStatementParser
             } while ($tokens->trySymbol(','));
         }
 
-        return $tokens->locate(new GenericStatement(StatementKind::Diagnostics, isChecked: true, parts: $values), $start);
+        return $tokens->locate(new GenericStatement($isResignal ? StatementKind::Resignal : StatementKind::Signal, isChecked: true, parts: $values), $start);
     }
 
     /**
@@ -406,7 +416,7 @@ final class CompoundStatementParser
             $parts[] = $tokens->locate(new DiagnosticsAssignment($target, $item), $assignmentStart);
         } while ($tokens->trySymbol(','));
 
-        return $tokens->locate(new GenericStatement(StatementKind::Diagnostics, isChecked: true, parts: $parts), $start);
+        return $tokens->locate(new GenericStatement(StatementKind::GetDiagnostics, isChecked: true, parts: $parts), $start);
     }
 
 }

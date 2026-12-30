@@ -22,7 +22,7 @@ final class CreateRoleStatement extends Statement
         public readonly array $roles,
     )
     {
-        parent::__construct(StatementKind::UserManagement);
+        parent::__construct(StatementKind::CreateRole);
     }
 
     /**

@@ -25,7 +25,7 @@ final class GrantRolesStatement extends Statement
         public readonly bool $withAdminOption,
     )
     {
-        parent::__construct(StatementKind::UserManagement);
+        parent::__construct(StatementKind::Grant);
     }
 
     /**

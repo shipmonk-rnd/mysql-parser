@@ -21,7 +21,7 @@ final class CheckTableStatement extends TableMaintenanceStatement
         public readonly array $options,
     )
     {
-        parent::__construct($tables);
+        parent::__construct(StatementKind::CheckTable, $tables);
     }
 
 }

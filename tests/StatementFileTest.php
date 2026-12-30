@@ -5,9 +5,12 @@ namespace ShipMonk\MySqlParserTests;
 use PHPUnit\Framework\Attributes\DataProviderExternal;
 use PHPUnit\Framework\TestCase;
 use ShipMonk\MySqlParser\Ast\Node;
+use ShipMonk\MySqlParser\Ast\Statement\Statement;
+use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
 use ShipMonk\MySqlParser\MySqlParser;
 use ShipMonk\MySqlParser\Printer\SqlPrinter;
 use ShipMonk\MySqlParser\SqlSyntaxException;
+use function array_keys;
 use function array_map;
 use function get_object_vars;
 use function is_array;
@@ -37,6 +40,23 @@ final class StatementFileTest extends TestCase
             self::assertSame($statement->kind, $reparsed->kind);
             self::assertSame($printed, $printer->print($reparsed));
         }
+    }
+
+    public function testAcceptedStatementsHaveEachKind(): void
+    {
+        $missingKinds = [];
+        foreach (StatementKind::cases() as $kind) {
+            $missingKinds[$kind->name] = true;
+        }
+        foreach (StatementFile::provideAccepted() as [$sql, $sqlMode]) {
+            foreach (TestParser::create($sqlMode)->parse($sql) as $statement) {
+                foreach ($statement->find(Statement::class) as $nested) {
+                    unset($missingKinds[$nested->kind->name]);
+                }
+            }
+        }
+
+        self::assertSame([], array_keys($missingKinds));
     }
 
     #[DataProviderExternal(StatementFile::class, 'provideRejected')]

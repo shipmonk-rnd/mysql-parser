@@ -21,7 +21,7 @@ final class OptimizeTableStatement extends TableMaintenanceStatement
         public readonly bool $noWriteToBinlog,
     )
     {
-        parent::__construct($tables);
+        parent::__construct(StatementKind::OptimizeTable, $tables);
     }
 
 }
