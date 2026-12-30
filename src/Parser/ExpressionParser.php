@@ -252,8 +252,9 @@ final class ExpressionParser
 
     /**
      * Results of parseParenthesized() by token position: a guess that fails reads the same parentheses again.
+     * An error is not here: no guess reads parentheses with an error again.
      *
-     * @var array<int, array{Expression, int}|SqlSyntaxException>
+     * @var array<int, array{Expression, int}>
      */
     private array $parenthesizedResults = [];
 
@@ -864,23 +865,13 @@ final class ExpressionParser
         $start = $tokens->getPosition();
 
         $result = $this->parenthesizedResults[$start] ?? null;
-        if ($result instanceof SqlSyntaxException) {
-            throw $result;
-        }
         if ($result !== null) {
             $tokens->rewind($result[1]);
 
             return $result[0];
         }
 
-        try {
-            $content = $this->parseSubqueryOrList();
-        } catch (SqlSyntaxException $e) {
-            $this->parenthesizedResults[$start] = $e;
-
-            throw $e;
-        }
-
+        $content = $this->parseSubqueryOrList();
         if ($content instanceof Subquery) {
             $expression = $content;
         } elseif (count($content) === 1) {
