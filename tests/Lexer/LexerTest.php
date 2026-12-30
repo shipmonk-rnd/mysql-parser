@@ -54,6 +54,8 @@ final class LexerTest extends TestCase
     public static function provideNumbers(): iterable
     {
         yield 'number: integer' => ['42', ['Integer 42 @0']];
+        yield 'number: after a quoted name' => ['`a`.5', ['QuotedIdentifier `a` @0', 'Decimal .5 @3']];
+        yield 'number: name after a word' => ['a.5', ['Word a @0 {}', 'Symbol . @1', 'Word 5 @2 {}']];
         yield 'number: leading zeros' => ['0042', ['Integer 0042 @0']];
         yield 'number: integer above the unsigned 64-bit range' => ['18446744073709551616', ['Decimal 18446744073709551616 @0']];
         yield 'number: more digits than the unsigned 64-bit range' => ['123456789012345678901234567890', ['Decimal 123456789012345678901234567890 @0']];
@@ -318,6 +320,7 @@ final class LexerTest extends TestCase
      */
     public static function provideErrors(): iterable
     {
+        yield 'NUL byte in a quoted identifier' => ["SELECT `a\0b`", "Syntax error near '`a\0b`' at line 1, column 8: NUL byte in a quoted identifier."];
         foreach (['=!', '==', '=<', '=>', '<!', '><', '>!', '<=!', '<==', '<<=', '<<!', '<>='] as $operator) {
             yield "unknown operator {$operator}" => ["a {$operator}b", "Syntax error near '{$operator}b' at line 1, column 3: unknown operator."];
         }

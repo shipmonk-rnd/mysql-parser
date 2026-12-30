@@ -4,7 +4,6 @@ namespace ShipMonk\MySqlParser\Lexer;
 
 use ShipMonk\MySqlParser\ParserOptions;
 use ShipMonk\MySqlParser\SqlSyntaxException;
-use function array_key_last;
 use function ltrim;
 use function ord;
 use function preg_match;
@@ -207,6 +206,9 @@ final class Lexer
             if ($char === "'" || $char === '"' || $char === '`') {
                 $isIdentifier = $char === '`' || ($char === '"' && $ansiQuotes);
                 $position = $this->skipQuoted($sql, $position, $length, $char, $backslashEscapes && !$isIdentifier, what: $isIdentifier ? 'quoted identifier' : 'string');
+                if ($isIdentifier && strcspn($sql, "\0", $start, $position - $start) < $position - $start) {
+                    throw SqlSyntaxException::create('NUL byte in a quoted identifier', $sql, $start);
+                }
                 $previous = new Token($isIdentifier ? TokenType::QuotedIdentifier : TokenType::String, substr($sql, $start, $position - $start), '', $start);
                 $tokens[] = $previous;
                 continue;
@@ -270,7 +272,7 @@ final class Lexer
                 && $position >= 2
                 && $sql[$position - 2] === '@';
 
-            if ($char === '.' && $position + 1 < $length && strspn($sql, self::DIGITS, $position + 1, 1) === 1 && !$this->isIdentifierBefore($tokens, $position)) {
+            if ($char === '.' && $position + 1 < $length && strspn($sql, self::DIGITS, $position + 1, 1) === 1 && !$this->isWordBefore($previous, $position)) {
                 $position = $this->readNumberTail($sql, $position, $position, $length, $type);
                 $previous = new Token($type, substr($sql, $start, $position - $start), '', $start);
                 $tokens[] = $previous;
@@ -681,21 +683,14 @@ final class Lexer
     }
 
     /**
-     * @param list<Token> $tokens
+     * After an unquoted name, the server reads `.5` as a dot and a name. After a quoted name, it reads a number.
      */
-    private function isIdentifierBefore(
-        array $tokens,
+    private function isWordBefore(
+        ?Token $previous,
         int $position,
     ): bool
     {
-        $last = $tokens === [] ? null : $tokens[array_key_last($tokens)];
-        if ($last === null) {
-            return false;
-        }
-
-        $isAdjacent = $last->offset + strlen($last->text) === $position;
-
-        return $isAdjacent && ($last->type === TokenType::Word || $last->type === TokenType::QuotedIdentifier);
+        return $previous !== null && $previous->type === TokenType::Word && $previous->offset + strlen($previous->text) === $position;
     }
 
     private function isValidHexString(string $text): bool
