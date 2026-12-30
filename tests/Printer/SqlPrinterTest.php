@@ -4,15 +4,18 @@ namespace ShipMonk\MySqlParserTests\Printer;
 
 use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use ShipMonk\MySqlParser\Ast\DataType;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterAction;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterCheck;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AlterConstraint;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\ChangeColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\ColumnPosition;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\KeywordAction;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\KeywordActionKind;
+use ShipMonk\MySqlParser\Ast\Ddl\Alter\ModifyColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\RenameColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\SetColumnDefault;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
@@ -699,6 +702,25 @@ final class SqlPrinterTest extends TestCase
             new CreateIndexStatement(self::createIndex(IndexKind::Index, 'i', new IndexPart(null, null, null, null)), $table, null, null),
             'Index part has neither a column nor an expression.',
         ];
+
+        yield 'expression with a prefix length' => [
+            new CreateIndexStatement(self::createIndex(IndexKind::Index, 'i', new IndexPart(null, $one, '5', null)), $table, null, null),
+            'An index part with an expression has no prefix length.',
+        ];
+    }
+
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function testChangedColumnCannotHaveReference(bool $isRename): void
+    {
+        $parsed = TestParser::create()->parseSingleStatement('CREATE TABLE t (a INT REFERENCES u (id))');
+        self::assertInstanceOf(CreateTableStatement::class, $parsed);
+        $column = $parsed->getColumns()[0];
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('CHANGE COLUMN and MODIFY COLUMN cannot have REFERENCES. Use AddForeignKey.');
+
+        (new SqlPrinter())->print(self::createAlterTable($isRename ? new ChangeColumn('b', $column, null) : new ModifyColumn($column, null)));
     }
 
     #[DataProvider('provideLiterals')]

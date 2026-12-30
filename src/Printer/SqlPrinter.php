@@ -346,6 +346,18 @@ final class SqlPrinter
     }
 
     private function printColumn(ColumnDefinition $column): string
+    /**
+     * Column definition of CHANGE COLUMN and MODIFY COLUMN
+     */
+    private function printChangedColumn(ColumnDefinition $column): string
+    {
+        if ($column->reference !== null) {
+            throw new LogicException('CHANGE COLUMN and MODIFY COLUMN cannot have REFERENCES. Use AddForeignKey.');
+        }
+
+        return $this->printColumnDefinition($column);
+    }
+
     {
         $result = $this->printName($column->name) . ' ' . $this->printDataType($column->type);
 
@@ -678,8 +690,8 @@ final class SqlPrinter
             $action instanceof AddIndex => 'ADD ' . $this->printIndexDefinition($action->index),
             $action instanceof AddForeignKey => 'ADD ' . $this->printForeignKeyDefinition($action->foreignKey),
             $action instanceof AddCheck => 'ADD ' . $this->printCheckDefinition($action->check),
-            $action instanceof ChangeColumn => 'CHANGE COLUMN ' . $this->printName($action->oldName) . ' ' . $this->printColumnDefinition($action->column) . $this->printPosition($action->position),
-            $action instanceof ModifyColumn => 'MODIFY COLUMN ' . $this->printColumnDefinition($action->column) . $this->printPosition($action->position),
+            $action instanceof ChangeColumn => 'CHANGE COLUMN ' . $this->printName($action->oldName) . ' ' . $this->printChangedColumn($action->column) . $this->printPosition($action->position),
+            $action instanceof ModifyColumn => 'MODIFY COLUMN ' . $this->printChangedColumn($action->column) . $this->printPosition($action->position),
             $action instanceof DropColumn => 'DROP COLUMN ' . $this->printName($action->name),
             $action instanceof DropForeignKey => 'DROP FOREIGN KEY ' . $this->printName($action->name),
             $action instanceof DropPrimaryKey => 'DROP PRIMARY KEY',
