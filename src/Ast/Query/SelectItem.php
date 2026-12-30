@@ -13,7 +13,7 @@ final class SelectItem extends Node
 
     public function __construct(
         public readonly Expression $expression,
-        public readonly ?string $alias = null,
+        public readonly ?string $alias,
     )
     {
     }

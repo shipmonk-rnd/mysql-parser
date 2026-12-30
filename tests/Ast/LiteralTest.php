@@ -6,7 +6,9 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ShipMonk\MySqlParser\Ast\Expression\Literal;
 use ShipMonk\MySqlParser\Ast\Expression\LiteralType;
+use ShipMonk\MySqlParserTests\StatementFile;
 use ShipMonk\MySqlParserTests\TestParser;
+use function preg_match;
 
 final class LiteralTest extends TestCase
 {
@@ -33,6 +35,18 @@ final class LiteralTest extends TestCase
             self::assertSame($value, $literals[0]->value);
             self::assertSame($charset, $literals[0]->charset);
             self::assertSame($sql, $literals[0]->getSql());
+        }
+    }
+
+    public function testOnlyIntroducerAndNationalStringGiveCharset(): void
+    {
+        foreach (StatementFile::provideAccepted() as [$sql, $sqlMode]) {
+            foreach (TestParser::create($sqlMode)->parse($sql) as $statement) {
+                foreach ($statement->find(Literal::class) as $literal) {
+                    $hasCharset = preg_match('~^(_\w|N[\'"])~i', $literal->getSql()) === 1;
+                    self::assertSame($hasCharset, $literal->charset !== null, "{$literal->getSql()} in {$sql}");
+                }
+            }
         }
     }
 

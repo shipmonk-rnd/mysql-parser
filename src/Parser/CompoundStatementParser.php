@@ -203,7 +203,7 @@ final class CompoundStatementParser
                 return $this->session->statements->parseStatement();
         }
 
-        return $tokens->locate(new GenericStatement($kind, isChecked: true, parts: $parts), $start);
+        return $tokens->locate(new GenericStatement($kind, isChecked: true, parts: $parts, returnsRowset: false), $start);
     }
 
     private function tryEndLabel(?string $label): void
@@ -356,7 +356,7 @@ final class CompoundStatementParser
             } while ($tokens->trySymbol(','));
         }
 
-        return $tokens->locate(new GenericStatement($isResignal ? StatementKind::Resignal : StatementKind::Signal, isChecked: true, parts: $values), $start);
+        return $tokens->locate(new GenericStatement($isResignal ? StatementKind::Resignal : StatementKind::Signal, isChecked: true, parts: $values, returnsRowset: false), $start);
     }
 
     /**
@@ -379,7 +379,7 @@ final class CompoundStatementParser
             $start = $tokens->getPosition();
             $tokens->next();
 
-            return $tokens->locate(new Literal(LiteralType::Null, 'NULL'), $start);
+            return $tokens->locate(new Literal(LiteralType::Null, 'NULL', null), $start);
         }
 
         return $this->session->expressions->parseLiteral();
@@ -416,7 +416,7 @@ final class CompoundStatementParser
             $parts[] = $tokens->locate(new DiagnosticsAssignment($target, $item), $assignmentStart);
         } while ($tokens->trySymbol(','));
 
-        return $tokens->locate(new GenericStatement(StatementKind::GetDiagnostics, isChecked: true, parts: $parts), $start);
+        return $tokens->locate(new GenericStatement(StatementKind::GetDiagnostics, isChecked: true, parts: $parts, returnsRowset: false), $start);
     }
 
 }

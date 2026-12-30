@@ -210,7 +210,7 @@ final class TableDefinitionTest extends TestCase
         $table = new TableName(null, 't');
         $parsed = self::parseCreateTable('CREATE TABLE x (b INT AS (a + 1) STORED)')->getColumns()[0];
         self::assertNotNull($parsed->generated);
-        $one = new Literal(LiteralType::Integer, '1');
+        $one = new Literal(LiteralType::Integer, '1', null);
 
         $create = new CreateTableStatement(
             $table,

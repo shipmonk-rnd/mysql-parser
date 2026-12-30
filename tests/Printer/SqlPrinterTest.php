@@ -655,8 +655,8 @@ final class SqlPrinterTest extends TestCase
     public static function provideStatementsThatCannotBePrinted(): iterable
     {
         $table = new TableName(null, 't');
-        $one = new Literal(LiteralType::Integer, '1');
-        $query = new QueryExpression(null, new SelectSpecification([], [new SelectItem($one)], null, [], null, [], false, null, [], null), [], null, null, []);
+        $one = new Literal(LiteralType::Integer, '1', null);
+        $query = new QueryExpression(null, new SelectSpecification([], [new SelectItem($one, null)], null, [], null, [], false, null, [], null), [], null, null, []);
         $column = new IndexPart('a', null, null, null);
 
         yield 'SELECT' => [new SelectStatement($query), 'Cannot print ' . SelectStatement::class . ' that the parser did not create.'];
@@ -667,11 +667,11 @@ final class SqlPrinterTest extends TestCase
 
         yield 'INSERT ... SELECT' => [self::createInsert($table, [], $query), 'Cannot print ' . InsertStatement::class . ' that the parser did not create.'];
 
-        yield 'generic statement' => [new GenericStatement(StatementKind::Show, isChecked: false, parts: []), 'Cannot print ' . GenericStatement::class . ' that the parser did not create.'];
+        yield 'generic statement' => [new GenericStatement(StatementKind::Show, isChecked: false, parts: [], returnsRowset: false), 'Cannot print ' . GenericStatement::class . ' that the parser did not create.'];
 
         yield 'query of CREATE TABLE' => [self::createTable(asQuery: new CreateTableAsQuery($query, null)), 'Cannot print ' . QueryExpression::class . ' that the parser did not create.'];
 
-        yield 'partitioning' => [self::createTable(partitioning: new PartitioningClause(new HashPartitioning(new Literal(LiteralType::Integer, '1'), linear: false), null, null, null, [])), 'Cannot print ' . PartitioningClause::class . ' that the parser did not create.'];
+        yield 'partitioning' => [self::createTable(partitioning: new PartitioningClause(new HashPartitioning(new Literal(LiteralType::Integer, '1', null), linear: false), null, null, null, [])), 'Cannot print ' . PartitioningClause::class . ' that the parser did not create.'];
 
         yield 'expression' => [
             self::createAlterTable(new SetColumnDefault('a', new PlainFunctionCall('NOW', [], null))),
@@ -679,7 +679,7 @@ final class SqlPrinterTest extends TestCase
         ];
 
         yield 'number without a value' => [
-            self::createAlterTable(new SetColumnDefault('a', new Literal(LiteralType::Integer, ''))),
+            self::createAlterTable(new SetColumnDefault('a', new Literal(LiteralType::Integer, '', null))),
             'Cannot print ' . Literal::class . ' without a value.',
         ];
 
@@ -708,7 +708,7 @@ final class SqlPrinterTest extends TestCase
         string $expected,
     ): void
     {
-        $statement = self::createAlterTable(new SetColumnDefault('a', new Literal($type, $value)));
+        $statement = self::createAlterTable(new SetColumnDefault('a', new Literal($type, $value, null)));
 
         self::assertSame("ALTER TABLE t\n    ALTER COLUMN a SET DEFAULT {$expected}", (new SqlPrinter(options: TestParser::createOptions()))->print($statement));
     }
@@ -856,9 +856,9 @@ final class SqlPrinterTest extends TestCase
     public function testPrintsHandBuiltLiteralWithKeywordOrCharset(): void
     {
         $literals = [
-            "DATE '2026-01-01'" => new Literal(LiteralType::Date, '2026-01-01'),
-            "TIME '10:00:00'" => new Literal(LiteralType::Time, '10:00:00'),
-            "TIMESTAMP '2026-01-01 10:00:00'" => new Literal(LiteralType::Timestamp, '2026-01-01 10:00:00'),
+            "DATE '2026-01-01'" => new Literal(LiteralType::Date, '2026-01-01', null),
+            "TIME '10:00:00'" => new Literal(LiteralType::Time, '10:00:00', null),
+            "TIMESTAMP '2026-01-01 10:00:00'" => new Literal(LiteralType::Timestamp, '2026-01-01 10:00:00', null),
             "_latin1 'it''s'" => new Literal(LiteralType::String, "it's", 'latin1'),
             '_latin1 0x41' => new Literal(LiteralType::Hexadecimal, '0x41', 'latin1'),
         ];

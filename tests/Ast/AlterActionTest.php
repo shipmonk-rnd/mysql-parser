@@ -64,7 +64,7 @@ final class AlterActionTest extends TestCase
         $statement = new AlterTableStatement(
             new TableName(null, 't'),
             [
-                new SetColumnDefault('a', new Literal(LiteralType::Integer, '5')),
+                new SetColumnDefault('a', new Literal(LiteralType::Integer, '5', null)),
                 new DropColumnDefault('b'),
                 new SetColumnVisibility('c', visible: false),
             ],
