@@ -70,6 +70,9 @@ final class RowsetTest extends TestCase
             'ALTER USER u MODIFY 2 FACTOR IDENTIFIED WITH p BY RANDOM PASSWORD' => true,
             "ALTER USER u ADD 2 FACTOR IDENTIFIED WITH p BY 'x'" => false,
             'ALTER USER u DROP 2 FACTOR' => false,
+            'ALTER USER u 2 FACTOR INITIATE REGISTRATION' => true,
+            "ALTER USER u 2 FACTOR FINISH REGISTRATION SET CHALLENGE_RESPONSE AS 'x'" => false,
+            'ALTER USER u 2 FACTOR UNREGISTER' => false,
         ]);
     }
 

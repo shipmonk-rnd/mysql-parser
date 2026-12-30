@@ -37,4 +37,12 @@ final class AlterUserRegistrationStatement extends Statement
         return self::collect($this->user, $this->challengeResponse);
     }
 
+    /**
+     * The server sends the challenge for INITIATE REGISTRATION.
+     */
+    public function returnsRowset(): bool
+    {
+        return $this->action === FactorRegistrationAction::InitiateRegistration;
+    }
+
 }
