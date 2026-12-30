@@ -173,8 +173,9 @@ final class SqlPrinter
 
     private function printStatement(Statement $statement): string
     {
-        if ($this->hasComment($statement->getSql())) {
-            return $this->formatSource($statement->getSql(), breakClauses: false);
+        $sql = $this->completeVersionComments($statement->getSql());
+        if ($this->hasComment($sql)) {
+            return $this->formatSource($sql, breakClauses: false);
         }
 
         return match (true) {
@@ -857,7 +858,8 @@ final class SqlPrinter
             $tokenCount -= 2;
         }
 
-        return count($this->tokenize("{$sql} */", isFragment: true)) === $tokenCount ? "{$sql} */" : $sql;
+        // the line break ends a line comment at the end of the text
+        return count($this->tokenize("{$sql}\n*/", isFragment: true)) === $tokenCount ? "{$sql} */" : $sql;
     }
 
     private function hasComment(string $sql): bool

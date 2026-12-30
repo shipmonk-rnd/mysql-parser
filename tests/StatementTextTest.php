@@ -47,6 +47,45 @@ final class StatementTextTest extends TestCase
         yield 'comment that the server does not read' => ['SELECT 1 /*!99999 ; SELECT 2 */', ['SELECT 1 /*!99999 ; SELECT 2 */']];
     }
 
+    /**
+     * A version comment can start in the inner statement and end after it, or the other way round.
+     */
+    #[DataProvider('provideInnerStatements')]
+    public function testPrintedInnerStatementHasCompleteVersionComments(
+        string $sql,
+        string $expected,
+    ): void
+    {
+        $parser = TestParser::create();
+        $statement = $parser->parseSingleStatement($sql);
+        $inner = $statement->find(Statement::class)[1];
+        $printed = (new SqlPrinter())->print($inner);
+
+        self::assertSame($expected, $printed);
+        self::assertSame($inner->kind, $parser->parseSingleStatement($printed)->kind);
+        self::assertStringContainsString($inner->getSql(), $sql);
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function provideInnerStatements(): iterable
+    {
+        yield 'EXPLAIN DELETE' => ['EXPLAIN DELETE FROM t /*!80016 AS old */', 'DELETE FROM t /*!80016 AS old */'];
+        yield 'EXPLAIN INSERT' => ['EXPLAIN INSERT INTO t VALUES (1) /*!80019 AS new */', 'INSERT INTO t VALUES (1) /*!80019 AS new */'];
+        yield 'EXPLAIN SELECT' => ['EXPLAIN SELECT a FROM t /*!80000 WHERE a = 1 */', 'SELECT a FROM t /*!80000 WHERE a = 1 */'];
+        yield 'start before the statement' => ['EXPLAIN /*!80000 SELECT a */ FROM t', '/*! SELECT a */ FROM t'];
+        yield 'body of a stored program' => ['CREATE PROCEDURE p() DELETE FROM t /*!80016 AS old */', 'DELETE FROM t /*!80016 AS old */'];
+        yield 'table definition' => ['CREATE PROCEDURE p() CREATE TABLE t (a INT) /*!80000 COMMENT "x" */', 'CREATE TABLE t (a INT) /*!80000 COMMENT "x" */'];
+    }
+
+    public function testPrintedStatementKeepsLineCommentAfterVersionComment(): void
+    {
+        $sql = '/*!80000 SELECT 1; */ -- a';
+
+        self::assertSame($sql, (new SqlPrinter())->print(TestParser::create()->parseSingleStatement($sql)));
+    }
+
     #[DataProvider('provideInputAfterSemicolonInVersionComment')]
     public function testInputAfterSemicolonInVersionCommentIsRejected(
         string $sql,
