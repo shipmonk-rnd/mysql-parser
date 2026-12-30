@@ -2,10 +2,11 @@
 
 namespace ShipMonk\MySqlParser\Ast\Query;
 
-use ShipMonk\MySqlParser\Ast\Expression\Subquery;
 use ShipMonk\MySqlParser\Ast\Node;
 
 /**
+ * `name [(columns)] AS (query)`
+ *
  * @api
  */
 final class CommonTableExpression extends Node
@@ -17,13 +18,13 @@ final class CommonTableExpression extends Node
     public function __construct(
         public readonly string $name,
         public readonly array $columns,
-        public readonly Subquery $query,
+        public readonly QueryExpression $query,
     )
     {
     }
 
     /**
-     * @return list<Subquery>
+     * @return list<QueryExpression>
      */
     public function getChildren(): array
     {
