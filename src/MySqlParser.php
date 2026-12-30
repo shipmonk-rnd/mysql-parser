@@ -48,7 +48,11 @@ final class MySqlParser
         $tokens = $this->lexer->tokenize($sql);
         $session = new ParserSession(new TokenStream($source, $tokens));
 
-        return $session->statements->parseStatements();
+        try {
+            return $session->statements->parseStatements();
+        } finally {
+            $session->close();
+        }
     }
 
     /**

@@ -5,34 +5,37 @@ namespace ShipMonk\MySqlParser\Parser;
 /**
  * Parsers of one source text. They share the token stream and call each other.
  *
+ * Each parser holds the session, thus the session and its parsers are a reference cycle. The caller must close() the session after its last use.
+ * The properties are not readonly only because close() unsets them.
+ *
  * @internal
  */
 final class ParserSession
 {
 
-    public readonly ExpressionParser $expressions;
+    public ExpressionParser $expressions; // @phpstan-ignore shipmonk.publicPropertyNotReadonly (see close())
 
-    public readonly QueryParser $queries;
+    public QueryParser $queries; // @phpstan-ignore shipmonk.publicPropertyNotReadonly (see close())
 
-    public readonly DataTypeParser $dataTypes;
+    public DataTypeParser $dataTypes; // @phpstan-ignore shipmonk.publicPropertyNotReadonly (see close())
 
-    public readonly DmlParser $dml;
+    public DmlParser $dml; // @phpstan-ignore shipmonk.publicPropertyNotReadonly (see close())
 
-    public readonly TableDdlParser $tableDdl;
+    public TableDdlParser $tableDdl; // @phpstan-ignore shipmonk.publicPropertyNotReadonly (see close())
 
-    public readonly TableMaintenanceParser $tableMaintenance;
+    public TableMaintenanceParser $tableMaintenance; // @phpstan-ignore shipmonk.publicPropertyNotReadonly (see close())
 
-    public readonly SchemaDdlParser $schemaDdl;
+    public SchemaDdlParser $schemaDdl; // @phpstan-ignore shipmonk.publicPropertyNotReadonly (see close())
 
-    public readonly CompoundStatementParser $compound;
+    public CompoundStatementParser $compound; // @phpstan-ignore shipmonk.publicPropertyNotReadonly (see close())
 
-    public readonly UtilityParser $utility;
+    public UtilityParser $utility; // @phpstan-ignore shipmonk.publicPropertyNotReadonly (see close())
 
-    public readonly ShowParser $show;
+    public ShowParser $show; // @phpstan-ignore shipmonk.publicPropertyNotReadonly (see close())
 
-    public readonly AccountParser $accounts;
+    public AccountParser $accounts; // @phpstan-ignore shipmonk.publicPropertyNotReadonly (see close())
 
-    public readonly StatementParser $statements;
+    public StatementParser $statements; // @phpstan-ignore shipmonk.publicPropertyNotReadonly (see close())
 
     public function __construct(
         public readonly TokenStream $tokens,
@@ -50,6 +53,28 @@ final class ParserSession
         $this->show = new ShowParser($this);
         $this->accounts = new AccountParser($this);
         $this->statements = new StatementParser($this);
+    }
+
+    /**
+     * Breaks the reference cycle. PHP then frees the source text and the tokens immediately, and not in a later run of its cycle collector.
+     */
+    public function close(): void
+    {
+        // @phpstan-ignore shipmonk.unsettingClassProperty (null would make each property nullable for the parsers)
+        unset(
+            $this->expressions,
+            $this->queries,
+            $this->dataTypes,
+            $this->dml,
+            $this->tableDdl,
+            $this->tableMaintenance,
+            $this->schemaDdl,
+            $this->compound,
+            $this->utility,
+            $this->show,
+            $this->accounts,
+            $this->statements,
+        );
     }
 
 }
