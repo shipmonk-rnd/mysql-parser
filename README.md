@@ -149,6 +149,8 @@ In the repository:
 
 - [accepted.sql](tests/Data/accepted.sql) and [rejected.sql](tests/Data/rejected.sql): the server and the parser must agree on each statement. The CI does this with the oldest supported version and with the newest 8.0 version. The subdirectories of [tests/Data](tests/Data) have the statements for other values of `sql_mode`.
 - Mutants: the test deletes, duplicates, swaps or replaces one token of each accepted statement. The parser must accept each mutant that the server accepts.
+- Keywords: the test puts each keyword of the server into each place of a name in a list of statements. The parser and the server must agree on each statement.
+- Values: the test evaluates generated expressions. The value must be the same with parentheses around each operation of the tree.
 
 Outside of the repository, we compare the parser with the server on the statements of the MySQL 8.0.40 test suite:
 
@@ -156,9 +158,9 @@ Outside of the repository, we compare the parser with the server on the statemen
 |---|---|
 | Compared | 174,405 |
 | The server accepts, the parser rejects | 0 |
-| The server rejects, the parser accepts | 206 (0.12 %) |
+| The server rejects, the parser accepts | 205 (0.12 %) |
 
-145 of the 206 statements are of a kind that the parser recognizes by its leading keywords only.
+145 of the 205 statements are of a kind that the parser recognizes by its leading keywords only.
 
 ## Backward compatibility
 

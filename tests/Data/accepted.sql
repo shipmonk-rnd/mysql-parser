@@ -1299,6 +1299,42 @@ CREATE TABLE t (a INT) PARTITION BY LIST (a) (PARTITION p0 VALUES IN (1, 2), PAR
 ;
 SELECT ADDDATE(a, INTERVAL(1, 2))
 ;
+SELECT ADDDATE(a, INTERVAL(1, 2) + 1), a + INTERVAL(1, 2) COLLATE utf8mb4_bin
+;
+SELECT INTERVAL(1, 2) DAY
+;
+SELECT * FROM ({OJ a} JOIN {OJ b}), ({OJ c}, d), {OJ {OJ e} JOIN f}, {OJ g JOIN {OJ h}}, {OJ (SELECT 1) i}, {OJ (j)}
+;
+CREATE USER u IDENTIFIED WITH 'rollup' BY 'a', v IDENTIFIED WITH `rollup`
+;
+SELECT a, st_collect(b) FROM (SELECT 1, 2) st_collect(a, b) GROUP BY a
+;
+SELECT a.5, a.b.5, `a`.`5`, `a`.b5, a.5b FROM t
+;
+SELECT * FROM ((SELECT 1) a, b), ((SELECT 1) a JOIN b), (((SELECT 1))) c, ((d)), (JSON_TABLE('[1]', '$[*]' COLUMNS (a INT PATH '$')) e, f)
+;
+SELECT 18446744073709551616 FROM t LIMIT 18446744073709551615 OFFSET 00018446744073709551615
+;
+SELECT * FROM a JOIN {OJ b LEFT JOIN c ON 1} LEFT JOIN {OJ d} ON 1 STRAIGHT_JOIN {OJ e JOIN f}
+;
+WITH RECURSIVE rollup AS (SELECT 1), `rollup` AS (SELECT 2) SELECT rollup FROM rollup GROUP BY rollup WITH ROLLUP
+;
+SELECT 1 = any, 1 > some + 1, 1 = any.a, 1 = ANY (SELECT 1), 1 = any FROM t any
+;
+SELECT * FROM t some JOIN u any ON some.a = any.a WHERE 1 = some
+;
+SELECT * FROM JSON_TABLE('[1]', '$[*]' COLUMNS (nested INT PATH '$', NESTED PATH '$' COLUMNS (nested FOR ORDINALITY))) t
+;
+SELECT !!a, !<a, !>a, a >=!b, a >>!b, a <=>!b, a !=!b, a -!!b, a = !b
+;
+SELECT INTERVAL 1 DAY + NOT a, INTERVAL 1 DAY + a IN (1, 2) OR b, a BETWEEN INTERVAL 1 DAY + b AND c
+;
+SELECT ADDDATE(a, INTERVAL 1 DAY + b), SUBDATE(a, INTERVAL (1) DAY + b = c OR d)
+;
+SELECT a - INTERVAL(1, 2) + 1 DAY
+;
+SELECT DATE_ADD(a, INTERVAL (1, 2) DAY)
+;
 START SLAVE
 ;
 START REPLICA SQL_THREAD

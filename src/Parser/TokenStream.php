@@ -325,6 +325,10 @@ final class TokenStream
         if ($token->type !== TokenType::Word || Keywords::isReserved($token->upper)) {
             return false;
         }
+        // the server lexer reads WITH ROLLUP as one token
+        if ($token->upper === 'ROLLUP' && $this->position + $ahead > 0 && $this->isKeyword('WITH', $ahead - 1)) {
+            return false;
+        }
         if (Keywords::isCharsetIntroducer($token->text) && !$this->isDirectlyAfterDot($ahead)) {
             return false;
         }

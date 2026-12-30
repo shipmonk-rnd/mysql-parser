@@ -4,9 +4,10 @@ namespace ShipMonk\MySqlParser\Lexer;
 
 use ShipMonk\MySqlParser\ParserOptions;
 use ShipMonk\MySqlParser\SqlSyntaxException;
-use function array_key_last;
+use function ltrim;
 use function ord;
 use function preg_match;
+use function strcmp;
 use function strcspn;
 use function strlen;
 use function strpos;
@@ -38,24 +39,38 @@ final class Lexer
 
     private const DIGITS = '0123456789';
 
+    private const MAX_INTEGER = '18446744073709551615';
+
     private const HEX_DIGITS = '0123456789abcdefABCDEF';
 
-    private const THREE_CHAR_SYMBOLS = ['<=>' => true, '->>' => true];
+    /**
+     * Characters that the server lexer joins to one operator, also when no such operator exists
+     */
+    private const COMPARISON_CHARS = '=<>!';
 
-    private const TWO_CHAR_SYMBOLS = [
+    private const COMPARISON_OPERATORS = [
+        '=' => true,
+        '<' => true,
+        '>' => true,
         '<=' => true,
         '>=' => true,
         '<>' => true,
         '!=' => true,
         '<<' => true,
         '>>' => true,
+        '<=>' => true,
+    ];
+
+    private const THREE_CHAR_SYMBOLS = ['->>' => true];
+
+    private const TWO_CHAR_SYMBOLS = [
         ':=' => true,
         '||' => true,
         '&&' => true,
         '->' => true,
     ];
 
-    private const ONE_CHAR_SYMBOLS = '()[],;.+-*/%=<>!~^|&{}@:';
+    private const ONE_CHAR_SYMBOLS = '()[],;.+-*/%~^|&{}@:';
 
     /**
      * Words that the server lexer maps to the token of another word.
@@ -191,6 +206,9 @@ final class Lexer
             if ($char === "'" || $char === '"' || $char === '`') {
                 $isIdentifier = $char === '`' || ($char === '"' && $ansiQuotes);
                 $position = $this->skipQuoted($sql, $position, $length, $char, $backslashEscapes && !$isIdentifier, what: $isIdentifier ? 'quoted identifier' : 'string');
+                if ($isIdentifier && strcspn($sql, "\0", $start, $position - $start) < $position - $start) {
+                    throw SqlSyntaxException::create('NUL byte in a quoted identifier', $sql, $start);
+                }
                 $previous = new Token($isIdentifier ? TokenType::QuotedIdentifier : TokenType::String, substr($sql, $start, $position - $start), '', $start);
                 $tokens[] = $previous;
                 continue;
@@ -254,7 +272,7 @@ final class Lexer
                 && $position >= 2
                 && $sql[$position - 2] === '@';
 
-            if ($char === '.' && $position + 1 < $length && strspn($sql, self::DIGITS, $position + 1, 1) === 1 && !$this->isIdentifierBefore($tokens, $position)) {
+            if ($char === '.' && $position + 1 < $length && strspn($sql, self::DIGITS, $position + 1, 1) === 1 && !$this->isWordBefore($previous, $position)) {
                 $position = $this->readNumberTail($sql, $position, $position, $length, $type);
                 $previous = new Token($type, substr($sql, $start, $position - $start), '', $start);
                 $tokens[] = $previous;
@@ -320,6 +338,13 @@ final class Lexer
                 continue;
             }
 
+            if ($char === '=' || $char === '<' || $char === '>' || $char === '!') {
+                $previous = $this->readComparisonOperator($sql, $position);
+                $tokens[] = $previous;
+                $position += strlen($previous->text);
+                continue;
+            }
+
             $three = substr($sql, $position, 3);
             if (isset(self::THREE_CHAR_SYMBOLS[$three])) {
                 $previous = new Token(TokenType::Symbol, $three, $three, $start);
@@ -359,6 +384,34 @@ final class Lexer
         $tokens[] = new Token(TokenType::End, '', '', $length);
 
         return $tokens;
+    }
+
+    /**
+     * The server joins two characters, and after `<` also a third one that is not `<`.
+     * It reads an unknown operator as its first character. No rule of the grammar has the `=`, `<` or `>` that it gets then, but `!` is a negation.
+     * Thus `!!a` and `!>a` are one negation, and `a =! b` is an error.
+     *
+     * @throws SqlSyntaxException
+     */
+    private function readComparisonOperator(
+        string $sql,
+        int $position,
+    ): Token
+    {
+        $length = strspn($sql, self::COMPARISON_CHARS, $position, 2);
+        if ($length === 2 && $sql[$position] === '<') {
+            $length += strspn($sql, '=>!', $position + 2, 1);
+        }
+
+        $operator = substr($sql, $position, $length);
+        if (isset(self::COMPARISON_OPERATORS[$operator])) {
+            return new Token(TokenType::Symbol, $operator, $operator, $position);
+        }
+        if ($operator[0] === '!') {
+            return new Token(TokenType::Symbol, $operator, '!', $position);
+        }
+
+        throw SqlSyntaxException::create('unknown operator', $sql, $position);
     }
 
     private function isDoubleDashComment(
@@ -534,6 +587,16 @@ final class Lexer
                 return $this->readNumberTail($sql, $position, $end, $length, $type);
             }
 
+            // the server reads a number above the unsigned 64-bit range as a decimal number
+            $maxDigits = strlen(self::MAX_INTEGER);
+            if ($digits >= $maxDigits) {
+                $significant = ltrim(substr($sql, $position, $digits), '0');
+                $excess = strlen($significant) - $maxDigits;
+                if ($excess > 0 || ($excess === 0 && strcmp($significant, self::MAX_INTEGER) > 0)) {
+                    $type = TokenType::Decimal;
+                }
+            }
+
             return $end;
         }
 
@@ -620,21 +683,14 @@ final class Lexer
     }
 
     /**
-     * @param list<Token> $tokens
+     * After an unquoted name, the server reads `.5` as a dot and a name. After a quoted name, it reads a number.
      */
-    private function isIdentifierBefore(
-        array $tokens,
+    private function isWordBefore(
+        ?Token $previous,
         int $position,
     ): bool
     {
-        $last = $tokens === [] ? null : $tokens[array_key_last($tokens)];
-        if ($last === null) {
-            return false;
-        }
-
-        $isAdjacent = $last->offset + strlen($last->text) === $position;
-
-        return $isAdjacent && ($last->type === TokenType::Word || $last->type === TokenType::QuotedIdentifier);
+        return $previous !== null && $previous->type === TokenType::Word && $previous->offset + strlen($previous->text) === $position;
     }
 
     private function isValidHexString(string $text): bool

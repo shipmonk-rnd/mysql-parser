@@ -5,26 +5,23 @@ namespace ShipMonk\MySqlParser\Ast\Expression;
 use function strtoupper;
 
 /**
- * Call with a plain argument list: a built-in function without keywords in its call, a stored function or a loadable function.
- * A space before `(` or a schema also gives this class for a function with a class of its own, e.g. `COUNT (a)`:
- * without IGNORE_SPACE, the server then calls a stored function.
- * With IGNORE_SPACE, `COUNT (a)` is the same call as `COUNT(a)`, see ParserOptions::$ignoreSpace.
+ * Call with a plain argument list. The class tells how the server finds the function:
+ *
+ * - KeywordFunctionCall: the name is a keyword of the grammar, thus it is always the built-in function, e.g. `NOW()` or `VALUES(a)`
+ * - NamedFunctionCall: the server looks for a function with this name, e.g. `CONCAT(a)`, `my_func(a)`, `s.f(a)` or `` `NOW`() ``
  *
  * @api
  */
-final class PlainFunctionCall extends FunctionCall
+abstract class PlainFunctionCall extends FunctionCall
 {
 
     /**
      * @param string           $writtenName function name as written, without quotes and without the schema
-     * @param list<Expression> $arguments   arguments in the source order. `SUBSTRING(a FROM b FOR c)` gives the same arguments as `SUBSTRING(a, b, c)`.
-     *                                      An argument of a loadable function can be an AliasedArgument.
-     * @param string|null      $schema      schema of a stored function
+     * @param list<Expression> $arguments   arguments in the source order
      */
     public function __construct(
         public readonly string $writtenName,
         public readonly array $arguments,
-        public readonly ?string $schema,
     )
     {
         parent::__construct(strtoupper($writtenName));

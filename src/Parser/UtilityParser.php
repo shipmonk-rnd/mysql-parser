@@ -24,9 +24,6 @@ use ShipMonk\MySqlParser\Lexer\TokenType;
 use ShipMonk\MySqlParser\SqlSyntaxException;
 use function implode;
 use function in_array;
-use function ltrim;
-use function strcmp;
-use function strlen;
 use function strtolower;
 use function strtoupper;
 
@@ -585,13 +582,7 @@ final class UtilityParser
             return $tokens->locate(new Literal(LiteralType::Hexadecimal, $token->text, null), $start);
         }
 
-        $digits = ltrim($tokens->expectUnsignedInteger('connection id'), '0');
-        if (strlen($digits) > 20 || (strlen($digits) === 20 && strcmp($digits, '18446744073709551615') > 0)) {
-            $tokens->rewind($start);
-            throw $tokens->error('connection id out of range');
-        }
-
-        return $tokens->locate(new Literal(LiteralType::Integer, $token->text, null), $start);
+        return $tokens->locate(new Literal(LiteralType::Integer, $tokens->expectUnsignedInteger('connection id'), null), $start);
     }
 
 }

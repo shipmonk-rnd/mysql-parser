@@ -60,6 +60,7 @@ use ShipMonk\MySqlParser\Ast\StoredProgramName;
 use ShipMonk\MySqlParser\Ast\TableName;
 use ShipMonk\MySqlParser\Lexer\TokenType;
 use ShipMonk\MySqlParser\SqlSyntaxException;
+use function count;
 use function substr;
 
 /**
@@ -88,6 +89,13 @@ final class QueryParser
      * @var array<int, array{QueryExpression, int}|SqlSyntaxException>
      */
     private array $queryExpressionResults = [];
+
+    /**
+     * End offset of each escape `{OJ table_reference}` by the end offset of the table reference in it
+     *
+     * @var array<int, int>
+     */
+    private array $joinEscapeEnds = [];
 
     public function __construct(
         private readonly ParserSession $session,
@@ -982,19 +990,39 @@ final class QueryParser
         $tokens = $this->tokens;
         $start = $tokens->getPosition();
 
-        if ($tokens->isSymbol('{') && $tokens->isKeyword('OJ', 1)) {
-            $tokens->skip(2);
-            $left = $this->parseTableReference();
-            $tokens->expectSymbol('}');
-        } else {
-            $left = $this->parseTableFactor();
-        }
+        $left = $this->parseTableFactorOrEscape();
 
         while ($this->isJoinStart()) {
             $left = $this->parseJoin($left, $start);
         }
 
         return $left;
+    }
+
+    /**
+     * table_factor, or the ODBC escape `{OJ table_reference}`. The tree does not hold the escape, as in the server.
+     *
+     * @throws SqlSyntaxException
+     */
+    private function parseTableFactorOrEscape(): TableReference
+    {
+        $tokens = $this->tokens;
+        if (!$tokens->isSymbol('{') || !$tokens->isKeyword('OJ', 1)) {
+            return $this->parseTableFactor();
+        }
+
+        $tokens->skip(2);
+        $contentOffset = $tokens->peek()->offset;
+        $reference = $this->parseTableReference();
+        if ($reference->getStartOffset() !== $contentOffset) {
+            // the tree does not hold an escape, thus the node of a single one starts after its first token
+            throw $tokens->error('expected a join after the escape');
+        }
+        $endOffset = $tokens->peek()->offset + 1;
+        $tokens->expectSymbol('}');
+        $this->joinEscapeEnds[$reference->getEndOffset()] = $endOffset;
+
+        return $reference;
     }
 
     private function isJoinStart(): bool
@@ -1049,7 +1077,7 @@ final class QueryParser
         }
 
         $rightStart = $tokens->getPosition();
-        $right = $this->parseTableFactor();
+        $right = $isNatural ? $this->parseTableFactor() : $this->parseTableFactorOrEscape();
 
         if ($isNatural) {
             return $tokens->locate(new JoinedTable($left, $type, $right, on: null, using: []), $start);
@@ -1089,7 +1117,8 @@ final class QueryParser
             : new JoinedTable($left, $type, $right, on: null, using: []);
 
         $this->tokens->locate($joined, $start);
-        $joined->setSource($this->tokens->source, $joined->getStartOffset(), $right->getEndOffset());
+        $endOffset = $right->getEndOffset();
+        $joined->setSource($this->tokens->source, $joined->getStartOffset(), $this->joinEscapeEnds[$endOffset] ?? $endOffset);
 
         return $joined;
     }
@@ -1109,7 +1138,13 @@ final class QueryParser
             }
 
             $tokens->expectSymbol('(');
+            $contentOffset = $tokens->peek()->offset;
             $references = $this->parseTableReferenceList();
+            $isEscape = $references[0]->getStartOffset() !== $contentOffset;
+            if (count($references) === 1 && ($isEscape || $references[0] instanceof DerivedTable || $references[0] instanceof JsonTable)) {
+                // the grammar allows only a named table, a join or a list in parentheses
+                throw $tokens->error('expected a join or another table');
+            }
             $tokens->expectSymbol(')');
 
             return $tokens->locate(new ParenthesizedTableReference($references), $start);
@@ -1288,8 +1323,8 @@ final class QueryParser
         $tokens = $this->tokens;
         $start = $tokens->getPosition();
 
-        if ($tokens->tryKeyword('NESTED')) {
-            $tokens->expectKeyword('PATH');
+        // NESTED is not reserved: without PATH, it is the name of a column
+        if ($tokens->tryKeywords('NESTED', 'PATH')) {
             $path = $this->parseJsonPath();
 
             return $tokens->locate(new JsonNestedPath($path, $this->parseJsonTableColumns()), $start);

@@ -95,7 +95,7 @@ Whitespace can be between the name of a built-in function and `(`. The option is
 | SQL | Without `ignoreSpace` | With `ignoreSpace` |
 |---|---|---|
 | `SELECT COUNT (*) FROM t` | error | `PlainAggregateFunctionCall` |
-| `SELECT COUNT (a) FROM t` | `PlainFunctionCall`, a stored function | `PlainAggregateFunctionCall` |
+| `SELECT COUNT (a) FROM t` | `NamedFunctionCall`, a stored function | `PlainAggregateFunctionCall` |
 | `CREATE TABLE count (a INT)` | table `count` | error, the name needs quotes |
 | `SELECT count FROM t` | column `count` | column `count` |
 

@@ -6,7 +6,7 @@ use ShipMonk\MySqlParser\Ast\Query\WindowSpecification;
 
 /**
  * Call of an aggregate function, e.g. `COUNT(*)`, `SUM(DISTINCT a)`, `MAX(a) OVER w` or `GROUP_CONCAT(a)`.
- * A loadable aggregate function is a PlainFunctionCall, because its call looks the same.
+ * A loadable aggregate function is a NamedFunctionCall, because its call looks the same.
  *
  * @api
  */

@@ -802,7 +802,7 @@ final class Keywords
         'STDDEV' => false,
         'STDDEV_POP' => false,
         'STDDEV_SAMP' => false,
-        'ST_COLLECT' => false,
+        'ST_COLLECT' => true,
         'SUBDATE' => true,
         'SUBSTR' => false,
         'SUBSTRING' => false,

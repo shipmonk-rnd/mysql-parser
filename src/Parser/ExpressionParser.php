@@ -33,17 +33,18 @@ use ShipMonk\MySqlParser\Ast\Expression\IsOperation;
 use ShipMonk\MySqlParser\Ast\Expression\JsonFallback;
 use ShipMonk\MySqlParser\Ast\Expression\JsonFallbackKind;
 use ShipMonk\MySqlParser\Ast\Expression\JsonValueExpression;
+use ShipMonk\MySqlParser\Ast\Expression\KeywordFunctionCall;
 use ShipMonk\MySqlParser\Ast\Expression\LikeOperation;
 use ShipMonk\MySqlParser\Ast\Expression\Literal;
 use ShipMonk\MySqlParser\Ast\Expression\LiteralType;
 use ShipMonk\MySqlParser\Ast\Expression\MatchAgainst;
+use ShipMonk\MySqlParser\Ast\Expression\NamedFunctionCall;
 use ShipMonk\MySqlParser\Ast\Expression\NthValueOrigin;
 use ShipMonk\MySqlParser\Ast\Expression\NullTreatment;
 use ShipMonk\MySqlParser\Ast\Expression\OdbcEscape;
 use ShipMonk\MySqlParser\Ast\Expression\Parenthesized;
 use ShipMonk\MySqlParser\Ast\Expression\Placeholder;
 use ShipMonk\MySqlParser\Ast\Expression\PlainAggregateFunctionCall;
-use ShipMonk\MySqlParser\Ast\Expression\PlainFunctionCall;
 use ShipMonk\MySqlParser\Ast\Expression\QuantifiedSubquery;
 use ShipMonk\MySqlParser\Ast\Expression\RegexpOperation;
 use ShipMonk\MySqlParser\Ast\Expression\RowExpression;
@@ -252,10 +253,18 @@ final class ExpressionParser
 
     /**
      * Results of parseParenthesized() by token position: a guess that fails reads the same parentheses again.
+     * An error is not here: no guess reads parentheses with an error again.
      *
-     * @var array<int, array{Expression, int}|SqlSyntaxException>
+     * @var array<int, array{Expression, int}>
      */
     private array $parenthesizedResults = [];
+
+    /**
+     * Results of parseIntervalValue() by token position: ADDDATE reads the interval again when `+` follows it.
+     *
+     * @var array<int, array{IntervalExpression, int}>
+     */
+    private array $intervalResults = [];
 
     public function __construct(
         private readonly ParserSession $session,
@@ -394,7 +403,8 @@ final class ExpressionParser
             $operator = $token->text;
 
             $quantifierStart = $this->tokens->getPosition();
-            $quantifier = $operator !== '<=>' ? $this->tokens->tryKeywordOf(SubqueryQuantifier::class) : null;
+            // ANY and SOME are not reserved: without a parenthesis, they are names
+            $quantifier = $operator !== '<=>' && $this->tokens->isSymbol('(', 1) ? $this->tokens->tryKeywordOf(SubqueryQuantifier::class) : null;
             if ($quantifier !== null) {
                 $subquery = $this->session->queries->parseSubquery();
                 $right = $this->tokens->locate(new QuantifiedSubquery($quantifier, $subquery), $quantifierStart);
@@ -513,8 +523,8 @@ final class ExpressionParser
 
             $this->tokens->next();
 
-            if (($operator === '+' || $operator === '-') && $this->tokens->isKeyword('INTERVAL')) {
-                $right = $this->parseInterval(asOperand: true);
+            if (($operator === '+' || $operator === '-') && $this->tokens->isKeyword('INTERVAL') && !$this->isIntervalFunction()) {
+                $right = $this->parseIntervalValue();
             } else {
                 $right = $this->parseBitExpression($precedence + 1);
             }
@@ -603,7 +613,7 @@ final class ExpressionParser
                 return $tokens->locate(new Placeholder($token->text === '?' ? null : substr($token->text, 1)), $start);
 
             case TokenType::Symbol:
-                switch ($token->text) {
+                switch ($token->upper) {
                     case '@':
                         if ($tokens->isDoubleAt()) {
                             return $this->parseSystemVariable(isSetTarget: false);
@@ -624,7 +634,7 @@ final class ExpressionParser
                     case '!':
                         $tokens->next();
 
-                        return $tokens->locate(new UnaryOperation(UnaryOperator::from($token->text), $this->parseSimpleExpression(concatAllowed: false)), $start);
+                        return $tokens->locate(new UnaryOperation(UnaryOperator::from($token->upper), $this->parseSimpleExpression(concatAllowed: false)), $start);
 
                     case '{':
                         $tokens->next();
@@ -691,7 +701,7 @@ final class ExpressionParser
                 return $this->parseMatch();
 
             case 'INTERVAL':
-                return $this->parseInterval(asOperand: false);
+                return $this->parseIntervalOperand();
 
             case 'ROW':
                 if ($hasParenthesis) {
@@ -713,7 +723,7 @@ final class ExpressionParser
                     $argument = $this->parseIdentifier(allowJsonOperator: false);
                     $tokens->expectSymbol(')');
 
-                    return $tokens->locate(new PlainFunctionCall($token->text, [$argument], schema: null), $start);
+                    return $tokens->locate(new KeywordFunctionCall($token->text, [$argument]), $start);
                 }
                 break;
 
@@ -747,7 +757,7 @@ final class ExpressionParser
         if (isset(self::NILADIC_FUNCTIONS[$upper])) {
             $tokens->next();
 
-            return $tokens->locate(new PlainFunctionCall($token->text, [], schema: null), $start);
+            return $tokens->locate(new KeywordFunctionCall($token->text, []), $start);
         }
 
         if (Keywords::isReserved($upper)) {
@@ -864,23 +874,13 @@ final class ExpressionParser
         $start = $tokens->getPosition();
 
         $result = $this->parenthesizedResults[$start] ?? null;
-        if ($result instanceof SqlSyntaxException) {
-            throw $result;
-        }
         if ($result !== null) {
             $tokens->rewind($result[1]);
 
             return $result[0];
         }
 
-        try {
-            $content = $this->parseSubqueryOrList();
-        } catch (SqlSyntaxException $e) {
-            $this->parenthesizedResults[$start] = $e;
-
-            throw $e;
-        }
-
+        $content = $this->parseSubqueryOrList();
         if ($content instanceof Subquery) {
             $expression = $content;
         } elseif (count($content) === 1) {
@@ -1004,45 +1004,49 @@ final class ExpressionParser
     }
 
     /**
-     * `INTERVAL expr unit` or the function `INTERVAL(expr, expr, ...)`.
-     *
-     * @param bool $asOperand true after `+` or `-`. Otherwise the interval comes first and `+ expr` must follow.
+     * The function `INTERVAL(expr, expr, ...)` or the date addition `INTERVAL expr unit + expr`.
+     * The right operand of the date addition is a full expression, but it ends before AND, OR and XOR.
      *
      * @throws SqlSyntaxException
      */
-    private function parseInterval(bool $asOperand): Expression
+    private function parseIntervalOperand(): Expression
     {
         $tokens = $this->tokens;
         $start = $tokens->getPosition();
-        $writtenName = $tokens->peek()->text;
-        $tokens->expectKeyword('INTERVAL');
 
-        if ($tokens->isSymbol('(')) {
-            // INTERVAL(a, b, ...) is a function unless a unit follows the closing parenthesis
-            $position = $tokens->getPosition();
-            $operand = $this->parseParenthesized();
-            if ($operand instanceof RowExpression && !$this->isIntervalUnit()) {
-                return $tokens->locate(new PlainFunctionCall($writtenName, $operand->items, schema: null), $start);
-            }
-            $tokens->rewind($position);
+        if ($this->isIntervalFunction()) {
+            $writtenName = $tokens->next()->text;
+            $list = $this->parseParenthesized();
+            assert($list instanceof RowExpression);
+
+            return $tokens->locate(new KeywordFunctionCall($writtenName, $list->items), $start);
         }
 
-        $value = $this->parseExpression();
-        $unit = $this->tokens->tryKeywordOf(IntervalUnit::class);
-
-        if ($unit === null) {
-            throw $tokens->error('expected interval unit');
-        }
-
-        $interval = $tokens->locate(new IntervalExpression($value, $unit), $start);
-        if ($asOperand) {
-            return $interval;
-        }
-
+        $interval = $this->parseIntervalValue();
         $tokens->expectSymbol('+');
-        $right = $this->parseSimpleExpression();
+        $right = $this->parseNotLevel();
 
         return $tokens->locate(new BinaryOperation($interval, BinaryOperator::Plus, $right, '+'), $start);
+    }
+
+    /**
+     * Is the current INTERVAL the function: a list of two or more expressions in parentheses follows it.
+     * The server decides this at the first comma, thus a unit after the list does not make it a date interval.
+     *
+     * @throws SqlSyntaxException
+     */
+    private function isIntervalFunction(): bool
+    {
+        if (!$this->tokens->isSymbol('(', 1)) {
+            return false;
+        }
+
+        $position = $this->tokens->getPosition();
+        $this->tokens->next();
+        $content = $this->parseParenthesized();
+        $this->tokens->rewind($position);
+
+        return $content instanceof RowExpression;
     }
 
     /**
@@ -1066,7 +1070,7 @@ final class ExpressionParser
      *
      * @throws SqlSyntaxException
      */
-    public function parseNow(): PlainFunctionCall
+    public function parseNow(): KeywordFunctionCall
     {
         $tokens = $this->tokens;
         if (!$this->isNow()) {
@@ -1076,7 +1080,7 @@ final class ExpressionParser
         $name = $tokens->peek()->upper;
         if ($tokens->isSymbol('(', 1)) {
             $call = $this->tryParseSpecialFunctionCall($name);
-            assert($call instanceof PlainFunctionCall);
+            assert($call instanceof KeywordFunctionCall);
 
             return $call;
         }
@@ -1084,14 +1088,7 @@ final class ExpressionParser
         $start = $tokens->getPosition();
         $writtenName = $tokens->next()->text;
 
-        return $tokens->locate(new PlainFunctionCall($writtenName, [], schema: null), $start);
-    }
-
-    private function isIntervalUnit(): bool
-    {
-        $token = $this->tokens->peek();
-
-        return $token->type === TokenType::Word && IntervalUnit::tryFrom($token->upper) !== null;
+        return $tokens->locate(new KeywordFunctionCall($writtenName, []), $start);
     }
 
     /**
@@ -1122,6 +1119,13 @@ final class ExpressionParser
     public function parseIntervalValue(): IntervalExpression
     {
         $start = $this->tokens->getPosition();
+        $result = $this->intervalResults[$start] ?? null;
+        if ($result !== null) {
+            $this->tokens->rewind($result[1]);
+
+            return $result[0];
+        }
+
         $this->tokens->expectKeyword('INTERVAL');
         $value = $this->parseExpression();
         $unit = $this->tokens->tryKeywordOf(IntervalUnit::class);
@@ -1129,7 +1133,10 @@ final class ExpressionParser
             throw $this->tokens->error('expected interval unit');
         }
 
-        return $this->tokens->locate(new IntervalExpression($value, $unit), $start);
+        $interval = $this->tokens->locate(new IntervalExpression($value, $unit), $start);
+        $this->intervalResults[$start] = [$interval, $this->tokens->getPosition()];
+
+        return $interval;
     }
 
     /**
@@ -1137,7 +1144,7 @@ final class ExpressionParser
      *
      * @throws SqlSyntaxException
      */
-    private function parseGenericFunctionCall(): PlainFunctionCall
+    private function parseGenericFunctionCall(): NamedFunctionCall
     {
         $tokens = $this->tokens;
         $start = $tokens->getPosition();
@@ -1155,13 +1162,13 @@ final class ExpressionParser
         }
         $tokens->expectSymbol(')');
 
-        return $tokens->locate(new PlainFunctionCall($name, $arguments, schema: null), $start);
+        return $tokens->locate(new NamedFunctionCall($name, $arguments, schema: null), $start);
     }
 
     /**
      * @throws SqlSyntaxException
      */
-    private function parseQualifiedFunctionCall(): PlainFunctionCall
+    private function parseQualifiedFunctionCall(): NamedFunctionCall
     {
         $tokens = $this->tokens;
         $start = $tokens->getPosition();
@@ -1172,7 +1179,7 @@ final class ExpressionParser
         $arguments = $tokens->isSymbol(')') ? [] : $this->parseExpressionList();
         $tokens->expectSymbol(')');
 
-        return $tokens->locate(new PlainFunctionCall($name, $arguments, $schema), $start);
+        return $tokens->locate(new NamedFunctionCall($name, $arguments, $schema), $start);
     }
 
     /**
@@ -1201,7 +1208,7 @@ final class ExpressionParser
             }
             $tokens->expectSymbol(')');
 
-            return $tokens->locate(new PlainFunctionCall($writtenName, $arguments, schema: null), $start);
+            return $tokens->locate(new KeywordFunctionCall($writtenName, $arguments), $start);
         }
 
         if (isset(self::AGGREGATE_FUNCTIONS[$name])) {
@@ -1230,7 +1237,7 @@ final class ExpressionParser
             }
             $tokens->expectSymbol(')');
 
-            return $tokens->locate(new PlainFunctionCall($writtenName, $arguments, schema: null), $start);
+            return $tokens->locate(new KeywordFunctionCall($writtenName, $arguments), $start);
         }
 
         switch ($name) {
@@ -1338,7 +1345,7 @@ final class ExpressionParser
                 }
                 $tokens->expectSymbol(')');
 
-                return $tokens->locate(new PlainFunctionCall($writtenName, $arguments, schema: null), $start);
+                return $tokens->locate(new KeywordFunctionCall($writtenName, $arguments), $start);
 
             case 'EXTRACT':
                 $tokens->skip(2);
@@ -1359,7 +1366,7 @@ final class ExpressionParser
                 $arguments[] = $this->parseExpression();
                 $tokens->expectSymbol(')');
 
-                return $tokens->locate(new PlainFunctionCall($writtenName, $arguments, schema: null), $start);
+                return $tokens->locate(new KeywordFunctionCall($writtenName, $arguments), $start);
 
             case 'GET_FORMAT':
                 $tokens->skip(2);
@@ -1406,7 +1413,7 @@ final class ExpressionParser
                 }
                 $tokens->expectSymbol(')');
 
-                return $tokens->locate(new PlainFunctionCall($writtenName, $arguments, schema: null), $start);
+                return $tokens->locate(new KeywordFunctionCall($writtenName, $arguments), $start);
 
             case 'WEIGHT_STRING':
                 $tokens->skip(2);
@@ -1526,25 +1533,23 @@ final class ExpressionParser
 
     /**
      * The interval argument of ADDDATE, SUBDATE, DATE_ADD and DATE_SUB.
-     * ADDDATE(expr, INTERVAL(a, b)) passes the result of the INTERVAL function.
+     * In ADDDATE and SUBDATE, it can also be an expression that starts with INTERVAL: `INTERVAL(a, b)` or `INTERVAL 1 DAY + a`.
      *
      * @throws SqlSyntaxException
      */
-    private function parseIntervalArgument(bool $functionAllowed): Expression
+    private function parseIntervalArgument(bool $expressionAllowed): Expression
     {
-        if (!$functionAllowed) {
+        if (!$expressionAllowed) {
             return $this->parseIntervalValue();
         }
 
-        $position = $this->tokens->getPosition();
-        try {
-            return $this->parseIntervalValue();
-        } catch (SqlSyntaxException $e) {
-            $this->tokens->rewind($position);
-            // only the function INTERVAL(a, b, ...) can succeed where `INTERVAL expr unit` fails
-            if (!$this->tokens->isSymbol('(', 1)) {
-                throw $e;
+        if (!$this->isIntervalFunction()) {
+            $position = $this->tokens->getPosition();
+            $interval = $this->parseIntervalValue();
+            if (!$this->tokens->isSymbol('+')) {
+                return $interval;
             }
+            $this->tokens->rewind($position);
         }
 
         return $this->parseExpression();

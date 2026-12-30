@@ -13,10 +13,11 @@ use ShipMonk\MySqlParser\Ast\Expression\Expression;
 use ShipMonk\MySqlParser\Ast\Expression\Identifier;
 use ShipMonk\MySqlParser\Ast\Expression\InOperation;
 use ShipMonk\MySqlParser\Ast\Expression\IsOperation;
+use ShipMonk\MySqlParser\Ast\Expression\KeywordFunctionCall;
 use ShipMonk\MySqlParser\Ast\Expression\LikeOperation;
 use ShipMonk\MySqlParser\Ast\Expression\Literal;
+use ShipMonk\MySqlParser\Ast\Expression\NamedFunctionCall;
 use ShipMonk\MySqlParser\Ast\Expression\PlainAggregateFunctionCall;
-use ShipMonk\MySqlParser\Ast\Expression\PlainFunctionCall;
 use ShipMonk\MySqlParser\Ast\Expression\UnaryOperation;
 use ShipMonk\MySqlParser\Ast\Expression\UserVariable;
 use ShipMonk\MySqlParser\Ast\Node;
@@ -169,7 +170,7 @@ final class SqlModeTest extends TestCase
         self::assertSame('x"y', $variable->name);
 
         $call = self::parseExpression('ANSI_QUOTES', '"count"(a)');
-        self::assertInstanceOf(PlainFunctionCall::class, $call);
+        self::assertInstanceOf(NamedFunctionCall::class, $call);
         self::assertSame('count', $call->writtenName);
 
         [$account] = self::createParser('ANSI_QUOTES')->parseSingleStatement('DROP USER "u"@"h"')->find(AccountName::class);
@@ -179,13 +180,16 @@ final class SqlModeTest extends TestCase
 
     public function testSpaceBeforeParenthesisWithIgnoreSpace(): void
     {
-        self::assertInstanceOf(PlainFunctionCall::class, self::parseExpression('', 'COUNT (a)'));
+        self::assertInstanceOf(NamedFunctionCall::class, self::parseExpression('', 'COUNT (a)'));
         self::assertInstanceOf(PlainAggregateFunctionCall::class, self::parseExpression('IGNORE_SPACE', 'COUNT (a)'));
         foreach ([' ', "\t", "\n", "\r", "\f", "\v", "\r\n", " \t\n"] as $whitespace) {
             self::assertInstanceOf(PlainAggregateFunctionCall::class, self::parseExpression('IGNORE_SPACE', "COUNT{$whitespace}(a)"));
         }
-        self::assertInstanceOf(PlainFunctionCall::class, self::parseExpression('IGNORE_SPACE', 'COUNT /* comment */ (a)'));
-        self::assertInstanceOf(PlainFunctionCall::class, self::parseExpression('IGNORE_SPACE', 's.COUNT (a)'));
+        self::assertInstanceOf(NamedFunctionCall::class, self::parseExpression('', 'NOW ()'));
+        self::assertInstanceOf(KeywordFunctionCall::class, self::parseExpression('IGNORE_SPACE', 'NOW ()'));
+        self::assertInstanceOf(NamedFunctionCall::class, self::parseExpression('IGNORE_SPACE', 'NOW /* comment */ ()'));
+        self::assertInstanceOf(NamedFunctionCall::class, self::parseExpression('IGNORE_SPACE', 'COUNT /* comment */ (a)'));
+        self::assertInstanceOf(NamedFunctionCall::class, self::parseExpression('IGNORE_SPACE', 's.COUNT (a)'));
         self::assertInstanceOf(Identifier::class, self::parseExpression('IGNORE_SPACE', 'count'));
     }
 

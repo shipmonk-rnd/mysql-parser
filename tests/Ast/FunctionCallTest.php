@@ -13,6 +13,7 @@ use ShipMonk\MySqlParser\Ast\Expression\CastExpression;
 use ShipMonk\MySqlParser\Ast\Expression\Expression;
 use ShipMonk\MySqlParser\Ast\Expression\FunctionCall;
 use ShipMonk\MySqlParser\Ast\Expression\GroupConcatExpression;
+use ShipMonk\MySqlParser\Ast\Expression\KeywordFunctionCall;
 use ShipMonk\MySqlParser\Ast\Expression\Placeholder;
 use ShipMonk\MySqlParser\Ast\Expression\PlainFunctionCall;
 use ShipMonk\MySqlParser\Ast\Node;
@@ -103,20 +104,32 @@ final class FunctionCallTest extends TestCase
             "JsonValueExpression('JSON_VALUE', a, '$.x', DataType('DATE', [], [], [], NULL), JsonFallback(JsonFallbackKind::Default, '2026-01-01'), JsonFallback(JsonFallbackKind::Error, NULL))",
         ];
 
-        yield ["my_udf(a AS x, b 'y', c)", "PlainFunctionCall('my_udf', [AliasedArgument(a, 'x'), AliasedArgument(b, 'y'), c], NULL)"];
-        yield ['s.My_Func(a)', "PlainFunctionCall('My_Func', [a], 's')"];
-        yield ['schema()', "PlainFunctionCall('schema', [], NULL)"];
-        yield ['Substr(a, 2)', "PlainFunctionCall('Substr', [a, 2], NULL)"];
-        yield ['interval(1, 2)', "PlainFunctionCall('interval', [1, 2], NULL)"];
-        yield ['Default(a)', "PlainFunctionCall('Default', [a], NULL)"];
-        yield ['COUNT (a)', "PlainFunctionCall('COUNT', [a], NULL)"];
-        yield ['s.count(a)', "PlainFunctionCall('count', [a], 's')"];
-        yield ['`My Func`(a)', "PlainFunctionCall('My Func', [a], NULL)"];
-        yield ['localtime(3)', "PlainFunctionCall('localtime', [3], NULL)"];
-        yield ['utc_date', "PlainFunctionCall('utc_date', [], NULL)"];
-        yield ['s.f(a)', "PlainFunctionCall('f', [a], 's')"];
-        yield ['SUBSTRING(a FROM 2 FOR 3)', "PlainFunctionCall('SUBSTRING', [a, 2, 3], NULL)"];
-        yield ["POSITION('x' IN a)", "PlainFunctionCall('POSITION', ['x', a], NULL)"];
+        yield ["my_udf(a AS x, b 'y', c)", "NamedFunctionCall('my_udf', [AliasedArgument(a, 'x'), AliasedArgument(b, 'y'), c], NULL)"];
+        yield ['s.My_Func(a)', "NamedFunctionCall('My_Func', [a], 's')"];
+        yield ['schema()', "KeywordFunctionCall('schema', [])"];
+        yield ['Substr(a, 2)', "KeywordFunctionCall('Substr', [a, 2])"];
+        yield ['interval(1, 2)', "KeywordFunctionCall('interval', [1, 2])"];
+        yield ['Default(a)', "KeywordFunctionCall('Default', [a])"];
+        yield ['NOW()', "KeywordFunctionCall('NOW', [])"];
+        yield ['CURDATE()', "KeywordFunctionCall('CURDATE', [])"];
+        yield ['DATE_ADD(a, INTERVAL 2 MONTH)', "KeywordFunctionCall('DATE_ADD', [a, IntervalExpression(2, IntervalUnit::Month)])"];
+        yield ['SUBDATE(a, INTERVAL 2 MONTH)', "KeywordFunctionCall('SUBDATE', [a, IntervalExpression(2, IntervalUnit::Month)])"];
+        yield ['ADDDATE(a, 2)', "KeywordFunctionCall('ADDDATE', [a, 2])"];
+        yield ['ADDDATE(a, INTERVAL(1, 2) + 3)', "KeywordFunctionCall('ADDDATE', [a, BinaryOperation(KeywordFunctionCall('INTERVAL', [1, 2]), BinaryOperator::Plus, 3, '+')])"];
+        yield ['ADDDATE(a, INTERVAL 1 YEAR + 3)', "KeywordFunctionCall('ADDDATE', [a, BinaryOperation(IntervalExpression(1, IntervalUnit::Year), BinaryOperator::Plus, 3, '+')])"];
+        yield ['`Default`(a)', "NamedFunctionCall('Default', [a], NULL)"];
+        yield ['`VALUES`(a)', "NamedFunctionCall('VALUES', [a], NULL)"];
+        yield ['VALUES(a)', "KeywordFunctionCall('VALUES', [a])"];
+        yield ['NOW ()', "NamedFunctionCall('NOW', [], NULL)"];
+        yield ['CONCAT(a)', "NamedFunctionCall('CONCAT', [a], NULL)"];
+        yield ['COUNT (a)', "NamedFunctionCall('COUNT', [a], NULL)"];
+        yield ['s.count(a)', "NamedFunctionCall('count', [a], 's')"];
+        yield ['`My Func`(a)', "NamedFunctionCall('My Func', [a], NULL)"];
+        yield ['localtime(3)', "KeywordFunctionCall('localtime', [3])"];
+        yield ['utc_date', "KeywordFunctionCall('utc_date', [])"];
+        yield ['s.f(a)', "NamedFunctionCall('f', [a], 's')"];
+        yield ['SUBSTRING(a FROM 2 FOR 3)', "KeywordFunctionCall('SUBSTRING', [a, 2, 3])"];
+        yield ["POSITION('x' IN a)", "KeywordFunctionCall('POSITION', ['x', a])"];
     }
 
     public function testEveryCallIsFoundByItsParentClass(): void
@@ -146,6 +159,20 @@ final class FunctionCallTest extends TestCase
 
         $statement = TestParser::create()->parseSingleStatement('CREATE TABLE t (a DATETIME(3) DEFAULT LocalTime(3) ON UPDATE Now(3))');
         self::assertSame(['LOCALTIME', 'NOW'], array_map(static fn (FunctionCall $call): string => $call->name, $statement->find(FunctionCall::class)));
+    }
+
+    public function testDefaultCurrentTimestampIsKeywordCall(): void
+    {
+        foreach (['CURRENT_TIMESTAMP' => 'CURRENT_TIMESTAMP', 'NOW()' => 'NOW', 'LocalTime(3)' => 'LOCALTIME'] as $sql => $name) {
+            $calls = TestParser::create()->parseSingleStatement("CREATE TABLE t (a DATETIME DEFAULT {$sql} ON UPDATE {$sql})")->find(PlainFunctionCall::class);
+
+            self::assertCount(2, $calls);
+            foreach ($calls as $call) {
+                self::assertInstanceOf(KeywordFunctionCall::class, $call);
+                self::assertSame($name, $call->name);
+                self::assertSame($sql, $call->getSql());
+            }
+        }
     }
 
     public function testCastToUnsignedIsUnsigned(): void
