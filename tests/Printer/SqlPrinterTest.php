@@ -31,9 +31,9 @@ use ShipMonk\MySqlParser\Ast\Ddl\PartitioningClause;
 use ShipMonk\MySqlParser\Ast\Ddl\TableElement;
 use ShipMonk\MySqlParser\Ast\Ddl\TableOption;
 use ShipMonk\MySqlParser\Ast\Expression\Expression;
+use ShipMonk\MySqlParser\Ast\Expression\KeywordFunctionCall;
 use ShipMonk\MySqlParser\Ast\Expression\Literal;
 use ShipMonk\MySqlParser\Ast\Expression\LiteralType;
-use ShipMonk\MySqlParser\Ast\Expression\PlainFunctionCall;
 use ShipMonk\MySqlParser\Ast\Query\QueryExpression;
 use ShipMonk\MySqlParser\Ast\Query\SelectItem;
 use ShipMonk\MySqlParser\Ast\Query\SelectSpecification;
@@ -674,8 +674,8 @@ final class SqlPrinterTest extends TestCase
         yield 'partitioning' => [self::createTable(partitioning: new PartitioningClause(new HashPartitioning(new Literal(LiteralType::Integer, '1', null), linear: false), null, null, null, [])), 'Cannot print ' . PartitioningClause::class . ' that the parser did not create.'];
 
         yield 'expression' => [
-            self::createAlterTable(new SetColumnDefault('a', new PlainFunctionCall('NOW', [], null, true))),
-            'Cannot print ' . PlainFunctionCall::class . ' that the parser did not create.',
+            self::createAlterTable(new SetColumnDefault('a', new KeywordFunctionCall('NOW', []))),
+            'Cannot print ' . KeywordFunctionCall::class . ' that the parser did not create.',
         ];
 
         yield 'number without a value' => [

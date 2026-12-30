@@ -60,9 +60,9 @@ use ShipMonk\MySqlParser\Ast\Expression\FunctionCall;
 use ShipMonk\MySqlParser\Ast\Expression\Identifier;
 use ShipMonk\MySqlParser\Ast\Expression\Literal;
 use ShipMonk\MySqlParser\Ast\Expression\LiteralType;
+use ShipMonk\MySqlParser\Ast\Expression\NamedFunctionCall;
 use ShipMonk\MySqlParser\Ast\Expression\Parenthesized;
 use ShipMonk\MySqlParser\Ast\Expression\Placeholder;
-use ShipMonk\MySqlParser\Ast\Expression\PlainFunctionCall;
 use ShipMonk\MySqlParser\Ast\Expression\UnaryOperation;
 use ShipMonk\MySqlParser\Ast\Query\DerivedTable;
 use ShipMonk\MySqlParser\Ast\Query\JoinedTable;
@@ -1234,11 +1234,11 @@ final class MySqlParserTest extends TestCase
         self::assertInstanceOf(Identifier::class, $quoted);
         self::assertSame(['a b', 'c`d'], $quoted->parts);
 
-        self::assertInstanceOf(PlainFunctionCall::class, $call);
+        self::assertInstanceOf(NamedFunctionCall::class, $call);
         self::assertSame('F', $call->name);
         self::assertNull($call->schema);
         self::assertCount(2, $call->arguments);
-        self::assertInstanceOf(PlainFunctionCall::class, $qualifiedCall);
+        self::assertInstanceOf(NamedFunctionCall::class, $qualifiedCall);
         self::assertSame('G', $qualifiedCall->name);
         self::assertSame('db', $qualifiedCall->schema);
 

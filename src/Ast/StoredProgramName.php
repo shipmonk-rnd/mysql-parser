@@ -11,7 +11,7 @@ namespace ShipMonk\MySqlParser\Ast;
  * - SHOW CREATE and SHOW ... CODE
  * - GRANT and REVOKE with ON PROCEDURE or ON FUNCTION
  *
- * A function call in an expression, for example `SELECT s.f(1)`, is a PlainFunctionCall.
+ * A function call in an expression, for example `SELECT s.f(1)`, is a NamedFunctionCall.
  * It keeps the schema and the name as strings.
  *
  * @api

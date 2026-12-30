@@ -2,6 +2,7 @@
 
 namespace ShipMonk\MySqlParserTests\Ast;
 
+use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ShipMonk\MySqlParser\Ast\Expression\Expression;
@@ -47,9 +48,32 @@ final class ExpressionGroupingTest extends TestCase
         yield 'operator before a date interval' => ['2 * INTERVAL 1 DAY + 20200101 + 1', '(2 * (INTERVAL 1 DAY + (20200101 + 1)))', '((2 * (INTERVAL 1 DAY + 20200101)) + 1)'];
         yield 'built-in function with a keyword name' => ['REPEAT(1, 2) + 1', '(REPEAT(1, 2) + 1)', '(`REPEAT`(1, 2) + 1)'];
         yield 'built-in function with another name' => ['CONCAT(1, 2) + 1', '(`CONCAT`(1, 2) + 1)', 'CONCAT(1, 2 + 1)'];
+        yield 'names with quotes' => ["CONCAT('a' COLLATE 'utf8mb4_bin', 1) + 1", "(`CONCAT`(('a' COLLATE `utf8mb4_bin`), 1) + 1)", "'a'"];
         yield 'date interval before *' => ['2 * INTERVAL 1 DAY + 20200101', '(2 * (INTERVAL 1 DAY + 20200101))', '(2 * 20200101)'];
         yield 'date interval with parentheses' => ["'2020-01-01' + INTERVAL (1) DAY", "('2020-01-01' + INTERVAL (1) DAY)", "'2020-01-01'"];
         yield 'date interval that starts with parentheses' => ["'2020-01-01' + INTERVAL (1) + 1 DAY", "('2020-01-01' + INTERVAL ((1) + 1) DAY)", "('2020-01-01' + INTERVAL 1 DAY)"];
+    }
+
+    /**
+     * The grouping of these expressions would be wrong text, thus the helper must not write it.
+     */
+    #[DataProvider('provideUnsupportedExpressions')]
+    public function testUnsupportedExpressionIsNotGrouped(string $expression): void
+    {
+        $this->expectException(LogicException::class);
+
+        ExpressionGrouping::group(self::parseExpression($expression));
+    }
+
+    /**
+     * @return iterable<array{string}>
+     */
+    public static function provideUnsupportedExpressions(): iterable
+    {
+        yield ["POSITION('x' IN 'ax')"];
+        yield ["1 MEMBER OF ('[1, 2]')"];
+        yield ['CAST(1 + 2 * 3 AS SIGNED)'];
+        yield ['1 = ANY (SELECT 1)'];
     }
 
     private static function parseExpression(string $sql): Expression

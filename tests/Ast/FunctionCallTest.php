@@ -103,25 +103,25 @@ final class FunctionCallTest extends TestCase
             "JsonValueExpression('JSON_VALUE', a, '$.x', DataType('DATE', [], [], [], NULL), JsonFallback(JsonFallbackKind::Default, '2026-01-01'), JsonFallback(JsonFallbackKind::Error, NULL))",
         ];
 
-        yield ["my_udf(a AS x, b 'y', c)", "PlainFunctionCall('my_udf', [AliasedArgument(a, 'x'), AliasedArgument(b, 'y'), c], NULL, false)"];
-        yield ['s.My_Func(a)', "PlainFunctionCall('My_Func', [a], 's', false)"];
-        yield ['schema()', "PlainFunctionCall('schema', [], NULL, true)"];
-        yield ['Substr(a, 2)', "PlainFunctionCall('Substr', [a, 2], NULL, true)"];
-        yield ['interval(1, 2)', "PlainFunctionCall('interval', [1, 2], NULL, true)"];
-        yield ['Default(a)', "PlainFunctionCall('Default', [a], NULL, true)"];
-        yield ['`Default`(a)', "PlainFunctionCall('Default', [a], NULL, false)"];
-        yield ['`VALUES`(a)', "PlainFunctionCall('VALUES', [a], NULL, false)"];
-        yield ['VALUES(a)', "PlainFunctionCall('VALUES', [a], NULL, true)"];
-        yield ['NOW ()', "PlainFunctionCall('NOW', [], NULL, false)"];
-        yield ['CONCAT(a)', "PlainFunctionCall('CONCAT', [a], NULL, false)"];
-        yield ['COUNT (a)', "PlainFunctionCall('COUNT', [a], NULL, false)"];
-        yield ['s.count(a)', "PlainFunctionCall('count', [a], 's', false)"];
-        yield ['`My Func`(a)', "PlainFunctionCall('My Func', [a], NULL, false)"];
-        yield ['localtime(3)', "PlainFunctionCall('localtime', [3], NULL, true)"];
-        yield ['utc_date', "PlainFunctionCall('utc_date', [], NULL, true)"];
-        yield ['s.f(a)', "PlainFunctionCall('f', [a], 's', false)"];
-        yield ['SUBSTRING(a FROM 2 FOR 3)', "PlainFunctionCall('SUBSTRING', [a, 2, 3], NULL, true)"];
-        yield ["POSITION('x' IN a)", "PlainFunctionCall('POSITION', ['x', a], NULL, true)"];
+        yield ["my_udf(a AS x, b 'y', c)", "NamedFunctionCall('my_udf', [AliasedArgument(a, 'x'), AliasedArgument(b, 'y'), c], NULL)"];
+        yield ['s.My_Func(a)', "NamedFunctionCall('My_Func', [a], 's')"];
+        yield ['schema()', "KeywordFunctionCall('schema', [])"];
+        yield ['Substr(a, 2)', "KeywordFunctionCall('Substr', [a, 2])"];
+        yield ['interval(1, 2)', "KeywordFunctionCall('interval', [1, 2])"];
+        yield ['Default(a)', "KeywordFunctionCall('Default', [a])"];
+        yield ['`Default`(a)', "NamedFunctionCall('Default', [a], NULL)"];
+        yield ['`VALUES`(a)', "NamedFunctionCall('VALUES', [a], NULL)"];
+        yield ['VALUES(a)', "KeywordFunctionCall('VALUES', [a])"];
+        yield ['NOW ()', "NamedFunctionCall('NOW', [], NULL)"];
+        yield ['CONCAT(a)', "NamedFunctionCall('CONCAT', [a], NULL)"];
+        yield ['COUNT (a)', "NamedFunctionCall('COUNT', [a], NULL)"];
+        yield ['s.count(a)', "NamedFunctionCall('count', [a], 's')"];
+        yield ['`My Func`(a)', "NamedFunctionCall('My Func', [a], NULL)"];
+        yield ['localtime(3)', "KeywordFunctionCall('localtime', [3])"];
+        yield ['utc_date', "KeywordFunctionCall('utc_date', [])"];
+        yield ['s.f(a)', "NamedFunctionCall('f', [a], 's')"];
+        yield ['SUBSTRING(a FROM 2 FOR 3)', "KeywordFunctionCall('SUBSTRING', [a, 2, 3])"];
+        yield ["POSITION('x' IN a)", "KeywordFunctionCall('POSITION', ['x', a])"];
     }
 
     public function testEveryCallIsFoundByItsParentClass(): void

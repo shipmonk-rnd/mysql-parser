@@ -46,7 +46,7 @@ The names of procedures, functions, triggers and events are `StoredProgramName` 
 - `SHOW CREATE` and `SHOW ... CODE`
 - `GRANT` and `REVOKE` with `ON PROCEDURE` or `ON FUNCTION`
 
-A function call in an expression, for example `SELECT s.f(1)`, is a `PlainFunctionCall`. It keeps the schema and the name as the strings `$schema` and `$name`.
+A function call in an expression, for example `SELECT s.f(1)`, is a `NamedFunctionCall`. It keeps the schema and the name as the strings `$schema` and `$name`.
 
 `TableName` and `StoredProgramName` extend `ObjectName`. `find(ObjectName::class)` returns the nodes of both classes.
 
@@ -92,13 +92,23 @@ Every call extends `FunctionCall`. `$name` is the function name as written, in u
 | `CAST`, `CONVERT(a, type)` | `CastExpression` |
 | `CONVERT(a USING charset)` | `ConvertUsingExpression` |
 | `CHAR`, `EXTRACT`, `GET_FORMAT`, `JSON_VALUE`, `TIMESTAMPADD`, `TIMESTAMPDIFF`, `TRIM`, `WEIGHT_STRING` | `CharExpression`, `ExtractExpression`, ... |
-| all others, also stored and loadable functions | `PlainFunctionCall` |
+| other built-in functions with a keyword name: `NOW`, `IF`, `COALESCE`, `DATE_ADD`, `SUBSTRING`, `VALUES`, ... | `KeywordFunctionCall` |
+| all others, also stored and loadable functions: `CONCAT`, `ABS`, `my_func`, ... | `NamedFunctionCall` with `$schema` |
 
-Both aggregate classes extend `AggregateFunctionCall`. `PlainFunctionCall::$writtenName` keeps the case of the name, for example `My_Func`.
+Both aggregate classes extend `AggregateFunctionCall`. The last two classes extend `PlainFunctionCall`, which has `$arguments` and `$writtenName`. The written name keeps the case, for example `My_Func`.
 
-A space before `(` or a schema gives a `PlainFunctionCall`, also for `COUNT (a)` and `s.count(a)`: the server then calls a stored function. With the option [`ignoreSpace`](parser-options.md#ignorespace), only the schema has this effect: `COUNT (a)` is then the same call as `COUNT(a)`.
+The server reads the name of a `KeywordFunctionCall` as a keyword, thus the call is always the built-in function. It looks for the function of a `NamedFunctionCall` by its name. Three things change a call of a keyword, an aggregate or another function of the table to a `NamedFunctionCall`, and for most names the server then finds only a stored function:
 
-`PlainFunctionCall::$isKeywordCall` is true when the server reads the name as a keyword of its grammar, for example `VALUES(a)`, `DEFAULT(a)`, `NOW()` or `IF(a, b, c)`. This is always the built-in function. With quotes, as in `` `VALUES`(a) ``, or with a space that makes `NOW ()` a stored function, the property is false and the server looks for a function with this name. For most of these names, it then finds only a stored function. A check like `$call->name === 'NOW'` thus also needs `$call->isKeywordCall`. A built-in function without a keyword, such as `CONCAT`, has the value false: there, check `$call->schema === null`.
+- a schema: `s.count(a)`
+- quotes: `` `COUNT`(a) `` or `` `VALUES`(a) ``
+- a space or a comment before `(`, but only for the names in [`ignoreSpace`](parser-options.md#ignorespace): `COUNT (a)` or `NOW ()`. `COALESCE (a)` and `AVG (a)` do not change. With the option `ignoreSpace`, only a comment has this effect.
+
+Check the class together with the name:
+
+```php
+$isNow = $call instanceof KeywordFunctionCall && $call->name === 'NOW';
+$isConcat = $call instanceof NamedFunctionCall && $call->name === 'CONCAT' && $call->schema === null;
+```
 
 `MATCH ... AGAINST` is a `MatchAgainst`, not a call. `a AT TIME ZONE ...` in `CAST` and an aliased argument of a loadable function are not calls either.
 
