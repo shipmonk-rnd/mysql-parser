@@ -1303,6 +1303,8 @@ SELECT ADDDATE(a, INTERVAL(1, 2) + 1), a + INTERVAL(1, 2) COLLATE utf8mb4_bin
 ;
 SELECT INTERVAL(1, 2) DAY
 ;
+SELECT a, st_collect(b) FROM (SELECT 1, 2) st_collect(a, b) GROUP BY a
+;
 SELECT a.5, a.b.5, `a`.`5`, `a`.b5, a.5b FROM t
 ;
 SELECT * FROM ((SELECT 1) a, b), ((SELECT 1) a JOIN b), (((SELECT 1))) c, ((d)), (JSON_TABLE('[1]', '$[*]' COLUMNS (a INT PATH '$')) e, f)
