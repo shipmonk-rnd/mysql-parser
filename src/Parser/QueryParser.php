@@ -60,6 +60,7 @@ use ShipMonk\MySqlParser\Ast\StoredProgramName;
 use ShipMonk\MySqlParser\Ast\TableName;
 use ShipMonk\MySqlParser\Lexer\TokenType;
 use ShipMonk\MySqlParser\SqlSyntaxException;
+use function count;
 use function substr;
 
 /**
@@ -1127,6 +1128,10 @@ final class QueryParser
 
             $tokens->expectSymbol('(');
             $references = $this->parseTableReferenceList();
+            if (count($references) === 1 && ($references[0] instanceof DerivedTable || $references[0] instanceof JsonTable)) {
+                // the grammar allows only a named table, a join or a list in parentheses
+                throw $tokens->error('expected a join or another table');
+            }
             $tokens->expectSymbol(')');
 
             return $tokens->locate(new ParenthesizedTableReference($references), $start);
