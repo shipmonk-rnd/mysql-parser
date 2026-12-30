@@ -119,6 +119,10 @@ final class StoredProgramTest extends TestCase
         yield ['l :LOOP DO 1; END LOOP', 'l: LOOP DO 1; END LOOP'];
         yield ['`l` :begin END l', 'l: BEGIN END'];
         yield ['l :WHILE`a` DO DO 1; END WHILE', 'l: WHILE a DO DO 1; END WHILE'];
+        yield ['REPEAT until :BEGIN END; UNTIL 1 END REPEAT', 'REPEAT until: BEGIN END; UNTIL 1 END REPEAT'];
+        yield ['REPEAT DO 1; until :LOOP LEAVE until; END LOOP; UNTIL 1 END REPEAT', 'REPEAT DO 1; until: LOOP LEAVE until; END LOOP; UNTIL 1 END REPEAT'];
+        yield ['REPEAT until :WHILE (1) DO DO 1; END WHILE; UNTIL 1 END REPEAT', 'REPEAT until: WHILE (1) DO DO 1; END WHILE; UNTIL 1 END REPEAT'];
+        yield ['REPEAT until :REPEAT DO 1; UNTIL 1 END REPEAT; UNTIL 1 END REPEAT', 'REPEAT until: REPEAT DO 1; UNTIL 1 END REPEAT; UNTIL 1 END REPEAT'];
         yield ['FETCH NEXT FROM c INTO v', 'FETCH c INTO v'];
         yield ['FETCH FROM c INTO v', 'FETCH c INTO v'];
         yield ["SIGNAL SQLSTATE VALUE '45000'", "SIGNAL SQLSTATE '45000'"];
@@ -151,6 +155,8 @@ final class StoredProgramTest extends TestCase
     public function testPlaceholderWithNameOfKeyword(): void
     {
         self::assertSame([':begin'], self::getTexts(self::parseBody('DO :begin')->find(Placeholder::class)));
+        self::assertSame([':loop'], self::getTexts(self::parseBody('REPEAT DO 1; UNTIL :loop END REPEAT')->find(Placeholder::class)));
+        self::assertSame([':loop'], self::getTexts(self::parseBody('REPEAT DO 1; UNTIL :loop = 1 END REPEAT')->find(Placeholder::class)));
     }
 
     public function testBranchesHoldTheirStatements(): void

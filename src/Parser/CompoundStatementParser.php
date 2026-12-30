@@ -359,8 +359,7 @@ final class CompoundStatementParser
         $tokens = $this->tokens;
         $statements = [];
 
-        // `until:` is a label, because UNTIL is not a reserved word
-        while (!$tokens->isAnyKeyword(...$terminators) || $tokens->isSymbol(':', 1)) {
+        while (!$tokens->isAnyKeyword(...$terminators) || $this->isUntilLabel()) {
             if ($tokens->isEnd()) {
                 throw $tokens->error('expected ' . $terminators[0]);
             }
@@ -373,6 +372,33 @@ final class CompoundStatementParser
         }
 
         return $statements;
+    }
+
+    /**
+     * UNTIL is not a reserved word, thus `until:` is a label.
+     * `UNTIL :loop END REPEAT` has a placeholder, but `until :LOOP ...` is a label.
+     */
+    private function isUntilLabel(): bool
+    {
+        $tokens = $this->tokens;
+        if ($tokens->isSymbol(':', 1)) {
+            return true;
+        }
+        if (!$tokens->isKeyword('UNTIL') || !$this->isLabeledKeywordAfterColon()) {
+            return false;
+        }
+
+        $start = $tokens->getPosition();
+        $tokens->next();
+        try {
+            $this->session->expressions->parseExpression();
+
+            return !$tokens->isKeywords('END', 'REPEAT');
+        } catch (SqlSyntaxException) {
+            return true;
+        } finally {
+            $tokens->rewind($start);
+        }
     }
 
     /**
