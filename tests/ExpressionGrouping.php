@@ -38,7 +38,7 @@ final class ExpressionGrouping
             $expression instanceof IsOperation => '(' . self::group($expression->operand) . ' IS' . self::not($expression->not) . " {$expression->value->value})",
             $expression instanceof CollateExpression => '(' . self::group($expression->expression) . " COLLATE {$expression->collation})",
             $expression instanceof IntervalExpression => 'INTERVAL ' . self::group($expression->value) . " {$expression->unit->value}",
-            $expression instanceof PlainFunctionCall => "{$expression->writtenName}(" . self::groupList($expression->arguments) . ')',
+            $expression instanceof PlainFunctionCall => ($expression->isKeywordCall ? $expression->writtenName : "`{$expression->writtenName}`") . '(' . self::groupList($expression->arguments) . ')',
             default => $expression->getSql(),
         };
     }

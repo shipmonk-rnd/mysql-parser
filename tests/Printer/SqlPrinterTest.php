@@ -674,7 +674,7 @@ final class SqlPrinterTest extends TestCase
         yield 'partitioning' => [self::createTable(partitioning: new PartitioningClause(new HashPartitioning(new Literal(LiteralType::Integer, '1', null), linear: false), null, null, null, [])), 'Cannot print ' . PartitioningClause::class . ' that the parser did not create.'];
 
         yield 'expression' => [
-            self::createAlterTable(new SetColumnDefault('a', new PlainFunctionCall('NOW', [], null))),
+            self::createAlterTable(new SetColumnDefault('a', new PlainFunctionCall('NOW', [], null, true))),
             'Cannot print ' . PlainFunctionCall::class . ' that the parser did not create.',
         ];
 

@@ -722,7 +722,7 @@ final class ExpressionParser
                     $argument = $this->parseIdentifier(allowJsonOperator: false);
                     $tokens->expectSymbol(')');
 
-                    return $tokens->locate(new PlainFunctionCall($token->text, [$argument], schema: null), $start);
+                    return $tokens->locate(new PlainFunctionCall($token->text, [$argument], schema: null, isKeywordCall: true), $start);
                 }
                 break;
 
@@ -756,7 +756,7 @@ final class ExpressionParser
         if (isset(self::NILADIC_FUNCTIONS[$upper])) {
             $tokens->next();
 
-            return $tokens->locate(new PlainFunctionCall($token->text, [], schema: null), $start);
+            return $tokens->locate(new PlainFunctionCall($token->text, [], schema: null, isKeywordCall: true), $start);
         }
 
         if (Keywords::isReserved($upper)) {
@@ -1018,7 +1018,7 @@ final class ExpressionParser
             $list = $this->parseParenthesized();
             assert($list instanceof RowExpression);
 
-            return $tokens->locate(new PlainFunctionCall($writtenName, $list->items, schema: null), $start);
+            return $tokens->locate(new PlainFunctionCall($writtenName, $list->items, schema: null, isKeywordCall: true), $start);
         }
 
         $interval = $this->parseIntervalValue();
@@ -1087,7 +1087,7 @@ final class ExpressionParser
         $start = $tokens->getPosition();
         $writtenName = $tokens->next()->text;
 
-        return $tokens->locate(new PlainFunctionCall($writtenName, [], schema: null), $start);
+        return $tokens->locate(new PlainFunctionCall($writtenName, [], schema: null, isKeywordCall: true), $start);
     }
 
     /**
@@ -1161,7 +1161,7 @@ final class ExpressionParser
         }
         $tokens->expectSymbol(')');
 
-        return $tokens->locate(new PlainFunctionCall($name, $arguments, schema: null), $start);
+        return $tokens->locate(new PlainFunctionCall($name, $arguments, schema: null, isKeywordCall: false), $start);
     }
 
     /**
@@ -1178,7 +1178,7 @@ final class ExpressionParser
         $arguments = $tokens->isSymbol(')') ? [] : $this->parseExpressionList();
         $tokens->expectSymbol(')');
 
-        return $tokens->locate(new PlainFunctionCall($name, $arguments, $schema), $start);
+        return $tokens->locate(new PlainFunctionCall($name, $arguments, $schema, isKeywordCall: false), $start);
     }
 
     /**
@@ -1207,7 +1207,7 @@ final class ExpressionParser
             }
             $tokens->expectSymbol(')');
 
-            return $tokens->locate(new PlainFunctionCall($writtenName, $arguments, schema: null), $start);
+            return $tokens->locate(new PlainFunctionCall($writtenName, $arguments, schema: null, isKeywordCall: true), $start);
         }
 
         if (isset(self::AGGREGATE_FUNCTIONS[$name])) {
@@ -1236,7 +1236,7 @@ final class ExpressionParser
             }
             $tokens->expectSymbol(')');
 
-            return $tokens->locate(new PlainFunctionCall($writtenName, $arguments, schema: null), $start);
+            return $tokens->locate(new PlainFunctionCall($writtenName, $arguments, schema: null, isKeywordCall: true), $start);
         }
 
         switch ($name) {
@@ -1344,7 +1344,7 @@ final class ExpressionParser
                 }
                 $tokens->expectSymbol(')');
 
-                return $tokens->locate(new PlainFunctionCall($writtenName, $arguments, schema: null), $start);
+                return $tokens->locate(new PlainFunctionCall($writtenName, $arguments, schema: null, isKeywordCall: true), $start);
 
             case 'EXTRACT':
                 $tokens->skip(2);
@@ -1365,7 +1365,7 @@ final class ExpressionParser
                 $arguments[] = $this->parseExpression();
                 $tokens->expectSymbol(')');
 
-                return $tokens->locate(new PlainFunctionCall($writtenName, $arguments, schema: null), $start);
+                return $tokens->locate(new PlainFunctionCall($writtenName, $arguments, schema: null, isKeywordCall: true), $start);
 
             case 'GET_FORMAT':
                 $tokens->skip(2);
@@ -1412,7 +1412,7 @@ final class ExpressionParser
                 }
                 $tokens->expectSymbol(')');
 
-                return $tokens->locate(new PlainFunctionCall($writtenName, $arguments, schema: null), $start);
+                return $tokens->locate(new PlainFunctionCall($writtenName, $arguments, schema: null, isKeywordCall: true), $start);
 
             case 'WEIGHT_STRING':
                 $tokens->skip(2);

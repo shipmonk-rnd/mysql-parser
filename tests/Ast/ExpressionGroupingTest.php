@@ -45,6 +45,8 @@ final class ExpressionGroupingTest extends TestCase
         yield 'NOT after a date interval' => ['INTERVAL 1 DAY + NOT 1 IS NULL', '(INTERVAL 1 DAY + (NOT (1 IS NULL)))', '((INTERVAL 1 DAY + (NOT 1)) IS NULL)'];
         yield 'AND after a date interval' => ['INTERVAL 1 DAY + 20200101 AND 1', '((INTERVAL 1 DAY + 20200101) AND 1)', '(INTERVAL 1 DAY + (20200101 AND 1))'];
         yield 'operator before a date interval' => ['2 * INTERVAL 1 DAY + 20200101 + 1', '(2 * (INTERVAL 1 DAY + (20200101 + 1)))', '((2 * (INTERVAL 1 DAY + 20200101)) + 1)'];
+        yield 'built-in function with a keyword name' => ['REPEAT(1, 2) + 1', '(REPEAT(1, 2) + 1)', '(`REPEAT`(1, 2) + 1)'];
+        yield 'built-in function with another name' => ['CONCAT(1, 2) + 1', '(`CONCAT`(1, 2) + 1)', 'CONCAT(1, 2 + 1)'];
         yield 'date interval before *' => ['2 * INTERVAL 1 DAY + 20200101', '(2 * (INTERVAL 1 DAY + 20200101))', '(2 * 20200101)'];
         yield 'date interval with parentheses' => ["'2020-01-01' + INTERVAL (1) DAY", "('2020-01-01' + INTERVAL (1) DAY)", "'2020-01-01'"];
         yield 'date interval that starts with parentheses' => ["'2020-01-01' + INTERVAL (1) + 1 DAY", "('2020-01-01' + INTERVAL ((1) + 1) DAY)", "('2020-01-01' + INTERVAL 1 DAY)"];
