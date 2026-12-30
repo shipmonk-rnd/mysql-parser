@@ -5,8 +5,10 @@ namespace ShipMonk\MySqlParser\Lexer;
 use ShipMonk\MySqlParser\ParserOptions;
 use ShipMonk\MySqlParser\SqlSyntaxException;
 use function array_key_last;
+use function ltrim;
 use function ord;
 use function preg_match;
+use function strcmp;
 use function strcspn;
 use function strlen;
 use function strpos;
@@ -37,6 +39,8 @@ final class Lexer
     private const NAME_AFTER_AT_CHARS = self::IDENTIFIER_CHARS . '.';
 
     private const DIGITS = '0123456789';
+
+    private const MAX_INTEGER = '18446744073709551615';
 
     private const HEX_DIGITS = '0123456789abcdefABCDEF';
 
@@ -579,6 +583,16 @@ final class Lexer
             $end = $position + $digits;
             if ($end < $length && $sql[$end] === '.') {
                 return $this->readNumberTail($sql, $position, $end, $length, $type);
+            }
+
+            // the server reads a number above the unsigned 64-bit range as a decimal number
+            $maxDigits = strlen(self::MAX_INTEGER);
+            if ($digits >= $maxDigits) {
+                $significant = ltrim(substr($sql, $position, $digits), '0');
+                $excess = strlen($significant) - $maxDigits;
+                if ($excess > 0 || ($excess === 0 && strcmp($significant, self::MAX_INTEGER) > 0)) {
+                    $type = TokenType::Decimal;
+                }
             }
 
             return $end;

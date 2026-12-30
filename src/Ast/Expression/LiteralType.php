@@ -9,7 +9,12 @@ enum LiteralType
 {
 
     case String;
+
+    /**
+     * Digits only, at most 18446744073709551615. The server reads a larger number as Decimal.
+     */
     case Integer;
+
     case Decimal;
     case Float;
     case Hexadecimal;

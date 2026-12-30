@@ -55,7 +55,10 @@ final class LexerTest extends TestCase
     {
         yield 'number: integer' => ['42', ['Integer 42 @0']];
         yield 'number: leading zeros' => ['0042', ['Integer 0042 @0']];
-        yield 'number: integer above the unsigned 64-bit range' => ['123456789012345678901234567890', ['Integer 123456789012345678901234567890 @0']];
+        yield 'number: integer above the unsigned 64-bit range' => ['18446744073709551616', ['Decimal 18446744073709551616 @0']];
+        yield 'number: more digits than the unsigned 64-bit range' => ['123456789012345678901234567890', ['Decimal 123456789012345678901234567890 @0']];
+        yield 'number: largest integer' => ['18446744073709551615', ['Integer 18446744073709551615 @0']];
+        yield 'number: largest integer with leading zeros' => ['00018446744073709551615', ['Integer 00018446744073709551615 @0']];
         yield 'number: decimal' => ['4.25', ['Decimal 4.25 @0']];
         yield 'number: decimal without fraction digits' => ['4.', ['Decimal 4. @0']];
         yield 'number: decimal without integer digits' => ['.25', ['Decimal .25 @0']];
