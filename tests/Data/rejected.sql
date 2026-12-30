@@ -248,6 +248,10 @@ CREATE TABLE t (id ENUM())
 ;
 CREATE TABLE t (id ENUM(1, 2))
 ;
+CREATE TABLE t (id ENUM('new' 'done'))
+;
+CREATE TABLE t (id SET('a', 'new' 'done'))
+;
 CREATE TABLE t (select INT)
 ;
 CREATE TABLE t (id INT, PRIMARY (id))
