@@ -986,19 +986,32 @@ final class QueryParser
         $tokens = $this->tokens;
         $start = $tokens->getPosition();
 
-        if ($tokens->isSymbol('{') && $tokens->isKeyword('OJ', 1)) {
-            $tokens->skip(2);
-            $left = $this->parseTableReference();
-            $tokens->expectSymbol('}');
-        } else {
-            $left = $this->parseTableFactor();
-        }
+        $left = $this->parseTableFactorOrEscape();
 
         while ($this->isJoinStart()) {
             $left = $this->parseJoin($left, $start);
         }
 
         return $left;
+    }
+
+    /**
+     * table_factor, or the ODBC escape `{OJ table_reference}`. The tree does not hold the escape, as in the server.
+     *
+     * @throws SqlSyntaxException
+     */
+    private function parseTableFactorOrEscape(): TableReference
+    {
+        $tokens = $this->tokens;
+        if (!$tokens->isSymbol('{') || !$tokens->isKeyword('OJ', 1)) {
+            return $this->parseTableFactor();
+        }
+
+        $tokens->skip(2);
+        $reference = $this->parseTableReference();
+        $tokens->expectSymbol('}');
+
+        return $reference;
     }
 
     private function isJoinStart(): bool
@@ -1053,7 +1066,7 @@ final class QueryParser
         }
 
         $rightStart = $tokens->getPosition();
-        $right = $this->parseTableFactor();
+        $right = $isNatural ? $this->parseTableFactor() : $this->parseTableFactorOrEscape();
 
         if ($isNatural) {
             return $tokens->locate(new JoinedTable($left, $type, $right, on: null, using: []), $start);
@@ -1072,7 +1085,7 @@ final class QueryParser
         } elseif ($isOuter) {
             throw $tokens->error('expected ON or USING');
         } else {
-            return $this->joinLeftmostTable($left, $type, $right, $start);
+            return $tokens->locate($this->joinLeftmostTable($left, $type, $right, $start), $start);
         }
 
         return $tokens->locate(new JoinedTable($left, $type, $right, $on, $using), $start);
