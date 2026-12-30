@@ -281,7 +281,8 @@ final class CompoundStatementParser
         $tokens = $this->tokens;
         $statements = [];
 
-        while (!$tokens->isAnyKeyword(...$terminators)) {
+        // `until:` is a label, because UNTIL is not a reserved word
+        while (!$tokens->isAnyKeyword(...$terminators) || $tokens->isSymbol(':', 1)) {
             if ($tokens->isEnd()) {
                 throw $tokens->error('expected ' . $terminators[0]);
             }
