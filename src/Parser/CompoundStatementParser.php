@@ -373,6 +373,8 @@ final class CompoundStatementParser
     /**
      * UNTIL is not a reserved word, thus `until:` is a label.
      * `UNTIL :loop END REPEAT` has a placeholder, but `until :LOOP ...` is a label.
+     *
+     * @throws SqlSyntaxException
      */
     private function isUntilLabel(): bool
     {
@@ -386,15 +388,11 @@ final class CompoundStatementParser
 
         $start = $tokens->getPosition();
         $tokens->next();
-        try {
-            $this->session->expressions->parseExpression();
+        $this->session->expressions->parseExpression();
+        $isCondition = $tokens->isKeywords('END', 'REPEAT');
+        $tokens->rewind($start);
 
-            return !$tokens->isKeywords('END', 'REPEAT');
-        } catch (SqlSyntaxException $e) {
-            return true;
-        } finally {
-            $tokens->rewind($start);
-        }
+        return !$isCondition;
     }
 
     /**
