@@ -6,9 +6,12 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateIndexStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexDefinition;
+use ShipMonk\MySqlParser\Ast\Ddl\IndexKind;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexType;
+use ShipMonk\MySqlParser\Ast\Node;
 use ShipMonk\MySqlParser\Printer\SqlPrinter;
 use ShipMonk\MySqlParserTests\TestParser;
+use function array_map;
 
 final class IndexOptionsTest extends TestCase
 {
@@ -70,6 +73,51 @@ final class IndexOptionsTest extends TestCase
             ],
             'WITH PARSER ngram VISIBLE',
         ];
+    }
+
+    #[DataProvider('provideKinds')]
+    public function testKindOfCreateIndex(
+        string $keyword,
+        IndexKind $kind,
+    ): void
+    {
+        $create = TestParser::create()->parseSingleStatement("CREATE {$keyword} i ON t (a)");
+
+        self::assertInstanceOf(CreateIndexStatement::class, $create);
+        self::assertSame($kind, $create->indexKind);
+        self::assertSame("CREATE {$keyword} i ON t (a)", (new SqlPrinter())->print($create));
+    }
+
+    /**
+     * @return iterable<array{string, IndexKind}>
+     */
+    public static function provideKinds(): iterable
+    {
+        yield ['INDEX', IndexKind::Index];
+        yield ['UNIQUE INDEX', IndexKind::Unique];
+        yield ['FULLTEXT INDEX', IndexKind::Fulltext];
+        yield ['SPATIAL INDEX', IndexKind::Spatial];
+    }
+
+    public function testLastTypeOfCreateIndexWins(): void
+    {
+        $parser = TestParser::create();
+        $both = $parser->parseSingleStatement('CREATE INDEX i USING BTREE ON t (a) USING HASH');
+        $first = $parser->parseSingleStatement('CREATE INDEX i USING BTREE ON t (a)');
+
+        self::assertInstanceOf(CreateIndexStatement::class, $both);
+        self::assertInstanceOf(CreateIndexStatement::class, $first);
+        self::assertSame([IndexType::Hash, IndexType::Btree], [$both->type, $first->type]);
+    }
+
+    public function testRangesOfCreateIndex(): void
+    {
+        $create = TestParser::create()->parseSingleStatement('CREATE INDEX i ON db.t (a(5) DESC, (lower(b)) ASC)');
+
+        self::assertSame(
+            [['db.t', 18, 22], ['a(5) DESC', 24, 33], ['(lower(b)) ASC', 35, 49]],
+            array_map(static fn (Node $node): array => [$node->getSql(), $node->getStartOffset(), $node->getEndOffset()], $create->getChildren()),
+        );
     }
 
     /**

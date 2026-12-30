@@ -436,7 +436,7 @@ final class SqlPrinter
 
     private function printIndexDefinition(IndexDefinition $index): string
     {
-        return $this->printConstraintName($index->constraintName) . $this->printIndexHead($index->kind, $index->name) . ' ' . $this->printIndexTail($index);
+        return $this->printConstraintName($index->constraintName) . $this->printIndexHead($index->kind, $index->name) . ' ' . $this->printIndexTail($index, $index->kind);
     }
 
     /**
@@ -469,8 +469,18 @@ final class SqlPrinter
     /**
      * Parts and options of an index: `(column, column) USING BTREE COMMENT '...'`
      */
-    private function printIndexTail(IndexDefinition|CreateIndexStatement $index): string
+    private function printIndexTail(
+        IndexDefinition|CreateIndexStatement $index,
+        IndexKind $kind,
+    ): string
     {
+        if ($index->parser !== null && $kind !== IndexKind::Fulltext) {
+            throw new LogicException('Only a FULLTEXT index can have a parser.');
+        }
+        if ($index->type !== null && ($kind === IndexKind::Fulltext || $kind === IndexKind::Spatial)) {
+            throw new LogicException('A FULLTEXT or SPATIAL index cannot have an index type.');
+        }
+
         $result = '(' . implode(', ', array_map($this->printIndexPart(...), $index->parts)) . ')';
 
         if ($index->type !== null) {
@@ -681,7 +691,7 @@ final class SqlPrinter
 
         $result = 'CREATE ' . $this->printIndexHead($statement->indexKind, $statement->indexName)
             . ' ON ' . $this->printObjectName($statement->table)
-            . ' ' . $this->printIndexTail($statement);
+            . ' ' . $this->printIndexTail($statement, $statement->indexKind);
 
         if ($statement->algorithm !== null) {
             $result .= ' ALGORITHM ' . $statement->algorithm->value;

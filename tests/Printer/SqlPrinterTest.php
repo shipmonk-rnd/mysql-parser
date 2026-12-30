@@ -27,6 +27,7 @@ use ShipMonk\MySqlParser\Ast\Ddl\GeneratedColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexKind;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexPart;
+use ShipMonk\MySqlParser\Ast\Ddl\IndexType;
 use ShipMonk\MySqlParser\Ast\Ddl\Partition\HashPartitioning;
 use ShipMonk\MySqlParser\Ast\Ddl\PartitioningClause;
 use ShipMonk\MySqlParser\Ast\Ddl\TableElement;
@@ -693,6 +694,19 @@ final class SqlPrinterTest extends TestCase
             'CREATE INDEX cannot create a primary key.',
         ];
 
+        foreach ([IndexKind::Index, IndexKind::Unique, IndexKind::Spatial] as $kind) {
+            yield "parser of {$kind->name}" => [self::createIndex($kind, new IndexPart('a', null, null, null), parser: 'ngram'), 'Only a FULLTEXT index can have a parser.'];
+        }
+
+        foreach ([IndexKind::Fulltext, IndexKind::Spatial] as $kind) {
+            yield "type of {$kind->name}" => [self::createIndex($kind, new IndexPart('a', null, null, null), type: IndexType::Btree), 'A FULLTEXT or SPATIAL index cannot have an index type.'];
+        }
+
+        yield 'parser of a primary key' => [
+            self::createTable([new IndexDefinition(IndexKind::PrimaryKey, null, null, [new IndexPart('a', null, null, null)], null, null, null, null, 'ngram', null, null)]),
+            'Only a FULLTEXT index can have a parser.',
+        ];
+
         yield 'empty index part' => [
             self::createIndex(IndexKind::Index, new IndexPart(null, null, null, null)),
             'Index part has neither a column nor an expression.',
@@ -814,9 +828,11 @@ final class SqlPrinterTest extends TestCase
     private static function createIndex(
         IndexKind $kind,
         IndexPart $part,
+        ?IndexType $type = null,
+        ?string $parser = null,
     ): CreateIndexStatement
     {
-        return new CreateIndexStatement($kind, 'i', new TableName(null, 't'), [$part], null, null, null, null, null, null, null, null, null);
+        return new CreateIndexStatement($kind, 'i', new TableName(null, 't'), [$part], $type, null, null, null, $parser, null, null, null, null);
     }
 
     /**
