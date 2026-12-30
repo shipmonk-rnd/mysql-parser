@@ -114,7 +114,9 @@ final class StoredProgramTest extends TestCase
     {
         yield ['l: LOOP DO 1; END LOOP l', 'l: LOOP DO 1; END LOOP'];
         yield ['l: BEGIN END l', 'l: BEGIN END'];
+        // these are not in accepted.sql: PDO changes `:LOOP` to `?` before it sends the statement to the server
         yield ['l :LOOP DO 1; END LOOP', 'l: LOOP DO 1; END LOOP'];
+        yield ['`l` :begin END l', 'l: BEGIN END'];
         yield ['FETCH NEXT FROM c INTO v', 'FETCH c INTO v'];
         yield ['FETCH FROM c INTO v', 'FETCH c INTO v'];
         yield ["SIGNAL SQLSTATE VALUE '45000'", "SIGNAL SQLSTATE '45000'"];

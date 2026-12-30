@@ -294,10 +294,7 @@ final class CompoundStatementParser
 
     private function isLabel(): bool
     {
-        $token = $this->tokens->peek();
-
-        return $this->tokens->isIdentifier()
-            && ($token->type === TokenType::QuotedIdentifier || !isset(self::NON_LABEL_WORDS[$token->upper]));
+        return $this->tokens->isIdentifier() && !isset(self::NON_LABEL_WORDS[$this->tokens->peek()->upper]);
     }
 
     /**
