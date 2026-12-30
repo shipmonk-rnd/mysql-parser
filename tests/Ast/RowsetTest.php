@@ -10,7 +10,7 @@ final class RowsetTest extends TestCase
 {
 
     #[DataProvider('provideStatements')]
-    #[DataProvider('provideStatementsWithSpecialPlugin')]
+    #[DataProvider('provideStatementsThatServerTestDoesNotRun')]
     public function testReturnsRowset(
         string $sql,
         bool $returnsRowset,
@@ -38,6 +38,7 @@ final class RowsetTest extends TestCase
             'ALTER USER rowset_a IDENTIFIED BY RANDOM PASSWORD' => true,
             'ALTER USER rowset_a IDENTIFIED BY RANDOM PASSWORD RETAIN CURRENT PASSWORD' => true,
             'ALTER USER rowset_a IDENTIFIED WITH caching_sha2_password BY RANDOM PASSWORD' => true,
+            "ALTER USER rowset_a IDENTIFIED BY 'x', rowset_a2 IDENTIFIED BY RANDOM PASSWORD" => true,
             'ALTER USER IF EXISTS rowset_b IDENTIFIED BY RANDOM PASSWORD' => true,
             "SET PASSWORD FOR rowset_a = 'x'" => false,
             'SET PASSWORD FOR rowset_a TO RANDOM' => true,
@@ -58,9 +59,11 @@ final class RowsetTest extends TestCase
     }
 
     /**
+     * These statements need an authentication plugin or the file of a tablespace.
+     *
      * @return iterable<string, array{string, bool}>
      */
-    public static function provideStatementsWithSpecialPlugin(): iterable
+    public static function provideStatementsThatServerTestDoesNotRun(): iterable
     {
         yield from self::provide([
             'CREATE USER u IDENTIFIED WITH p AND IDENTIFIED WITH q BY RANDOM PASSWORD' => true,
@@ -70,6 +73,7 @@ final class RowsetTest extends TestCase
             'ALTER USER u MODIFY 2 FACTOR IDENTIFIED WITH p BY RANDOM PASSWORD' => true,
             "ALTER USER u ADD 2 FACTOR IDENTIFIED WITH p BY 'x'" => false,
             'ALTER USER u DROP 2 FACTOR' => false,
+            'ALTER TABLE t IMPORT PARTITION ALL TABLESPACE' => false,
             'ALTER USER u 2 FACTOR INITIATE REGISTRATION' => true,
             "ALTER USER u 2 FACTOR FINISH REGISTRATION SET CHALLENGE_RESPONSE AS 'x'" => false,
             'ALTER USER u 2 FACTOR UNREGISTER' => false,

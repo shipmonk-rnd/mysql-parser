@@ -143,7 +143,7 @@ The printer throws `LogicException` when it cannot write a node. All other state
 
 ## Verification
 
-The server is the reference. The tests send each statement to MySQL with a server-side `PREPARE`, which checks the syntax and does not run the statement.
+The server is the reference. The tests send each statement to MySQL with a server-side `PREPARE`, which checks the syntax and does not run the statement. One test runs statements, see [Development](#development).
 
 In the repository:
 
@@ -182,6 +182,8 @@ composer check:server   # compares the parser with the MySQL server
 ```
 
 `MYSQL_DSN`, `MYSQL_USER` and `MYSQL_PASSWORD` select another server. `MYSQL_VERSION` selects the image of `docker compose`, for example `MYSQL_VERSION=8.0.34`.
+
+`RowsetAgreementTest` runs statements on the server to check `returnsRowset()`. It creates accounts and tables with random names, and it drops them after each test. It needs a user that can create accounts. With `MYSQL_DSN`, this test is skipped. Set `MYSQL_RUN_STATEMENTS=1` to run it on that server.
 
 ## License
 
