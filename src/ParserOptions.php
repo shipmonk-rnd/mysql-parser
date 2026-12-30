@@ -47,14 +47,19 @@ final class ParserOptions
         'TRADITIONAL' => true,
     ];
 
+    /**
+     * The grammar of the parser agrees with the server from this version. Older versions do not have all of its syntax.
+     */
+    private const OLDEST_SERVER_VERSION_ID = 80_034;
+
     private readonly int $serverVersionId;
 
     /**
      * Use named arguments for the flags: `new ParserOptions('8.0.40', ansiQuotes: true)`. The order of the flags is not a part of the API.
      *
-     * @param string $serverVersion      version 8.0.x, also with a suffix as in the result of `SELECT VERSION()`, e.g. `8.0.40-log`.
-     *                                   The server reads the content of a version comment `/*!80023 ... *\/` when the comment has the same or an older version.
-     *                                   All other syntax is that of MySQL 8.0.40, also for an older version.
+     * @param string $serverVersion      8.0.34 or a newer 8.0 version, also with a suffix as in the result of `SELECT VERSION()`, e.g. `8.0.40-log`.
+     *                                   For another server, give the nearest supported version: the parser then reads the SQL as that version does.
+     *                                   The server reads the content of a version comment `/*!80037 ... *\/` when the comment has the same or an older version.
      * @param bool   $ansiQuotes         ANSI_QUOTES: `"a"` is an identifier, not a string
      * @param bool   $pipesAsConcat      PIPES_AS_CONCAT: `a || b` concatenates strings and binds stronger than `^`. It is not a logical OR.
      * @param bool   $noBackslashEscapes NO_BACKSLASH_ESCAPES: a backslash in a string is a plain character
@@ -73,11 +78,13 @@ final class ParserOptions
         public readonly bool $ignoreSpace = false,
     )
     {
-        if (preg_match('~^8\.0\.(\d{1,2})(?:-.*)?$~D', $serverVersion, $match) !== 1) {
-            throw new LogicException("Server version '{$serverVersion}' is not supported, expected 8.0.x.");
+        $isVersion80 = preg_match('~^8\.0\.(\d{1,2})(?:-.*)?$~D', $serverVersion, $match) === 1;
+        $serverVersionId = 80_000 + (int) ($match[1] ?? 0);
+        if (!$isVersion80 || $serverVersionId < self::OLDEST_SERVER_VERSION_ID) {
+            throw new LogicException("Server version '{$serverVersion}' is not supported, expected 8.0.34 or a newer 8.0 version. For another server, give the nearest supported version.");
         }
 
-        $this->serverVersionId = 80_000 + (int) $match[1];
+        $this->serverVersionId = $serverVersionId;
     }
 
     /**

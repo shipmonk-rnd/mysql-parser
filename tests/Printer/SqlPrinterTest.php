@@ -421,9 +421,9 @@ final class SqlPrinterTest extends TestCase
         ];
 
         yield 'server version: comment that the server does not read stays' => [
-            new ParserOptions('8.0.22'),
-            'create table t (a int /*!80023 invisible */)',
-            'create table t (a int /*!80023 invisible */ )',
+            new ParserOptions('8.0.36'),
+            'create table t (a int /*!80037 invisible */)',
+            'create table t (a int /*!80037 invisible */ )',
         ];
     }
 
@@ -533,7 +533,7 @@ final class SqlPrinterTest extends TestCase
         $cases['parts of two parsers, options of the first one'] = [static fn (SqlPrinter $printer): string => $printer->print($mixed), ColumnDefinition::class, $difference];
         $cases['parts of two parsers, options of the second one'] = [static fn (SqlPrinter $printer): string => $printer->print($mixed), ColumnDefinition::class, $difference, $options];
 
-        $ansi = (new MySqlParser(ParserOptions::fromSqlMode('8.0.22', 'ANSI')))->parseSingleStatement('DROP TABLE t');
+        $ansi = (new MySqlParser(ParserOptions::fromSqlMode('8.0.34', 'ANSI')))->parseSingleStatement('DROP TABLE t');
 
         $cases['more differences'] = [static fn (SqlPrinter $printer): string => $printer->print($ansi), DropTableStatement::class, 'serverVersion, ansiQuotes, pipesAsConcat, ignoreSpace'];
 

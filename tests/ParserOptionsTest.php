@@ -95,9 +95,10 @@ final class ParserOptionsTest extends TestCase
 
     public function testServerVersion(): void
     {
-        self::assertSame('8.0.22', (new ParserOptions('8.0.22'))->serverVersion);
+        self::assertSame('8.0.34', (new ParserOptions('8.0.34'))->serverVersion);
+        self::assertSame('8.0.99', (new ParserOptions('8.0.99'))->serverVersion);
         self::assertSame('8.0.40-0ubuntu0.22.04.1', (new ParserOptions('8.0.40-0ubuntu0.22.04.1'))->serverVersion);
-        self::assertEquals(new ParserOptions('8.0.22', ansiQuotes: true), ParserOptions::fromSqlMode('8.0.22', 'ANSI_QUOTES'));
+        self::assertEquals(new ParserOptions('8.0.34', ansiQuotes: true), ParserOptions::fromSqlMode('8.0.34', 'ANSI_QUOTES'));
     }
 
     #[DataProvider('provideVersionComments')]
@@ -119,12 +120,11 @@ final class ParserOptionsTest extends TestCase
     {
         yield ['8.0.40', 'SELECT 1 /*!80040 ; SELECT 2 */', true];
         yield ['8.0.40', 'SELECT 1 /*!80041 ; SELECT 2 */', false];
-        yield ['8.0.22', 'SELECT 1 /*!80022 ; SELECT 2 */', true];
-        yield ['8.0.22', 'SELECT 1 /*!80023 ; SELECT 2 */', false];
-        yield ['8.0.22-log', 'SELECT 1 /*!80023 ; SELECT 2 */', false];
-        yield ['8.0.4', 'SELECT 1 /*!80011 ; SELECT 2 */', false];
-        yield ['8.0.4', 'SELECT 1 /*!50700 ; SELECT 2 */', true];
-        yield ['8.0.4', 'SELECT 1 /*! ; SELECT 2 */', true];
+        yield ['8.0.34', 'SELECT 1 /*!80034 ; SELECT 2 */', true];
+        yield ['8.0.34', 'SELECT 1 /*!80035 ; SELECT 2 */', false];
+        yield ['8.0.34-log', 'SELECT 1 /*!80035 ; SELECT 2 */', false];
+        yield ['8.0.34', 'SELECT 1 /*!50700 ; SELECT 2 */', true];
+        yield ['8.0.34', 'SELECT 1 /*! ; SELECT 2 */', true];
     }
 
     /**
@@ -160,7 +160,7 @@ final class ParserOptionsTest extends TestCase
     public function testUnsupportedServerVersion(string $serverVersion): void
     {
         $this->expectException(LogicException::class);
-        $this->expectExceptionMessage("Server version '{$serverVersion}' is not supported, expected 8.0.x.");
+        $this->expectExceptionMessage("Server version '{$serverVersion}' is not supported, expected 8.0.34 or a newer 8.0 version. For another server, give the nearest supported version.");
 
         new ParserOptions($serverVersion);
     }
@@ -170,6 +170,9 @@ final class ParserOptionsTest extends TestCase
      */
     public static function provideUnsupportedServerVersions(): iterable
     {
+        yield ['8.0.33'];
+        yield ['8.0.33-log'];
+        yield ['8.0.4'];
         yield ['8.4.0'];
         yield ['5.7.44'];
         yield ['10.11.6-MariaDB'];
