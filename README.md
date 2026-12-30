@@ -130,10 +130,11 @@ CREATE TABLE book (
 - `SELECT` and `INSERT ... SELECT` keep their text, and each clause starts on a new line.
 - All other statements keep their text on one line.
 - A statement with a comment keeps its text, thus no comment is lost.
+- `CREATE TABLE ... SELECT` takes the name of a column without an alias from the text of its expression. Line breaks in that expression become spaces, also in the name.
 
 You can build a new table or index statement from parsed parts and print it:
 
-- Expressions must come from the parser, because the printer writes their source text. Literals can be new, for example `new Literal(LiteralType::Integer, '5', null)`. The last argument is the character set of an introducer, such as `latin1` for `_latin1'a'`.
+- Expressions must come from the parser, because the printer writes their source text. Literals can be new, for example `new Literal(LiteralType::Integer, '5', null)`. The last argument is the character set of an introducer, such as `latin1` for `_latin1'a'`. The printer adds the parentheses that the default value of a column needs.
 - Partition definitions, the query of `CREATE TABLE ... SELECT` and the `ALTER TABLE` actions `KeywordAction`, `OrderBy` and those of partitions must also come from the parser.
 - Comments between the parts are not printed.
 
@@ -149,6 +150,7 @@ In the repository:
 
 - [accepted.sql](tests/Data/accepted.sql) and [rejected.sql](tests/Data/rejected.sql): the server and the parser must agree on each statement. The CI does this with the oldest supported version and with the newest 8.0 version. The subdirectories of [tests/Data](tests/Data) have the statements for other values of `sql_mode`.
 - Mutants: the test deletes, duplicates, swaps or replaces one token of each accepted statement. The parser must accept each mutant that the server accepts.
+- Printed definitions: the test runs the original text and the printed text of each table and index definition. Both must give the same tables, or the same error.
 
 Outside of the repository, we compare the parser with the server on the statements of the MySQL 8.0.40 test suite:
 
@@ -156,9 +158,9 @@ Outside of the repository, we compare the parser with the server on the statemen
 |---|---|
 | Compared | 174,405 |
 | The server accepts, the parser rejects | 0 |
-| The server rejects, the parser accepts | 206 (0.12 %) |
+| The server rejects, the parser accepts | 201 (0.12 %) |
 
-145 of the 206 statements are of a kind that the parser recognizes by its leading keywords only.
+145 of the 201 statements are of a kind that the parser recognizes by its leading keywords only.
 
 ## Backward compatibility
 
