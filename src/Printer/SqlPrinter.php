@@ -101,6 +101,8 @@ use function trim;
 final class SqlPrinter
 {
 
+    private const WHITESPACE = " \t\n\r\f\v";
+
     private const STRING_ESCAPES = [
         '\\' => '\\\\',
         "\x00" => '\0',
@@ -173,9 +175,8 @@ final class SqlPrinter
 
     private function printStatement(Statement $statement): string
     {
-        $sql = $this->completeVersionComments($statement->getSql());
-        if ($this->hasComment($sql)) {
-            return $this->formatSource($sql, breakClauses: false);
+        if ($this->hasComment($statement)) {
+            return $this->printSource($statement, breakClauses: false);
         }
 
         return match (true) {
@@ -827,109 +828,90 @@ final class SqlPrinter
         return $this->printSource($node, breakClauses: false);
     }
 
+    /**
+     * A version comment can start inside a node and end after it, e.g. the expression in `CHECK (1 /*!80000 + 1 *\/)`.
+     * It can also start before a node and end inside it. The missing start or end is added.
+     */
     private function printSource(
         Node $node,
         bool $breakClauses,
     ): string
     {
-        $sql = $node->getSql();
-        if ($sql === '') {
+        $source = $node->getSourceText();
+        if ($source === null) {
             throw new LogicException('Cannot print ' . $node::class . ' that the parser did not create.');
         }
 
-        return $this->formatSource($this->completeVersionComments($sql), $breakClauses);
-    }
-
-    /**
-     * A version comment can start inside a node and end after it, e.g. the expression in `CHECK (1 /*!80000 + 1 *\/)`.
-     * It can also start before a node and end inside it. The missing start or end is added.
-     */
-    private function completeVersionComments(string $sql): string
-    {
-        if (!str_contains($sql, '/*!') && !str_contains($sql, '*/')) {
-            return $sql;
+        $commentAtStart = $source->findVersionComment($node->getStartOffset());
+        $commentAtEnd = $source->findVersionComment($node->getEndOffset());
+        $result = $this->formatSource($node->getSql(), $this->tokenize($node), $breakClauses);
+        if ($commentAtStart === $commentAtEnd) {
+            return $result;
         }
 
-        $tokenCount = count($this->tokenize($sql, isFragment: true));
+        $opening = $commentAtStart === null ? '' : substr($source->text, $commentAtStart[0], $commentAtStart[1] - $commentAtStart[0]) . ' ';
 
-        // a comment end that closes nothing is the tokens `*` and `/`
-        if (count($this->tokenize("/*! {$sql}", isFragment: true)) < $tokenCount) {
-            $sql = "/*! {$sql}";
-            $tokenCount -= 2;
-        }
-
-        // the line break ends a line comment at the end of the text
-        return count($this->tokenize("{$sql}\n*/", isFragment: true)) === $tokenCount ? "{$sql} */" : $sql;
+        return $opening . $result . ($commentAtEnd === null ? '' : ' */');
     }
 
-    private function hasComment(string $sql): bool
+    private function hasComment(Statement $statement): bool
     {
-        foreach ($this->getGaps($sql) as $gap) {
-            if (trim($gap) !== '') {
+        $sql = $statement->getSql();
+        if (!str_contains($sql, '/*') && !str_contains($sql, '*/') && !str_contains($sql, '#') && !str_contains($sql, '--')) {
+            return false;
+        }
+
+        $position = 0;
+        foreach ($this->tokenize($statement) as $token) {
+            if (trim(substr($sql, $position, $token->offset - $position), self::WHITESPACE) !== '') {
                 return true;
             }
+            $position = $token->offset + strlen($token->text);
         }
 
         return false;
     }
 
     /**
-     * Texts between the tokens: whitespace and comments
-     *
-     * @return list<string> one more item than the token count: the text before each token and the text after the last one
+     * @return list<Token> the offsets are relative to the start of the node
      */
-    private function getGaps(string $sql): array
+    private function tokenize(Node $node): array
     {
-        $gaps = [];
-        $position = 0;
-        foreach ($this->tokenize($sql) as $token) {
-            $gaps[] = substr($sql, $position, $token->offset - $position);
-            $position = $token->offset + strlen($token->text);
-        }
+        $startsInVersionComment = $node->getSourceText()?->findVersionComment($node->getStartOffset()) !== null;
 
-        return $gaps;
-    }
-
-    /**
-     * @return list<Token>
-     */
-    private function tokenize(
-        string $sql,
-        bool $isFragment = false,
-    ): array
-    {
         try {
-            return (new Lexer($this->getOptions()))->tokenize($sql, $isFragment);
+            return (new Lexer($this->getOptions()))->tokenize($node->getSql(), isFragment: true, startsInVersionComment: $startsInVersionComment);
         } catch (SqlSyntaxException $e) {
-            throw new LogicException('Text of a parsed statement must be valid: ' . $e->getMessage(), previous: $e);
+            throw new LogicException('Text of a parsed node must be valid: ' . $e->getMessage(), previous: $e);
         }
     }
 
     /**
      * Writes source text with each run of whitespace replaced by one space, or by a line break before a clause.
-     * Tokens and comments keep their text.
+     * Tokens and comments keep their text, and no space is added between them: `1 --/* a *\/2` has two minus signs, but `1 -- /* a *\/2` has a line comment.
+     *
+     * @param list<Token> $tokens tokens of the text; the last one is of type End
      */
     private function formatSource(
         string $sql,
+        array $tokens,
         bool $breakClauses,
     ): string
     {
-        $tokens = $this->tokenize($sql);
-        $tokenCount = count($tokens) - 1;
+        $lastIndex = count($tokens) - 2;
         $result = '';
         $position = 0;
         $depth = 0;
         // STRAIGHT_JOIN is also an option after SELECT, thus a join operator can start only after FROM
         $isInFromClause = false;
 
-        for ($i = 0; $i < $tokenCount; $i++) {
+        for ($i = 0; $i <= $lastIndex; $i++) {
             $token = $tokens[$i];
-            $rawGap = substr($sql, $position, $token->offset - $position);
-            $gap = trim($rawGap);
-            $hadSpace = $token->offset > $position;
+            $gap = substr($sql, $position, $token->offset - $position);
+            $comments = trim($gap, self::WHITESPACE);
             $position = $token->offset + strlen($token->text);
 
-            $separator = $hadSpace && $i > 0 ? ' ' : '';
+            $separator = $gap !== '' && $this->isWhitespace($gap[-1]) ? ' ' : '';
             // the server reads a keyword after a dot as a name only when no whitespace is between them
             $isAfterDot = $i > 0 && $tokens[$i - 1]->type === TokenType::Symbol && $tokens[$i - 1]->text === '.';
             if ($breakClauses && $depth === 0 && $i > 0 && $token->type === TokenType::Word && !$isAfterDot) {
@@ -941,15 +923,18 @@ final class SqlPrinter
                 }
             }
 
-            if ($gap !== '') {
-                $result .= ($i > 0 ? ' ' : '') . $gap;
-                $separator = $separator === '' ? ' ' : $separator;
-                if ($this->endsWithLineComment($rawGap)) {
+            if ($comments !== '') {
+                $result .= ($i > 0 && $this->isWhitespace($gap[0]) ? ' ' : '') . $comments;
+                if ($this->endsWithLineComment($gap)) {
                     $separator = "\n";
                 }
             }
 
-            $result .= $separator . $token->text;
+            $result .= $separator;
+            // the text of a statement can end with `; *\/`
+            if ($i < $lastIndex || $token->type !== TokenType::Symbol || $token->text !== ';') {
+                $result .= $token->text;
+            }
 
             if ($token->type === TokenType::Symbol) {
                 if ($token->text === '(') {
@@ -960,9 +945,18 @@ final class SqlPrinter
             }
         }
 
-        $trailing = trim(substr($sql, $position));
+        $gap = substr($sql, $position);
+        $comments = trim($gap, self::WHITESPACE);
+        if ($comments === '') {
+            return $result;
+        }
 
-        return $trailing === '' ? $result : $result . ' ' . $trailing;
+        return $result . ($this->isWhitespace($gap[0]) && !$this->isWhitespace($result[-1]) ? ' ' : '') . $comments;
+    }
+
+    private function isWhitespace(string $char): bool
+    {
+        return str_contains(self::WHITESPACE, $char);
     }
 
     /**
@@ -980,7 +974,7 @@ final class SqlPrinter
             $char = $gap[$position];
             $twoChars = substr($gap, $position, 2);
 
-            if (str_contains(" \n\t\r\f\v", $char)) {
+            if ($this->isWhitespace($char)) {
                 $position++;
             } elseif ($char === '#' || $twoChars === '--') {
                 $lineEnd = strpos($gap, "\n", $position);

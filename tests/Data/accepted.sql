@@ -165,6 +165,10 @@ SELECT 1 /*!80000 + 1 */ /*!99999 nonsense here */
 ;
 SELECT 1 /*!80000 + 1; */
 ;
+SELECT 1 --/* c */0 AS a
+;
+SELECT 1 --/*!80000 0 */ AS a
+;
 /*!80000 SELECT 1; */ /* a */
 ;
 CREATE PROCEDURE p() /*!80000 BEGIN SELECT 1; */ END

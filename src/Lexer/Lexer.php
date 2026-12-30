@@ -114,24 +114,28 @@ final class Lexer
     }
 
     /**
-     * @param bool                  $isFragment                  the text is a part of a statement, thus a version comment can be open at its end
-     * @param array<int, true>|null $semicolonsInVersionComments the method sets it: its keys are the offsets of each `;` in a version comment that the server reads
+     * @param bool                            $isFragment             the text is a part of a statement, thus a version comment can be open at its end
+     * @param bool                            $startsInVersionComment a version comment is open at the start of the text
+     * @param list<array{int, int, int}>|null $versionComments        the method sets it: offsets of each version comment that the server reads, see SourceText
      * @return list<Token> the last token is always of type End
      *
-     * @param-out array<int, true> $semicolonsInVersionComments
+     * @param-out list<array{int, int, int}> $versionComments
      * @throws SqlSyntaxException
      */
     public function tokenize(
         string $sql,
         bool $isFragment = false,
-        ?array &$semicolonsInVersionComments = null,
+        bool $startsInVersionComment = false,
+        ?array &$versionComments = null,
     ): array
     {
-        $semicolonsInVersionComments = [];
+        $versionComments = [];
         $tokens = [];
         $length = strlen($sql);
         $position = 0;
-        $inExecutableComment = false;
+        $inExecutableComment = $startsInVersionComment;
+        $commentStart = 0;
+        $commentContentStart = 0;
         $previous = null;
         $serverVersionId = $this->options->getServerVersionId();
         $ansiQuotes = $this->options->ansiQuotes;
@@ -159,6 +163,7 @@ final class Lexer
                 $next = $position + 2 < $length ? $sql[$position + 2] : '';
 
                 if ($next === '!') {
+                    $openingStart = $position;
                     $position += 3;
                     // MySQL 8.0 reads a version of exactly 5 digits; a sixth digit is a part of the SQL text
                     if (strspn($sql, self::DIGITS, $position, 5) === 5) {
@@ -168,7 +173,11 @@ final class Lexer
                         }
                         $position += 5;
                     }
-                    $inExecutableComment = true;
+                    if (!$inExecutableComment) {
+                        $inExecutableComment = true;
+                        $commentStart = $openingStart;
+                        $commentContentStart = $position;
+                    }
                     continue;
                 }
 
@@ -186,6 +195,7 @@ final class Lexer
 
             if ($inExecutableComment && $char === '*' && $position + 1 < $length && $sql[$position + 1] === '/') {
                 $inExecutableComment = false;
+                $versionComments[] = [$commentStart, $commentContentStart, $position];
                 $position += 2;
                 continue;
             }
@@ -341,9 +351,6 @@ final class Lexer
             }
 
             if (strpos(self::ONE_CHAR_SYMBOLS, $char) !== false) {
-                if ($inExecutableComment && $char === ';') {
-                    $semicolonsInVersionComments[$start] = true;
-                }
                 $previous = new Token(TokenType::Symbol, $char, $char, $start);
                 $tokens[] = $previous;
                 $position++;

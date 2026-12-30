@@ -423,7 +423,7 @@ final class SqlPrinterTest extends TestCase
         yield 'server version: comment that the server does not read stays' => [
             new ParserOptions('8.0.36'),
             'create table t (a int /*!80037 invisible */)',
-            'create table t (a int /*!80037 invisible */ )',
+            'create table t (a int /*!80037 invisible */)',
         ];
     }
 
@@ -750,13 +750,13 @@ final class SqlPrinterTest extends TestCase
     {
         yield 'comment ends after the expression' => ['CREATE TABLE t (a INT CHECK (1 /*!80000 + 1 */))', "CREATE TABLE t (\n    a INT CHECK (1 /*!80000 + 1 */)\n)"];
 
-        yield 'comment starts before the expression' => ['CREATE TABLE t (a INT CHECK (/*!80000 1 + */ 2))', "CREATE TABLE t (\n    a INT CHECK (/*! 1 + */ 2)\n)"];
+        yield 'comment starts before the expression' => ['CREATE TABLE t (a INT CHECK (/*!80000 1 + */ 2))', "CREATE TABLE t (\n    a INT CHECK (/*!80000 1 + */ 2)\n)"];
 
         yield 'comment is inside the expression' => ['CREATE TABLE t (a INT CHECK (1 /*!80000 + 1 */ + 2))', "CREATE TABLE t (\n    a INT CHECK (1 /*!80000 + 1 */ + 2)\n)"];
 
         yield 'two comments' => [
             'CREATE TABLE t (a INT CHECK (/*!80000 1 + */ 2 /*!80000 + 3 */))',
-            "CREATE TABLE t (\n    a INT CHECK (/*! 1 + */ 2 /*!80000 + 3 */)\n)",
+            "CREATE TABLE t (\n    a INT CHECK (/*!80000 1 + */ 2 /*!80000 + 3 */)\n)",
         ];
 
         yield 'partitioning' => [

@@ -14,37 +14,39 @@ final class StatementTextTest extends TestCase
 
     /**
      * @param list<string> $expected
+     * @param list<string> $expectedPrinted
      */
     #[DataProvider('provideSemicolonsInVersionComments')]
     public function testSemicolonInVersionCommentIsPartOfStatementText(
         string $sql,
         array $expected,
+        array $expectedPrinted,
     ): void
     {
         $parser = TestParser::create();
-        $printer = new SqlPrinter();
         $statements = $parser->parse($sql);
 
         self::assertSame($expected, array_map(static fn (Statement $statement): string => $statement->getSql(), $statements));
-
+        self::assertSame($expectedPrinted, array_map((new SqlPrinter())->print(...), $statements));
         foreach ($statements as $statement) {
             self::assertSame($statement->kind, $parser->parseSingleStatement($statement->getSql())->kind);
-            self::assertSame($statement->getSql(), $printer->print($statement));
         }
     }
 
     /**
-     * @return iterable<string, array{string, list<string>}>
+     * @return iterable<string, array{string, list<string>, list<string>}>
      */
     public static function provideSemicolonsInVersionComments(): iterable
     {
-        yield 'statement in the comment' => ['/*!80000 SELECT 1; */', ['/*!80000 SELECT 1; */']];
-        yield 'end of the statement in the comment' => ['SELECT 1 /*!80000 + 1; */', ['SELECT 1 /*!80000 + 1; */']];
-        yield 'comments after the semicolon' => ["/*!80000 SELECT 1; # a */\n/* b */ */ /* c */ ;", ["/*!80000 SELECT 1; # a */\n/* b */ */ /* c */"]];
-        yield 'other statements' => ['SELECT 1; /*!80000 SELECT 2; */; SELECT 3', ['SELECT 1', '/*!80000 SELECT 2; */', 'SELECT 3']];
-        yield 'stored program' => ['CREATE PROCEDURE p() /*!80000 BEGIN SELECT 1; */ END', ['CREATE PROCEDURE p() /*!80000 BEGIN SELECT 1; */ END']];
-        yield 'no statement' => ['/*!80000 ; */', []];
-        yield 'comment that the server does not read' => ['SELECT 1 /*!99999 ; SELECT 2 */', ['SELECT 1 /*!99999 ; SELECT 2 */']];
+        yield 'statement in the comment' => ['/*!80000 SELECT 1; */', ['/*!80000 SELECT 1; */'], ['/*!80000 SELECT 1 */']];
+        yield 'end of the statement in the comment' => ['SELECT 1 /*!80000 + 1; */', ['SELECT 1 /*!80000 + 1; */'], ['SELECT 1 /*!80000 + 1 */']];
+        yield 'comments after the semicolon' => ["/*!80000 SELECT 1; # a */\n/* b */ */ /* c */ ;", ["/*!80000 SELECT 1; # a */\n/* b */ */ /* c */"], ["/*!80000 SELECT 1 # a */\n/* b */ */ /* c */"]];
+        yield 'comment before the semicolon' => ["/*!80000 SELECT 1 -- a\n; */", ["/*!80000 SELECT 1 -- a\n; */"], ["/*!80000 SELECT 1 -- a\n*/"]];
+        yield 'form feed at the end' => ["\f/*!80000 SELECT 1; */\f;SELECT 2\f\0", ['/*!80000 SELECT 1; */', 'SELECT 2'], ['/*!80000 SELECT 1 */', 'SELECT 2']];
+        yield 'other statements' => ['SELECT 1; /*!80000 SELECT 2; */; SELECT 3', ['SELECT 1', '/*!80000 SELECT 2; */', 'SELECT 3'], ['SELECT 1', '/*!80000 SELECT 2 */', 'SELECT 3']];
+        yield 'stored program' => ['CREATE PROCEDURE p() /*!80000 BEGIN SELECT 1; */ END', ['CREATE PROCEDURE p() /*!80000 BEGIN SELECT 1; */ END'], ['CREATE PROCEDURE p() /*!80000 BEGIN SELECT 1; */ END']];
+        yield 'no statement' => ['/*!80000 ; */', [], []];
+        yield 'comment that the server does not read' => ['SELECT 1 /*!99999 ; SELECT 2 */', ['SELECT 1 /*!99999 ; SELECT 2 */'], ['SELECT 1 /*!99999 ; SELECT 2 */']];
     }
 
     /**
@@ -74,14 +76,18 @@ final class StatementTextTest extends TestCase
         yield 'EXPLAIN DELETE' => ['EXPLAIN DELETE FROM t /*!80016 AS old */', 'DELETE FROM t /*!80016 AS old */'];
         yield 'EXPLAIN INSERT' => ['EXPLAIN INSERT INTO t VALUES (1) /*!80019 AS new */', 'INSERT INTO t VALUES (1) /*!80019 AS new */'];
         yield 'EXPLAIN SELECT' => ['EXPLAIN SELECT a FROM t /*!80000 WHERE a = 1 */', 'SELECT a FROM t /*!80000 WHERE a = 1 */'];
-        yield 'start before the statement' => ['EXPLAIN /*!80000 SELECT a */ FROM t', '/*! SELECT a */ FROM t'];
+        yield 'start before the statement' => ['EXPLAIN /*!80000 SELECT a */ FROM t', '/*!80000 SELECT a */ FROM t'];
+        yield 'operator after the end of the comment' => ['EXPLAIN /*!80000 SELECT 1 */*!0', '/*!80000 SELECT 1 */*!0'];
+        yield 'asterisk after the end of the comment' => ['EXPLAIN /*!80000 SELECT */* FROM t', '/*!80000 SELECT */* FROM t'];
+        yield 'hint after the end of the comment' => ['EXPLAIN /*!80000 SELECT */ /*+ BKA(t) */ a /*!80000 FROM t */', '/*!80000 SELECT */ /*+ BKA(t) */ a /*!80000 FROM t */'];
+        yield 'statement in the comment' => ['EXPLAIN /*!80000 SELECT a FROM t */', "SELECT a\nFROM t"];
         yield 'body of a stored program' => ['CREATE PROCEDURE p() DELETE FROM t /*!80016 AS old */', 'DELETE FROM t /*!80016 AS old */'];
         yield 'table definition' => ['CREATE PROCEDURE p() CREATE TABLE t (a INT) /*!80000 COMMENT "x" */', 'CREATE TABLE t (a INT) /*!80000 COMMENT "x" */'];
     }
 
     public function testPrintedStatementKeepsLineCommentAfterVersionComment(): void
     {
-        $sql = '/*!80000 SELECT 1; */ -- a';
+        $sql = '/*!80000 SELECT 1 */ -- a';
 
         self::assertSame($sql, (new SqlPrinter())->print(TestParser::create()->parseSingleStatement($sql)));
     }
@@ -109,6 +115,8 @@ final class StatementTextTest extends TestCase
         yield 'statement in the comment' => ['/*!80000 SELECT 1; SELECT 2 */', 19];
         yield 'statement after the comment' => ['/*!80000 SELECT 1; */ SELECT 2', 22];
         yield 'rest of the statement after the comment' => ['SELECT 1 /*!80000 ; */ + 2', 23];
+        // several statements in one query run on the server, but PREPARE rejects the text
+        yield 'second start of a comment' => ['/*!80000 SELECT 1; /*!80000 SELECT 2 */', 28];
         yield 'second semicolon' => ['/*!80000 SELECT 1;; */', 18];
         yield 'statement after an empty statement' => ['/*!80000 ; */ SELECT 1', 14];
     }
