@@ -13,6 +13,7 @@ use ShipMonk\MySqlParser\Ast\Expression\CastExpression;
 use ShipMonk\MySqlParser\Ast\Expression\Expression;
 use ShipMonk\MySqlParser\Ast\Expression\FunctionCall;
 use ShipMonk\MySqlParser\Ast\Expression\GroupConcatExpression;
+use ShipMonk\MySqlParser\Ast\Expression\KeywordFunctionCall;
 use ShipMonk\MySqlParser\Ast\Expression\Placeholder;
 use ShipMonk\MySqlParser\Ast\Expression\PlainFunctionCall;
 use ShipMonk\MySqlParser\Ast\Node;
@@ -109,6 +110,13 @@ final class FunctionCallTest extends TestCase
         yield ['Substr(a, 2)', "KeywordFunctionCall('Substr', [a, 2])"];
         yield ['interval(1, 2)', "KeywordFunctionCall('interval', [1, 2])"];
         yield ['Default(a)', "KeywordFunctionCall('Default', [a])"];
+        yield ['NOW()', "KeywordFunctionCall('NOW', [])"];
+        yield ['CURDATE()', "KeywordFunctionCall('CURDATE', [])"];
+        yield ['DATE_ADD(a, INTERVAL 2 MONTH)', 'TODO'];
+        yield ['SUBDATE(a, INTERVAL 2 MONTH)', 'TODO'];
+        yield ['ADDDATE(a, 2)', 'TODO'];
+        yield ['ADDDATE(a, INTERVAL(1, 2) + 3)', 'TODO'];
+        yield ['ADDDATE(a, INTERVAL 1 YEAR + 3)', 'TODO'];
         yield ['`Default`(a)', "NamedFunctionCall('Default', [a], NULL)"];
         yield ['`VALUES`(a)', "NamedFunctionCall('VALUES', [a], NULL)"];
         yield ['VALUES(a)', "KeywordFunctionCall('VALUES', [a])"];
@@ -151,6 +159,20 @@ final class FunctionCallTest extends TestCase
 
         $statement = TestParser::create()->parseSingleStatement('CREATE TABLE t (a DATETIME(3) DEFAULT LocalTime(3) ON UPDATE Now(3))');
         self::assertSame(['LOCALTIME', 'NOW'], array_map(static fn (FunctionCall $call): string => $call->name, $statement->find(FunctionCall::class)));
+    }
+
+    public function testDefaultCurrentTimestampIsKeywordCall(): void
+    {
+        foreach (['CURRENT_TIMESTAMP' => 'CURRENT_TIMESTAMP', 'NOW()' => 'NOW', 'LocalTime(3)' => 'LOCALTIME'] as $sql => $name) {
+            $calls = TestParser::create()->parseSingleStatement("CREATE TABLE t (a DATETIME DEFAULT {$sql} ON UPDATE {$sql})")->find(PlainFunctionCall::class);
+
+            self::assertCount(2, $calls);
+            foreach ($calls as $call) {
+                self::assertInstanceOf(KeywordFunctionCall::class, $call);
+                self::assertSame($name, $call->name);
+                self::assertSame($sql, $call->getSql());
+            }
+        }
     }
 
     public function testCastToUnsignedIsUnsigned(): void

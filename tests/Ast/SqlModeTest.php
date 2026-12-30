@@ -13,6 +13,7 @@ use ShipMonk\MySqlParser\Ast\Expression\Expression;
 use ShipMonk\MySqlParser\Ast\Expression\Identifier;
 use ShipMonk\MySqlParser\Ast\Expression\InOperation;
 use ShipMonk\MySqlParser\Ast\Expression\IsOperation;
+use ShipMonk\MySqlParser\Ast\Expression\KeywordFunctionCall;
 use ShipMonk\MySqlParser\Ast\Expression\LikeOperation;
 use ShipMonk\MySqlParser\Ast\Expression\Literal;
 use ShipMonk\MySqlParser\Ast\Expression\NamedFunctionCall;
@@ -184,6 +185,9 @@ final class SqlModeTest extends TestCase
         foreach ([' ', "\t", "\n", "\r", "\f", "\v", "\r\n", " \t\n"] as $whitespace) {
             self::assertInstanceOf(PlainAggregateFunctionCall::class, self::parseExpression('IGNORE_SPACE', "COUNT{$whitespace}(a)"));
         }
+        self::assertInstanceOf(NamedFunctionCall::class, self::parseExpression('', 'NOW ()'));
+        self::assertInstanceOf(KeywordFunctionCall::class, self::parseExpression('IGNORE_SPACE', 'NOW ()'));
+        self::assertInstanceOf(NamedFunctionCall::class, self::parseExpression('IGNORE_SPACE', 'NOW /* comment */ ()'));
         self::assertInstanceOf(NamedFunctionCall::class, self::parseExpression('IGNORE_SPACE', 'COUNT /* comment */ (a)'));
         self::assertInstanceOf(NamedFunctionCall::class, self::parseExpression('IGNORE_SPACE', 's.COUNT (a)'));
         self::assertInstanceOf(Identifier::class, self::parseExpression('IGNORE_SPACE', 'count'));

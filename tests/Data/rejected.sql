@@ -1078,6 +1078,8 @@ SELECT 1 = ALL
 ;
 SELECT 1 = any (1)
 ;
+SELECT 1 <=> ANY (SELECT 1)
+;
 SELECT a =!b
 ;
 SELECT a <!b
