@@ -91,11 +91,11 @@ final class QueryParser
     private array $queryExpressionResults = [];
 
     /**
-     * Escapes `{OJ table_reference}` by the end offset of the table reference in them: start and end offset of the escape
+     * End offset of each escape `{OJ table_reference}` by the end offset of the table reference in it
      *
-     * @var array<int, array{int, int}>
+     * @var array<int, int>
      */
-    private array $joinEscapes = [];
+    private array $joinEscapeEnds = [];
 
     public function __construct(
         private readonly ParserSession $session,
@@ -1011,7 +1011,6 @@ final class QueryParser
             return $this->parseTableFactor();
         }
 
-        $startOffset = $tokens->peek()->offset;
         $tokens->skip(2);
         $contentOffset = $tokens->peek()->offset;
         $reference = $this->parseTableReference();
@@ -1021,7 +1020,7 @@ final class QueryParser
         }
         $endOffset = $tokens->peek()->offset + 1;
         $tokens->expectSymbol('}');
-        $this->joinEscapes[$reference->getEndOffset()] = [$startOffset, $endOffset];
+        $this->joinEscapeEnds[$reference->getEndOffset()] = $endOffset;
 
         return $reference;
     }
@@ -1097,7 +1096,7 @@ final class QueryParser
         } elseif ($isOuter) {
             throw $tokens->error('expected ON or USING');
         } else {
-            return $tokens->locate($this->joinLeftmostTable($left, $type, $right, $start), $start);
+            return $this->joinLeftmostTable($left, $type, $right, $start);
         }
 
         return $tokens->locate(new JoinedTable($left, $type, $right, $on, $using), $start);
@@ -1118,10 +1117,8 @@ final class QueryParser
             : new JoinedTable($left, $type, $right, on: null, using: []);
 
         $this->tokens->locate($joined, $start);
-        $startOffset = $joined->getStartOffset();
-        $escape = $this->joinEscapes[$right->getEndOffset()] ?? null;
-        $endOffset = $escape !== null && $escape[0] >= $startOffset ? $escape[1] : $right->getEndOffset();
-        $joined->setSource($this->tokens->source, $startOffset, $endOffset);
+        $endOffset = $right->getEndOffset();
+        $joined->setSource($this->tokens->source, $joined->getStartOffset(), $this->joinEscapeEnds[$endOffset] ?? $endOffset);
 
         return $joined;
     }
