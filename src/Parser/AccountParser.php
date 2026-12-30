@@ -586,7 +586,7 @@ final class AccountParser
         $roles = [];
         foreach ($items as $item) {
             if (!$item instanceof AccountName) {
-                throw SqlSyntaxException::create('expected role name', $this->tokens->source, $item->getStartOffset());
+                throw SqlSyntaxException::create('expected role name', $this->tokens->source->text, $item->getStartOffset());
             }
             $roles[] = $item;
         }
@@ -609,7 +609,7 @@ final class AccountParser
                 continue;
             }
             if ($item->host !== null) {
-                throw SqlSyntaxException::create('expected privilege', $this->tokens->source, $item->getStartOffset());
+                throw SqlSyntaxException::create('expected privilege', $this->tokens->source->text, $item->getStartOffset());
             }
             $privilege = new DynamicPrivilege($item->user, []);
             $privilege->setSource($this->tokens->source, $item->getStartOffset(), $item->getEndOffset());
@@ -636,7 +636,7 @@ final class AccountParser
 
         foreach ($privileges as $privilege) {
             if ($privilege instanceof StaticPrivilege && $privilege->columns !== []) {
-                throw SqlSyntaxException::create('a routine privilege has no column list', $tokens->source, $privilege->getStartOffset());
+                throw SqlSyntaxException::create('a routine privilege has no column list', $tokens->source->text, $privilege->getStartOffset());
             }
         }
 

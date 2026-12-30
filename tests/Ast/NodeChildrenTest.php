@@ -9,8 +9,8 @@ use RecursiveIteratorIterator;
 use ReflectionClass;
 use ReflectionProperty;
 use ShipMonk\MySqlParser\Ast\Node;
-use ShipMonk\MySqlParser\MySqlParser;
 use ShipMonk\MySqlParserTests\StatementFile;
+use ShipMonk\MySqlParserTests\TestParser;
 use SplFileInfo;
 use function array_diff;
 use function array_intersect;
@@ -40,6 +40,8 @@ final class NodeChildrenTest extends TestCase
 
         foreach (self::getNodes() as $node) {
             $testedClasses[$node::class] = true;
+
+            self::assertNotNull($node->getParserOptions(), $node::class . ' must know the options of its parser.');
 
             $expected = [];
             foreach (self::getNodesOfProperties($node) as $child) {
@@ -93,11 +95,10 @@ final class NodeChildrenTest extends TestCase
      */
     private static function getNodes(): array
     {
-        $parser = new MySqlParser();
         $nodes = [];
 
-        foreach (StatementFile::provideAccepted() as [$sql]) {
-            foreach ($parser->parse($sql) as $statement) {
+        foreach (StatementFile::provideAccepted() as [$sql, $sqlMode]) {
+            foreach (TestParser::create($sqlMode)->parse($sql) as $statement) {
                 $nodes[] = $statement;
             }
         }

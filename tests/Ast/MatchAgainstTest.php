@@ -6,7 +6,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ShipMonk\MySqlParser\Ast\Expression\FulltextSearchMode;
 use ShipMonk\MySqlParser\Ast\Expression\MatchAgainst;
-use ShipMonk\MySqlParser\MySqlParser;
+use ShipMonk\MySqlParserTests\TestParser;
 
 final class MatchAgainstTest extends TestCase
 {
@@ -17,7 +17,7 @@ final class MatchAgainstTest extends TestCase
         ?FulltextSearchMode $mode,
     ): void
     {
-        $matches = (new MySqlParser())->parseSingleStatement("SELECT MATCH(a, b) AGAINST('x'{$modifier})")->find(MatchAgainst::class);
+        $matches = TestParser::create()->parseSingleStatement("SELECT MATCH(a, b) AGAINST('x'{$modifier})")->find(MatchAgainst::class);
 
         self::assertCount(1, $matches);
         self::assertSame($mode, $matches[0]->mode);

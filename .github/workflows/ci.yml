@@ -75,16 +75,23 @@ jobs:
         run: composer check:tests
 
   server:
-    name: MySQL server agreement (PHP ${{ matrix.php-version }})
+    name: MySQL ${{ matrix.mysql-version }} server agreement (PHP ${{ matrix.php-version }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         php-version: ['8.1', '8.2', '8.3', '8.4', '8.5', '8.6']
+        mysql-version: ['8.0.46'] # the newest 8.0 version
+        include:
+          # the oldest version that ParserOptions accepts
+          - php-version: '8.1'
+            mysql-version: '8.0.34'
+          - php-version: '8.6'
+            mysql-version: '8.0.34'
     services:
       mysql:
-        image: mysql:8.0.40
+        image: mysql:${{ matrix.mysql-version }}
         env:
           MYSQL_ROOT_PASSWORD: root
           MYSQL_DATABASE: test

@@ -11,7 +11,7 @@ use ShipMonk\MySqlParser\Ast\Expression\RegexpOperation;
 use ShipMonk\MySqlParser\Ast\Expression\UnaryOperation;
 use ShipMonk\MySqlParser\Ast\Query\SelectSpecification;
 use ShipMonk\MySqlParser\Ast\Statement\SelectStatement;
-use ShipMonk\MySqlParser\MySqlParser;
+use ShipMonk\MySqlParserTests\TestParser;
 
 final class RegexpOperationTest extends TestCase
 {
@@ -80,7 +80,7 @@ final class RegexpOperationTest extends TestCase
 
     private static function parseExpression(string $sql): Expression
     {
-        $statement = (new MySqlParser())->parseSingleStatement("SELECT {$sql} FROM t");
+        $statement = TestParser::create()->parseSingleStatement("SELECT {$sql} FROM t");
         self::assertInstanceOf(SelectStatement::class, $statement);
         self::assertInstanceOf(SelectSpecification::class, $statement->query->body);
 

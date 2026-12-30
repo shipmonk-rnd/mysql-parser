@@ -29,8 +29,8 @@ use ShipMonk\MySqlParser\Ast\Expression\LiteralType;
 use ShipMonk\MySqlParser\Ast\Query\QueryExpression;
 use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
 use ShipMonk\MySqlParser\Ast\TableName;
-use ShipMonk\MySqlParser\MySqlParser;
 use ShipMonk\MySqlParser\Printer\SqlPrinter;
+use ShipMonk\MySqlParserTests\TestParser;
 use function array_map;
 
 final class TableDefinitionTest extends TestCase
@@ -51,7 +51,7 @@ final class TableDefinitionTest extends TestCase
         self::assertSame("CREATE TABLE t (\n    a INT,\n    {$printed}\n)", (new SqlPrinter())->print($create));
         self::assertSame(
             "ALTER TABLE t\n    ADD {$printed}",
-            (new SqlPrinter())->print((new MySqlParser())->parseSingleStatement("ALTER TABLE t ADD CONSTRAINT {$definition}")),
+            (new SqlPrinter())->print(TestParser::create()->parseSingleStatement("ALTER TABLE t ADD CONSTRAINT {$definition}")),
         );
     }
 
@@ -103,7 +103,7 @@ final class TableDefinitionTest extends TestCase
 
     public function testAlterCheckIsNotAlterConstraint(): void
     {
-        $alter = (new MySqlParser())->parseSingleStatement('ALTER TABLE t ALTER CHECK c NOT ENFORCED, ALTER CONSTRAINT d ENFORCED');
+        $alter = TestParser::create()->parseSingleStatement('ALTER TABLE t ALTER CHECK c NOT ENFORCED, ALTER CONSTRAINT d ENFORCED');
         self::assertInstanceOf(AlterTableStatement::class, $alter);
 
         [$alterCheck, $alterConstraint] = $alter->actions;
@@ -144,7 +144,7 @@ final class TableDefinitionTest extends TestCase
 
     public function testCreateTableLike(): void
     {
-        $parser = new MySqlParser();
+        $parser = TestParser::create();
 
         foreach (['CREATE TEMPORARY TABLE IF NOT EXISTS s.t LIKE u', 'CREATE TEMPORARY TABLE IF NOT EXISTS s.t (LIKE u)'] as $sql) {
             $like = $parser->parseSingleStatement($sql);
@@ -162,7 +162,7 @@ final class TableDefinitionTest extends TestCase
 
     public function testCreateTableLikeInStoredProgramHasItsOwnSourceText(): void
     {
-        $procedure = (new MySqlParser())->parseSingleStatement('CREATE PROCEDURE p() BEGIN CREATE TABLE t LIKE u; CREATE TABLE v (LIKE u); END');
+        $procedure = TestParser::create()->parseSingleStatement('CREATE PROCEDURE p() BEGIN CREATE TABLE t LIKE u; CREATE TABLE v (LIKE u); END');
 
         self::assertSame(
             ['CREATE TABLE t LIKE u', 'CREATE TABLE v (LIKE u)'],
@@ -172,7 +172,7 @@ final class TableDefinitionTest extends TestCase
 
     public function testEachFormOfCreateTableIsTableCreationStatement(): void
     {
-        $parser = new MySqlParser();
+        $parser = TestParser::create();
 
         foreach (['CREATE TABLE t LIKE u', 'CREATE TABLE t (LIKE u)', 'CREATE TABLE t (a INT)', 'CREATE TABLE t SELECT 1'] as $sql) {
             $statement = $parser->parseSingleStatement($sql);
@@ -244,7 +244,7 @@ final class TableDefinitionTest extends TestCase
         );
 
         $like = new CreateTableLikeStatement($table, temporary: true, ifNotExists: false, likeTable: new TableName('s', 'u'));
-        self::assertSame('CREATE TEMPORARY TABLE t LIKE s.u', (new SqlPrinter())->print($like));
+        self::assertSame('CREATE TEMPORARY TABLE t LIKE s.u', (new SqlPrinter(options: TestParser::createOptions()))->print($like));
 
         $alter = new AlterTableStatement(
             $table,
@@ -255,7 +255,7 @@ final class TableDefinitionTest extends TestCase
             null,
             null,
         );
-        self::assertSame("ALTER TABLE t\n    ADD COLUMN c INT,\n    ALTER CHECK d ENFORCED,\n    ALTER CONSTRAINT e NOT ENFORCED", (new SqlPrinter())->print($alter));
+        self::assertSame("ALTER TABLE t\n    ADD COLUMN c INT,\n    ALTER CHECK d ENFORCED,\n    ALTER CONSTRAINT e NOT ENFORCED", (new SqlPrinter(options: TestParser::createOptions()))->print($alter));
     }
 
     private static function createColumn(
@@ -290,7 +290,7 @@ final class TableDefinitionTest extends TestCase
 
     private static function parseCreateTable(string $sql): CreateTableStatement
     {
-        $statement = (new MySqlParser())->parseSingleStatement($sql);
+        $statement = TestParser::create()->parseSingleStatement($sql);
         self::assertInstanceOf(CreateTableStatement::class, $statement);
 
         return $statement;

@@ -524,7 +524,9 @@ final class SchemaDdlParser
         $newName = null;
 
         if ($tokens->tryKeywords('ON', 'COMPLETION')) {
-            $tokens->tryKeyword('NOT');
+            if (!$tokens->options->highNotPrecedence) { // the server grammar does not accept its NOT here
+                $tokens->tryKeyword('NOT');
+            }
             $tokens->expectKeyword('PRESERVE');
         }
         if ($renameAllowed && $tokens->tryKeywords('RENAME', 'TO')) {

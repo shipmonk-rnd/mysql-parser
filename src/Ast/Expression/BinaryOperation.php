@@ -9,7 +9,7 @@ final class BinaryOperation extends Expression
 {
 
     /**
-     * @param string $symbol the operator as written, upper-case, e.g. `||` for BinaryOperator::Or
+     * @param string $symbol the operator as written, upper-case, e.g. `&&` for BinaryOperator::And
      */
     public function __construct(
         public readonly Expression $left,

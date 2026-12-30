@@ -35,7 +35,7 @@ use ShipMonk\MySqlParser\Ast\Expression\Identifier;
 use ShipMonk\MySqlParser\Ast\Expression\MaxValueKeyword;
 use ShipMonk\MySqlParser\Ast\Query\SortDirection;
 use ShipMonk\MySqlParser\Ast\Statement\TableMaintenanceOption;
-use ShipMonk\MySqlParser\MySqlParser;
+use ShipMonk\MySqlParserTests\TestParser;
 use function array_map;
 
 final class PartitioningTest extends TestCase
@@ -149,7 +149,7 @@ final class PartitioningTest extends TestCase
 
     public function testFindReachesPartitionValues(): void
     {
-        $statement = (new MySqlParser())->parseSingleStatement('CREATE TABLE t (a INT) PARTITION BY RANGE (a) (PARTITION p0 VALUES LESS THAN (1), PARTITION p1 VALUES LESS THAN MAXVALUE)');
+        $statement = TestParser::create()->parseSingleStatement('CREATE TABLE t (a INT) PARTITION BY RANGE (a) (PARTITION p0 VALUES LESS THAN (1), PARTITION p1 VALUES LESS THAN MAXVALUE)');
 
         self::assertCount(2, $statement->find(PartitionDefinition::class));
         self::assertCount(1, $statement->find(MaxValueKeyword::class));
@@ -298,7 +298,7 @@ final class PartitioningTest extends TestCase
 
     private static function parsePartitioning(string $sql): PartitioningClause
     {
-        $statement = (new MySqlParser())->parseSingleStatement("CREATE TABLE t (a INT, b INT) PARTITION BY {$sql}");
+        $statement = TestParser::create()->parseSingleStatement("CREATE TABLE t (a INT, b INT) PARTITION BY {$sql}");
 
         self::assertInstanceOf(CreateTableStatement::class, $statement);
         self::assertNotNull($statement->partitioning);
@@ -309,7 +309,7 @@ final class PartitioningTest extends TestCase
 
     private static function parseAction(string $sql): AlterAction
     {
-        $statement = (new MySqlParser())->parseSingleStatement("ALTER TABLE t {$sql}");
+        $statement = TestParser::create()->parseSingleStatement("ALTER TABLE t {$sql}");
 
         self::assertInstanceOf(AlterTableStatement::class, $statement);
         self::assertCount(1, $statement->actions);

@@ -31,7 +31,7 @@ use ShipMonk\MySqlParser\Ast\Statement\Statement;
 use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
 use ShipMonk\MySqlParser\Ast\Statement\UpdateStatement;
 use ShipMonk\MySqlParser\Ast\StoredProgramName;
-use ShipMonk\MySqlParser\MySqlParser;
+use ShipMonk\MySqlParserTests\TestParser;
 use function array_map;
 use function array_slice;
 use function is_subclass_of;
@@ -45,7 +45,7 @@ final class StatementContentsTest extends TestCase
         int $count,
     ): void
     {
-        self::assertCount($count, (new MySqlParser())->parseSingleStatement($sql)->find(Placeholder::class));
+        self::assertCount($count, TestParser::create()->parseSingleStatement($sql)->find(Placeholder::class));
     }
 
     /**
@@ -68,7 +68,7 @@ final class StatementContentsTest extends TestCase
 
     public function testExplainHoldsTheExplainedStatement(): void
     {
-        $parser = new MySqlParser();
+        $parser = TestParser::create();
 
         $explain = $parser->parseSingleStatement('EXPLAIN ANALYZE FORMAT = TREE SELECT 1');
         self::assertInstanceOf(ExplainStatement::class, $explain);
@@ -104,7 +104,7 @@ final class StatementContentsTest extends TestCase
 
     public function testCallHoldsProcedureAndArguments(): void
     {
-        $call = (new MySqlParser())->parseSingleStatement('CALL db.p(1, @x)');
+        $call = TestParser::create()->parseSingleStatement('CALL db.p(1, @x)');
 
         self::assertInstanceOf(CallStatement::class, $call);
         self::assertSame('db.p', $call->procedure->getFullName());
@@ -112,14 +112,14 @@ final class StatementContentsTest extends TestCase
         self::assertTrue($call->returnsRowset());
         self::assertFalse($call->isDdl());
 
-        $withoutParentheses = (new MySqlParser())->parseSingleStatement('CALL p');
+        $withoutParentheses = TestParser::create()->parseSingleStatement('CALL p');
         self::assertInstanceOf(CallStatement::class, $withoutParentheses);
         self::assertSame([], $withoutParentheses->arguments);
     }
 
     public function testViewHoldsItsDefinition(): void
     {
-        $parser = new MySqlParser();
+        $parser = TestParser::create();
 
         $create = $parser->parseSingleStatement(
             "CREATE OR REPLACE ALGORITHM = MERGE DEFINER = 'root'@'localhost' SQL SECURITY INVOKER VIEW db.v (a, b) AS SELECT a, b FROM t WITH CHECK OPTION",
@@ -160,7 +160,7 @@ final class StatementContentsTest extends TestCase
         ?string $host,
     ): void
     {
-        $statement = (new MySqlParser())->parseSingleStatement("CREATE DEFINER = {$account} VIEW v AS SELECT 1");
+        $statement = TestParser::create()->parseSingleStatement("CREATE DEFINER = {$account} VIEW v AS SELECT 1");
         self::assertInstanceOf(CreateViewStatement::class, $statement);
 
         if ($user === null) {
@@ -192,7 +192,7 @@ final class StatementContentsTest extends TestCase
 
     public function testRoutinesTriggersAndEventsKeepTheirDefiner(): void
     {
-        $parser = new MySqlParser();
+        $parser = TestParser::create();
         $statements = $parser->parse(
             'CREATE DEFINER = a@h PROCEDURE p() SELECT 1;
             CREATE DEFINER = b FUNCTION f() RETURNS INT RETURN 1;
@@ -212,7 +212,7 @@ final class StatementContentsTest extends TestCase
 
     public function testRoutineKeepsItsNameTypesAndBody(): void
     {
-        $statement = (new MySqlParser())->parseSingleStatement('CREATE FUNCTION db.f(a INT, b VARCHAR(5)) RETURNS DECIMAL(5, 2) DETERMINISTIC RETURN a');
+        $statement = TestParser::create()->parseSingleStatement('CREATE FUNCTION db.f(a INT, b VARCHAR(5)) RETURNS DECIMAL(5, 2) DETERMINISTIC RETURN a');
 
         self::assertInstanceOf(GenericStatement::class, $statement);
         self::assertSame(StatementKind::CreateFunction, $statement->kind);
@@ -231,7 +231,7 @@ final class StatementContentsTest extends TestCase
         array $expected,
     ): void
     {
-        $statement = (new MySqlParser())->parseSingleStatement($sql);
+        $statement = TestParser::create()->parseSingleStatement($sql);
         self::assertTrue(is_subclass_of($class, Node::class));
 
         self::assertSame($expected, array_map(static fn (Node $node): string => $node->getSql(), $statement->find($class)));
@@ -255,7 +255,7 @@ final class StatementContentsTest extends TestCase
 
     public function testUncheckedStatementHasNoParts(): void
     {
-        $statement = (new MySqlParser())->parseSingleStatement("HELP 'contents'");
+        $statement = TestParser::create()->parseSingleStatement("HELP 'contents'");
 
         self::assertInstanceOf(GenericStatement::class, $statement);
         self::assertFalse($statement->isChecked);

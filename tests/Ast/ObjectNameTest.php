@@ -10,7 +10,7 @@ use ShipMonk\MySqlParser\Ast\Query\NamedTable;
 use ShipMonk\MySqlParser\Ast\Show\ShowCreateStatement;
 use ShipMonk\MySqlParser\Ast\StoredProgramName;
 use ShipMonk\MySqlParser\Ast\TableName;
-use ShipMonk\MySqlParser\MySqlParser;
+use ShipMonk\MySqlParserTests\TestParser;
 use function array_map;
 
 final class ObjectNameTest extends TestCase
@@ -27,7 +27,7 @@ final class ObjectNameTest extends TestCase
         array $storedPrograms = [],
     ): void
     {
-        $statement = (new MySqlParser())->parseSingleStatement($sql);
+        $statement = TestParser::create()->parseSingleStatement($sql);
 
         self::assertSame($tables, self::getFullNames($statement->find(TableName::class)));
         self::assertSame($storedPrograms, self::getFullNames($statement->find(StoredProgramName::class)));
@@ -73,7 +73,7 @@ final class ObjectNameTest extends TestCase
 
     public function testFindObjectNameReturnsBothClasses(): void
     {
-        $statement = (new MySqlParser())->parseSingleStatement('CREATE TRIGGER s.g BEFORE INSERT ON s.t FOR EACH ROW DELETE FROM u');
+        $statement = TestParser::create()->parseSingleStatement('CREATE TRIGGER s.g BEFORE INSERT ON s.t FOR EACH ROW DELETE FROM u');
         $names = $statement->find(ObjectName::class);
 
         self::assertSame(['s.g', 's.t', 'u'], self::getFullNames($names));
@@ -85,7 +85,7 @@ final class ObjectNameTest extends TestCase
 
     public function testNamedTableHoldsTableName(): void
     {
-        $statement = (new MySqlParser())->parseSingleStatement('SELECT * FROM s.t AS x');
+        $statement = TestParser::create()->parseSingleStatement('SELECT * FROM s.t AS x');
         $namedTable = $statement->find(NamedTable::class)[0];
 
         self::assertSame('s.t', $namedTable->table->getFullName());
@@ -101,7 +101,7 @@ final class ObjectNameTest extends TestCase
         string $class,
     ): void
     {
-        $statement = (new MySqlParser())->parseSingleStatement($sql);
+        $statement = TestParser::create()->parseSingleStatement($sql);
 
         self::assertInstanceOf(ShowCreateStatement::class, $statement);
         self::assertInstanceOf($class, $statement->name);
@@ -131,7 +131,7 @@ final class ObjectNameTest extends TestCase
         string $fullName,
     ): void
     {
-        $level = (new MySqlParser())->parseSingleStatement($sql)->find(ObjectPrivilegeLevel::class)[0];
+        $level = TestParser::create()->parseSingleStatement($sql)->find(ObjectPrivilegeLevel::class)[0];
 
         self::assertInstanceOf($class, $level->object);
         self::assertSame($fullName, $level->object->getFullName());

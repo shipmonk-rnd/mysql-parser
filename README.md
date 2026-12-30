@@ -21,8 +21,9 @@ composer require shipmonk/mysql-parser
 use ShipMonk\MySqlParser\Ast\Ddl\Alter\AddColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
 use ShipMonk\MySqlParser\MySqlParser;
+use ShipMonk\MySqlParser\ParserOptions;
 
-$parser = new MySqlParser();
+$parser = new MySqlParser(new ParserOptions('8.0.40'));
 
 foreach ($parser->parse('ALTER TABLE book ADD COLUMN price DECIMAL(10, 2) NOT NULL, ALGORITHM = INSTANT; SELECT 1') as $statement) {
     if ($statement instanceof AlterTableStatement) {
@@ -48,10 +49,11 @@ Both methods throw `SqlSyntaxException`:
 
 ```php
 use ShipMonk\MySqlParser\MySqlParser;
+use ShipMonk\MySqlParser\ParserOptions;
 use ShipMonk\MySqlParser\SqlSyntaxException;
 
 try {
-    (new MySqlParser())->parse("SELECT id\nFROM book WHERE");
+    (new MySqlParser(new ParserOptions('8.0.40')))->parse("SELECT id\nFROM book WHERE");
 } catch (SqlSyntaxException $e) {
     echo $e->getMessage(); // Syntax error end of input at line 2, column 16: expected expression.
     echo $e->sqlLine, $e->sqlColumn, $e->offset;
@@ -72,18 +74,46 @@ try {
 
 Other facts:
 
-- The parser reads SQL with the default `sql_mode` of MySQL 8.0. For example, `ANSI_QUOTES` is off.
+- The parser reads SQL as the server version and the `sql_mode` in its [options](#options).
 - The placeholders `?` and `:name` are valid where the server accepts a parameter marker.
 - `DELIMITER` is a command of the `mysql` client. It is not SQL, thus the parser rejects it.
 - The parser checks the syntax only. It does not know if a table or a column exists.
+
+## Options
+
+The parser needs the version of your server. If your connection has a `sql_mode` other than the default, also give its flags:
+
+```php
+use ShipMonk\MySqlParser\MySqlParser;
+use ShipMonk\MySqlParser\ParserOptions;
+
+$parser = new MySqlParser(new ParserOptions('8.0.40', ansiQuotes: true)); // "name" is an identifier
+
+[$serverVersion, $sqlMode] = $pdo->query('SELECT VERSION(), @@sql_mode')->fetch(PDO::FETCH_NUM);
+$parser = new MySqlParser(ParserOptions::fromSqlMode($serverVersion, $sqlMode));
+```
+
+| Option | Default | `sql_mode` |
+|---|---|---|
+| `serverVersion` | required | |
+| `ansiQuotes` | `false` | `ANSI_QUOTES` |
+| `pipesAsConcat` | `false` | `PIPES_AS_CONCAT` |
+| `noBackslashEscapes` | `false` | `NO_BACKSLASH_ESCAPES` |
+| `highNotPrecedence` | `false` | `HIGH_NOT_PRECEDENCE` |
+| `ignoreSpace` | `false` | `IGNORE_SPACE` |
+
+The parser supports MySQL 8.0.34 and newer 8.0 versions. For another server, give the nearest supported version: the parser then reads the SQL as that version does.
+
+Other modes do not change the parsing. A `SET sql_mode = ...` inside the parsed text does not change the options. See [Parser options](docs/parser-options.md) for the details.
 
 ## Printer
 
 ```php
 use ShipMonk\MySqlParser\MySqlParser;
+use ShipMonk\MySqlParser\ParserOptions;
 use ShipMonk\MySqlParser\Printer\SqlPrinter;
 
-$statement = (new MySqlParser())->parseSingleStatement('create table `book` (id int unsigned auto_increment primary key, `order` int, key (`order`)) engine=InnoDB');
+$statement = (new MySqlParser(new ParserOptions('8.0.40')))->parseSingleStatement('create table `book` (id int unsigned auto_increment primary key, `order` int, key (`order`)) engine=InnoDB');
 
 echo (new SqlPrinter(indent: '    '))->print($statement);
 ```
@@ -107,6 +137,8 @@ You can build a new table or index statement from parsed parts and print it:
 - Partition definitions, the query of `CREATE TABLE ... SELECT` and the `ALTER TABLE` actions `KeywordAction`, `OrderBy` and those of partitions must also come from the parser.
 - Comments between the parts are not printed.
 
+The printer takes the options from the parsed nodes. It throws `LogicException` when parsers with different options created them. A statement without a parsed part, `printName()` and `printString()` need the options in the printer: `new SqlPrinter(options: $options)`.
+
 The printer throws `LogicException` when it cannot write a node. All other statements, for example `SELECT` and `DELETE`, must come from the parser.
 
 ## Verification
@@ -115,7 +147,7 @@ The server is the reference. The tests send each statement to MySQL with a serve
 
 In the repository:
 
-- [accepted.sql](tests/Data/accepted.sql) and [rejected.sql](tests/Data/rejected.sql): the server and the parser must agree on each statement.
+- [accepted.sql](tests/Data/accepted.sql) and [rejected.sql](tests/Data/rejected.sql): the server and the parser must agree on each statement. The CI does this with the oldest supported version and with the newest 8.0 version. The subdirectories of [tests/Data](tests/Data) have the statements for other values of `sql_mode`.
 - Mutants: the test deletes, duplicates, swaps or replaces one token of each accepted statement. The parser must accept each mutant that the server accepts.
 
 Outside of the repository, we compare the parser with the server on the statements of the MySQL 8.0.40 test suite:
@@ -124,13 +156,13 @@ Outside of the repository, we compare the parser with the server on the statemen
 |---|---|
 | Compared | 174,405 |
 | The server accepts, the parser rejects | 0 |
-| The server rejects, the parser accepts | 213 (0.12 %) |
+| The server rejects, the parser accepts | 206 (0.12 %) |
 
-144 of the 213 statements are of a kind that the parser recognizes by its leading keywords only.
+145 of the 206 statements are of a kind that the parser recognizes by its leading keywords only.
 
 ## Backward compatibility
 
-The public API is the classes with the `@api` tag: `MySqlParser`, `SqlSyntaxException`, `SqlPrinter` and the classes in `Ast`. All other classes can change in any version.
+The public API is the classes with the `@api` tag: `MySqlParser`, `ParserOptions`, `SqlSyntaxException`, `SqlPrinter` and the classes in `Ast`. All other classes can change in any version.
 
 Before version 1.0, a minor version can change the AST.
 
@@ -149,7 +181,7 @@ docker compose up --detach --wait
 composer check:server   # compares the parser with the MySQL server
 ```
 
-`MYSQL_DSN`, `MYSQL_USER` and `MYSQL_PASSWORD` select another server.
+`MYSQL_DSN`, `MYSQL_USER` and `MYSQL_PASSWORD` select another server. `MYSQL_VERSION` selects the image of `docker compose`, for example `MYSQL_VERSION=8.0.34`.
 
 ## License
 

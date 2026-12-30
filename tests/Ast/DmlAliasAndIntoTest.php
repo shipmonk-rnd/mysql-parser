@@ -18,7 +18,7 @@ use ShipMonk\MySqlParser\Ast\Statement\DeleteStatement;
 use ShipMonk\MySqlParser\Ast\Statement\InsertStatement;
 use ShipMonk\MySqlParser\Ast\Statement\SelectStatement;
 use ShipMonk\MySqlParser\Ast\TableName;
-use ShipMonk\MySqlParser\MySqlParser;
+use ShipMonk\MySqlParserTests\TestParser;
 use function array_map;
 
 final class DmlAliasAndIntoTest extends TestCase
@@ -139,7 +139,7 @@ final class DmlAliasAndIntoTest extends TestCase
 
     public function testQueryWithIntoDoesNotReturnRowset(): void
     {
-        $parser = new MySqlParser();
+        $parser = TestParser::create();
 
         self::assertTrue($parser->parseSingleStatement('SELECT a FROM t')->returnsRowset());
         self::assertFalse($parser->parseSingleStatement('SELECT a INTO @x FROM t')->returnsRowset());
@@ -149,7 +149,7 @@ final class DmlAliasAndIntoTest extends TestCase
 
     public function testLockingClauses(): void
     {
-        $statement = (new MySqlParser())->parseSingleStatement('SELECT * FROM t, s.u, v FOR UPDATE OF t, s.u SKIP LOCKED FOR SHARE OF v NOWAIT');
+        $statement = TestParser::create()->parseSingleStatement('SELECT * FROM t, s.u, v FOR UPDATE OF t, s.u SKIP LOCKED FOR SHARE OF v NOWAIT');
         self::assertInstanceOf(SelectStatement::class, $statement);
         self::assertCount(2, $statement->query->locking);
         [$update, $share] = $statement->query->locking;
@@ -162,20 +162,20 @@ final class DmlAliasAndIntoTest extends TestCase
         self::assertSame(LockStrength::Share, $share->strength);
         self::assertSame(LockedRowsAction::Nowait, $share->lockedRows);
 
-        $shareMode = (new MySqlParser())->parseSingleStatement('SELECT * FROM t LOCK IN SHARE MODE')->find(LockingClause::class)[0];
+        $shareMode = TestParser::create()->parseSingleStatement('SELECT * FROM t LOCK IN SHARE MODE')->find(LockingClause::class)[0];
         self::assertSame(LockStrength::Share, $shareMode->strength);
         self::assertSame([], $shareMode->tables);
         self::assertNull($shareMode->lockedRows);
         self::assertSame('LOCK IN SHARE MODE', $shareMode->getSql());
 
-        $wildcard = (new MySqlParser())->parseSingleStatement('SELECT * FROM t FOR UPDATE OF s.t.*, u . *')->find(LockingClause::class)[0];
+        $wildcard = TestParser::create()->parseSingleStatement('SELECT * FROM t FOR UPDATE OF s.t.*, u . *')->find(LockingClause::class)[0];
         self::assertSame(['s.t', 'u'], array_map(static fn (TableName $table): string => $table->getFullName(), $wildcard->tables));
         self::assertSame(['s.t', 'u'], array_map(static fn (TableName $table): string => $table->getSql(), $wildcard->tables));
     }
 
     private static function parseDelete(string $sql): DeleteStatement
     {
-        $statement = (new MySqlParser())->parseSingleStatement($sql);
+        $statement = TestParser::create()->parseSingleStatement($sql);
         self::assertInstanceOf(DeleteStatement::class, $statement);
 
         return $statement;
@@ -183,7 +183,7 @@ final class DmlAliasAndIntoTest extends TestCase
 
     private static function parseInsert(string $sql): InsertStatement
     {
-        $statement = (new MySqlParser())->parseSingleStatement($sql);
+        $statement = TestParser::create()->parseSingleStatement($sql);
         self::assertInstanceOf(InsertStatement::class, $statement);
 
         return $statement;
@@ -191,7 +191,7 @@ final class DmlAliasAndIntoTest extends TestCase
 
     private static function parseInto(string $sql): IntoClause
     {
-        $statement = (new MySqlParser())->parseSingleStatement($sql);
+        $statement = TestParser::create()->parseSingleStatement($sql);
         self::assertInstanceOf(SelectStatement::class, $statement);
         $into = $statement->query->getInto();
         self::assertNotNull($into);

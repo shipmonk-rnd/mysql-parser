@@ -10,7 +10,7 @@ use ShipMonk\MySqlParser\Ast\Expression\Placeholder;
 use ShipMonk\MySqlParser\Ast\Node;
 use ShipMonk\MySqlParser\Ast\Show\ShowStatement;
 use ShipMonk\MySqlParser\Ast\Statement\StatementKind;
-use ShipMonk\MySqlParser\MySqlParser;
+use ShipMonk\MySqlParserTests\TestParser;
 use UnitEnum;
 use function array_filter;
 use function array_map;
@@ -28,7 +28,7 @@ final class ShowTest extends TestCase
         string $expected,
     ): void
     {
-        $statement = (new MySqlParser())->parseSingleStatement($sql);
+        $statement = TestParser::create()->parseSingleStatement($sql);
 
         self::assertInstanceOf(ShowStatement::class, $statement);
         self::assertSame(StatementKind::Show, $statement->kind);
@@ -114,7 +114,7 @@ final class ShowTest extends TestCase
         int $count,
     ): void
     {
-        self::assertCount($count, (new MySqlParser())->parseSingleStatement($sql)->find(Placeholder::class));
+        self::assertCount($count, TestParser::create()->parseSingleStatement($sql)->find(Placeholder::class));
     }
 
     /**

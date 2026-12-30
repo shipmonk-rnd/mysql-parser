@@ -7,6 +7,7 @@ use ShipMonk\MySqlParser\Ast\Node;
 use ShipMonk\MySqlParser\Lexer\Keywords;
 use ShipMonk\MySqlParser\Lexer\Token;
 use ShipMonk\MySqlParser\Lexer\TokenType;
+use ShipMonk\MySqlParser\ParserOptions;
 use ShipMonk\MySqlParser\SqlSyntaxException;
 use function array_column;
 use function count;
@@ -15,6 +16,7 @@ use function in_array;
 use function str_replace;
 use function strcspn;
 use function strlen;
+use function strspn;
 use function substr;
 use function trim;
 
@@ -40,19 +42,24 @@ final class TokenStream
         '_' => '\\_',
     ];
 
+    private const WHITESPACE = " \t\n\r\f\v";
+
     private int $position = 0;
 
     private readonly int $lastIndex;
+
+    public readonly ParserOptions $options;
 
     /**
      * @param list<Token> $tokens the last token is of type End
      */
     public function __construct(
-        public readonly string $source,
+        public readonly SourceText $source,
         private readonly array $tokens,
     )
     {
         $this->lastIndex = count($tokens) - 1;
+        $this->options = $source->options;
     }
 
     public function getPosition(): int
@@ -325,9 +332,25 @@ final class TokenStream
             return true;
         }
 
-        $next = $this->peek($ahead + 1);
+        return !$this->isCallParenthesis($ahead + 1);
+    }
 
-        return !($next->type === TokenType::Symbol && $next->text === '(' && $next->offset === $token->offset + strlen($token->text));
+    /**
+     * Is the token a `(` that makes a function call of the built-in function name before it, see Keywords::isFunctionName().
+     * It follows the name directly. With IGNORE_SPACE, whitespace can be between them, but not a comment.
+     */
+    public function isCallParenthesis(int $ahead): bool
+    {
+        if (!$this->isSymbol('(', $ahead)) {
+            return false;
+        }
+
+        $name = $this->peek($ahead - 1);
+        $nameEnd = $name->offset + strlen($name->text);
+        $gapLength = $this->peek($ahead)->offset - $nameEnd;
+
+        return $gapLength === 0
+            || ($this->options->ignoreSpace && strspn($this->source->text, self::WHITESPACE, $nameEnd, $gapLength) === $gapLength);
     }
 
     private function isDirectlyAfterDot(int $ahead): bool
@@ -382,7 +405,7 @@ final class TokenStream
     public function tryIdentifierOrString(): ?string
     {
         if ($this->tokens[$this->position]->type === TokenType::String) {
-            return self::stringValue($this->next());
+            return $this->stringValue($this->next());
         }
 
         return $this->tryIdentifier();
@@ -445,7 +468,7 @@ final class TokenStream
      */
     public function expectString(string $what = 'string'): string
     {
-        return self::stringValue($this->expectType(TokenType::String, $what));
+        return $this->stringValue($this->expectType(TokenType::String, $what));
     }
 
     /**
@@ -465,7 +488,7 @@ final class TokenStream
 
     public function error(string $problem): SqlSyntaxException
     {
-        return SqlSyntaxException::create($problem, $this->source, $this->tokens[$this->position]->offset);
+        return SqlSyntaxException::create($problem, $this->source->text, $this->tokens[$this->position]->offset);
     }
 
     /**
@@ -538,7 +561,7 @@ final class TokenStream
             return $this->next()->text;
         }
         if ($token->type === TokenType::String) {
-            return self::stringValue($this->next());
+            return $this->stringValue($this->next());
         }
         if ($token->type === TokenType::QuotedIdentifier) {
             return self::identifierName($this->next());
@@ -550,18 +573,24 @@ final class TokenStream
     public static function identifierName(Token $token): string
     {
         if ($token->type === TokenType::QuotedIdentifier) {
-            return str_replace('``', '`', substr($token->text, 1, -1));
+            $quote = $token->text[0];
+
+            return str_replace($quote . $quote, $quote, substr($token->text, 1, -1));
         }
 
         return $token->text;
     }
 
-    public static function stringValue(Token $token): string
+    public function stringValue(Token $token): string
     {
         $text = $token->text;
         $quoteOffset = $text[0] === "'" || $text[0] === '"' ? 0 : 1; // N'string'
         $quote = $text[$quoteOffset];
         $content = substr($text, $quoteOffset + 1, -1);
+        if ($this->options->noBackslashEscapes) {
+            return str_replace($quote . $quote, $quote, $content);
+        }
+
         $length = strlen($content);
         $specialChars = '\\' . $quote;
 

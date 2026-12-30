@@ -1,0 +1,7 @@
+SELECT NOT a BETWEEN b AND c, NOT a IN (1, 2), NOT a = b, NOT a IS NULL, NOT a LIKE b, NOT a REGEXP b FROM t
+;
+SELECT NOT a + b, NOT a ^ b, NOT NOT a = b, NOT a IS TRUE FROM t
+;
+SELECT a = NOT b, a + NOT b, -NOT a, !NOT a, a BETWEEN NOT b AND NOT c, a LIKE NOT b FROM t
+;
+CREATE PROCEDURE p() IF NOT a = b THEN SELECT 1; END IF

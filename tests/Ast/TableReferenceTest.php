@@ -26,7 +26,7 @@ use ShipMonk\MySqlParser\Ast\Statement\DeleteStatement;
 use ShipMonk\MySqlParser\Ast\Statement\InsertStatement;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
 use ShipMonk\MySqlParser\Ast\Statement\UpdateStatement;
-use ShipMonk\MySqlParser\MySqlParser;
+use ShipMonk\MySqlParserTests\TestParser;
 use function array_map;
 
 final class TableReferenceTest extends TestCase
@@ -182,7 +182,7 @@ final class TableReferenceTest extends TestCase
 
     private static function parse(string $sql): Statement
     {
-        return (new MySqlParser())->parseSingleStatement($sql);
+        return TestParser::create()->parseSingleStatement($sql);
     }
 
 }

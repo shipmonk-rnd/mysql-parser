@@ -17,6 +17,7 @@ use ShipMonk\MySqlParser\Ast\Expression\Placeholder;
 use ShipMonk\MySqlParser\Ast\Node;
 use ShipMonk\MySqlParser\Ast\TableName;
 use ShipMonk\MySqlParser\MySqlParser;
+use ShipMonk\MySqlParserTests\TestParser;
 use function array_map;
 use function str_repeat;
 
@@ -25,7 +26,7 @@ final class NodeFindTest extends TestCase
 
     public function testFindsNodesInSourceOrder(): void
     {
-        $statement = (new MySqlParser())->parseSingleStatement(
+        $statement = TestParser::create()->parseSingleStatement(
             'SELECT a, :p1 FROM t WHERE b IN (SELECT c FROM u WHERE d = :p2) AND e = :p3 ORDER BY :p4 LIMIT :p5, :p6',
         );
 
@@ -36,7 +37,7 @@ final class NodeFindTest extends TestCase
 
     public function testFindIncludesTheNodeItself(): void
     {
-        $statement = (new MySqlParser())->parseSingleStatement('SELECT CASE WHEN a THEN (b) END');
+        $statement = TestParser::create()->parseSingleStatement('SELECT CASE WHEN a THEN (b) END');
         $branch = $statement->find(CaseBranch::class)[0];
 
         self::assertSame('WHEN a THEN (b)', $branch->getSql());
@@ -46,7 +47,7 @@ final class NodeFindTest extends TestCase
 
     public function testFindByAbstractClassPutsNodeBeforeNodesBelowIt(): void
     {
-        $statement = (new MySqlParser())->parseSingleStatement('SELECT a + f(b)');
+        $statement = TestParser::create()->parseSingleStatement('SELECT a + f(b)');
 
         self::assertSame(['a + f(b)', 'a', 'f(b)', 'b'], self::getTexts($statement->find(Expression::class)));
     }
@@ -54,7 +55,7 @@ final class NodeFindTest extends TestCase
     #[DataProvider('provideClassesThatAreNotNodes')]
     public function testFindRejectsClassThatIsNotNode(string $class): void
     {
-        $statement = (new MySqlParser())->parseSingleStatement('SELECT a FROM t');
+        $statement = TestParser::create()->parseSingleStatement('SELECT a FROM t');
 
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage("Cannot find {$class}: it is not a node class.");
@@ -74,7 +75,7 @@ final class NodeFindTest extends TestCase
     public function testFindInDeeplyNestedSql(): void
     {
         $depth = 2_000;
-        $statement = (new MySqlParser())->parseSingleStatement('SELECT ' . str_repeat('(', $depth) . '1' . str_repeat(')', $depth));
+        $statement = TestParser::create()->parseSingleStatement('SELECT ' . str_repeat('(', $depth) . '1' . str_repeat(')', $depth));
 
         self::assertCount($depth, $statement->find(Parenthesized::class));
         self::assertCount(1, $statement->find(Literal::class));
@@ -82,7 +83,7 @@ final class NodeFindTest extends TestCase
 
     public function testChildrenFromMoreSourcesKeepOrderOfProperties(): void
     {
-        $parser = new MySqlParser();
+        $parser = TestParser::create();
         $first = $parser->parseSingleStatement('ALTER TABLE t COMMENT = "x", ADD COLUMN a INT');
         $second = $parser->parseSingleStatement('ALTER TABLE t ENGINE = InnoDB');
         self::assertInstanceOf(AlterTableStatement::class, $first);

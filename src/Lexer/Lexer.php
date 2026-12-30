@@ -2,6 +2,7 @@
 
 namespace ShipMonk\MySqlParser\Lexer;
 
+use ShipMonk\MySqlParser\ParserOptions;
 use ShipMonk\MySqlParser\SqlSyntaxException;
 use function array_key_last;
 use function ord;
@@ -14,8 +15,8 @@ use function strtoupper;
 use function substr;
 
 /**
- * Splits MySQL 8.0 source text to tokens. It follows the server lexer with the default sql_mode:
- * double quotes delimit strings, backslash is the escape character and || is a logical OR.
+ * Splits MySQL 8.0 source text to tokens. It follows the server lexer with the version and the sql_mode of the options:
+ * they decide if a version comment is read, if double quotes delimit strings and if backslash is an escape character.
  *
  * Client-side extensions: `?` and `:name` placeholders are accepted everywhere a literal can be.
  *
@@ -23,11 +24,6 @@ use function substr;
  */
 final class Lexer
 {
-
-    /**
-     * Version of the server as five digits, as the version comments give it
-     */
-    public const SERVER_VERSION = '80040';
 
     private const IDENTIFIER_CHARS = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_$'
         . "\x80\x81\x82\x83\x84\x85\x86\x87\x88\x89\x8a\x8b\x8c\x8d\x8e\x8f\x90\x91\x92\x93\x94\x95\x96\x97\x98\x99\x9a\x9b\x9c\x9d\x9e\x9f"
@@ -111,6 +107,12 @@ final class Lexer
         'DELETE' => true,
     ];
 
+    public function __construct(
+        private readonly ParserOptions $options,
+    )
+    {
+    }
+
     /**
      * @param bool $isFragment the text is a part of a statement, thus a version comment can be open at its end
      * @return list<Token> the last token is always of type End
@@ -127,6 +129,9 @@ final class Lexer
         $position = 0;
         $inExecutableComment = false;
         $previous = null;
+        $serverVersionId = $this->options->getServerVersionId();
+        $ansiQuotes = $this->options->ansiQuotes;
+        $backslashEscapes = !$this->options->noBackslashEscapes;
 
         while ($position < $length) {
             $char = $sql[$position];
@@ -153,7 +158,7 @@ final class Lexer
                     $position += 3;
                     // MySQL 8.0 reads a version of exactly 5 digits; a sixth digit is a part of the SQL text
                     if (strspn($sql, self::DIGITS, $position, 5) === 5) {
-                        if (substr($sql, $position, 5) > self::SERVER_VERSION) {
+                        if ((int) substr($sql, $position, 5) > $serverVersionId) {
                             $position = $this->skipNestedBlockComment($sql, $position, $length);
                             continue;
                         }
@@ -183,16 +188,10 @@ final class Lexer
 
             $start = $position;
 
-            if ($char === "'" || $char === '"') {
-                $position = $this->skipQuoted($sql, $position, $length, $char, backslashEscapes: true, what: 'string');
-                $previous = new Token(TokenType::String, substr($sql, $start, $position - $start), '', $start);
-                $tokens[] = $previous;
-                continue;
-            }
-
-            if ($char === '`') {
-                $position = $this->skipQuoted($sql, $position, $length, '`', backslashEscapes: false, what: 'quoted identifier');
-                $previous = new Token(TokenType::QuotedIdentifier, substr($sql, $start, $position - $start), '', $start);
+            if ($char === "'" || $char === '"' || $char === '`') {
+                $isIdentifier = $char === '`' || ($char === '"' && $ansiQuotes);
+                $position = $this->skipQuoted($sql, $position, $length, $char, $backslashEscapes && !$isIdentifier, what: $isIdentifier ? 'quoted identifier' : 'string');
+                $previous = new Token($isIdentifier ? TokenType::QuotedIdentifier : TokenType::String, substr($sql, $start, $position - $start), '', $start);
                 $tokens[] = $previous;
                 continue;
             }
@@ -232,7 +231,9 @@ final class Lexer
 
             if ($char === ':' && $position + 1 < $length && preg_match('~\G:[a-zA-Z_][a-zA-Z0-9_]*~', $sql, $match, 0, $position) === 1) {
                 // `label:BEGIN` is a label of a stored program and `a::b` is not MySQL
-                $isAfterName = $position > 0 && ($sql[$position - 1] === ':' || $sql[$position - 1] === '`' || strpos(self::IDENTIFIER_CHARS, $sql[$position - 1]) !== false);
+                $before = $position > 0 ? $sql[$position - 1] : '';
+                $isAfterName = $before !== ''
+                    && ($before === ':' || $before === '`' || ($before === '"' && $ansiQuotes) || strpos(self::IDENTIFIER_CHARS, $before) !== false);
                 if (!$isAfterName) {
                     $previous = new Token(TokenType::Placeholder, $match[0], '', $start);
                     $tokens[] = $previous;
@@ -279,7 +280,7 @@ final class Lexer
                         if ($prefix === 'x' || $prefix === 'X' || $prefix === 'b' || $prefix === 'B' || $prefix === 'n' || $prefix === 'N') {
                             // a hexadecimal or bit string ends at the next quote: it has no escapes and no doubled quotes
                             $position = $prefix === 'n' || $prefix === 'N'
-                                ? $this->skipQuoted($sql, $position + 1, $length, "'", backslashEscapes: true, what: 'string')
+                                ? $this->skipQuoted($sql, $position + 1, $length, "'", $backslashEscapes, what: 'string')
                                 : $this->skipToQuote($sql, $position + 1);
                             $text = substr($sql, $start, $position - $start);
                             $type = match ($prefix) {

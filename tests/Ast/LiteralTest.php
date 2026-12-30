@@ -6,7 +6,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ShipMonk\MySqlParser\Ast\Expression\Literal;
 use ShipMonk\MySqlParser\Ast\Expression\LiteralType;
-use ShipMonk\MySqlParser\MySqlParser;
+use ShipMonk\MySqlParserTests\TestParser;
 
 final class LiteralTest extends TestCase
 {
@@ -19,7 +19,7 @@ final class LiteralTest extends TestCase
         ?string $charset,
     ): void
     {
-        $parser = new MySqlParser();
+        $parser = TestParser::create();
         $statements = [
             $parser->parseSingleStatement("SELECT {$sql}"),
             $parser->parseSingleStatement("CREATE TABLE t (a INT DEFAULT {$sql})"), // the grammar of a default value is a separate one
