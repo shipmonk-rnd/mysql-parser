@@ -102,6 +102,7 @@ use function array_map;
 use function array_pop;
 use function assert;
 use function implode;
+use function preg_match;
 use function strtoupper;
 
 /**
@@ -1110,20 +1111,17 @@ final class TableDdlParser
 
             case 'AUTOEXTEND_SIZE':
                 $tokens->trySymbol('=');
-                $size = $tokens->peek();
-                if ($size->type === TokenType::Word && !$tokens->isIdentifier()) {
-                    throw $tokens->error('expected size');
+                $position = $tokens->getPosition();
+                $size = $tokens->tryIdentifier();
+                if ($size === null) {
+                    return $tokens->locate(new TableOption($name, $this->parseInteger(), TableOptionValueKind::Number, []), $start);
                 }
-                if ($size->type === TokenType::Word) {
-                    $tokens->next();
-
-                    return $tokens->locate(new TableOption($name, $size->text, TableOptionValueKind::Number, []), $start);
-                }
-                if ($size->type === TokenType::QuotedIdentifier) {
-                    return $tokens->locate(new TableOption($name, $tokens->expectIdentifier('size'), TableOptionValueKind::Name, []), $start);
+                if (preg_match('~^\d+[KMG]$~Di', $size) !== 1) {
+                    $tokens->rewind($position);
+                    throw $tokens->error('expected size, a number or a number with K, M or G');
                 }
 
-                return $tokens->locate(new TableOption($name, $this->parseNumber(), TableOptionValueKind::Number, []), $start);
+                return $tokens->locate(new TableOption($name, $size, TableOptionValueKind::Number, []), $start);
 
             default:
                 throw new LogicException("Unknown table option {$name}");
