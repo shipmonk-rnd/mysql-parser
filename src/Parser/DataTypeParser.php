@@ -209,6 +209,11 @@ final class DataTypeParser
                     if ($value->type !== TokenType::String && $value->type !== TokenType::HexLiteral && $value->type !== TokenType::BitLiteral) {
                         throw $tokens->error('expected string');
                     }
+                    if ($value->type === TokenType::String && $tokens->isType(TokenType::String, 1)) {
+                        // parseLiteral() joins 'a' 'b', but the server grammar has a single string here
+                        $tokens->next();
+                        throw $tokens->error("expected ',' or ')'");
+                    }
                     $values[] = $this->session->expressions->parseLiteral();
                 } while ($tokens->trySymbol(','));
                 $tokens->expectSymbol(')');

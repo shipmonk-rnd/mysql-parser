@@ -47,6 +47,7 @@ use ShipMonk\MySqlParser\Ast\Ddl\AlterTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CheckDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\ColumnDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\ColumnFormat;
+use ShipMonk\MySqlParser\Ast\Ddl\ColumnNullability;
 use ShipMonk\MySqlParser\Ast\Ddl\ColumnStorage;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateIndexStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\CreateTableAsQuery;
@@ -63,6 +64,7 @@ use ShipMonk\MySqlParser\Ast\Ddl\IndexDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexKind;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexPart;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexType;
+use ShipMonk\MySqlParser\Ast\Ddl\KeyColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\Partition\HashPartitioning;
 use ShipMonk\MySqlParser\Ast\Ddl\Partition\KeyPartitioning;
 use ShipMonk\MySqlParser\Ast\Ddl\Partition\ListPartitioning;
@@ -85,20 +87,24 @@ use ShipMonk\MySqlParser\Ast\Ddl\TableOptionValueKind;
 use ShipMonk\MySqlParser\Ast\Ddl\TableRename;
 use ShipMonk\MySqlParser\Ast\Ddl\TruncateTableStatement;
 use ShipMonk\MySqlParser\Ast\Expression\Expression;
+use ShipMonk\MySqlParser\Ast\Expression\Literal;
+use ShipMonk\MySqlParser\Ast\Expression\LiteralType;
 use ShipMonk\MySqlParser\Ast\Expression\MaxValueKeyword;
 use ShipMonk\MySqlParser\Ast\Expression\Parenthesized;
 use ShipMonk\MySqlParser\Ast\Expression\Subquery;
 use ShipMonk\MySqlParser\Ast\Node;
 use ShipMonk\MySqlParser\Ast\Query\OrderByItem;
 use ShipMonk\MySqlParser\Ast\Query\SortDirection;
-use ShipMonk\MySqlParser\Ast\TableName;
 use ShipMonk\MySqlParser\Lexer\TokenType;
 use ShipMonk\MySqlParser\SqlSyntaxException;
 use function array_column;
-use function array_map;
+use function array_filter;
 use function array_pop;
+use function array_reverse;
+use function array_values;
 use function assert;
 use function implode;
+use function preg_match;
 use function strtoupper;
 
 /**
@@ -328,7 +334,7 @@ final class TableDdlParser
             return $this->parseTableConstraint();
         }
 
-        return $this->parseColumnDefinition();
+        return $this->parseColumnDefinition(referenceAllowed: true);
     }
 
     /**
@@ -350,12 +356,14 @@ final class TableDdlParser
             $columns = [];
             $tokens->expectSymbol('(');
             do {
-                $columns[] = $tokens->expectIdentifier('column name');
+                $columnStart = $tokens->getPosition();
+                $column = $tokens->expectIdentifier('column name');
+                $length = null;
                 if ($tokens->trySymbol('(')) {
-                    $tokens->expectUnsignedInteger('length');
+                    $length = $tokens->expectUnsignedInteger('length');
                     $tokens->expectSymbol(')');
                 }
-                $tokens->tryAnyKeyword('ASC', 'DESC');
+                $columns[] = $tokens->locate(new KeyColumn($column, $length, $tokens->tryKeywordOf(SortDirection::class)), $columnStart);
             } while ($tokens->trySymbol(','));
             $tokens->expectSymbol(')');
             $reference = $this->parseReference();
@@ -610,11 +618,13 @@ final class TableDdlParser
     }
 
     /**
-     * column_def: `name type [attributes]`
+     * column_def: `name type [attributes] [REFERENCES ...]`
+     *
+     * @param bool $referenceAllowed CHANGE COLUMN and MODIFY COLUMN have no REFERENCES clause
      *
      * @throws SqlSyntaxException
      */
-    public function parseColumnDefinition(): ColumnDefinition
+    private function parseColumnDefinition(bool $referenceAllowed): ColumnDefinition
     {
         $tokens = $this->tokens;
         $expressions = $this->session->expressions;
@@ -624,8 +634,8 @@ final class TableDdlParser
         $name = $tokens->expectIdentifier('column name');
         $type = $dataTypes->parseDataType();
 
-        $nullable = null;
-        $default = null;
+        $nullability = null;
+        $defaults = [];
         $onUpdate = null;
         $autoIncrement = false;
         $serialDefaultValue = false;
@@ -675,13 +685,13 @@ final class TableDdlParser
             switch ($keyword) {
                 case 'NULL':
                     $tokens->next();
-                    $nullable = true;
+                    $nullability = ColumnNullability::Null;
                     continue 2;
 
                 case 'NOT':
                     if ($tokens->isKeyword('NULL', 1)) {
                         $tokens->skip(2);
-                        $nullable = false;
+                        $nullability = $nullability === null || $nullability === ColumnNullability::NotNull ? ColumnNullability::NotNull : ColumnNullability::OverriddenNull;
                         continue 2;
                     }
                     if ($tokens->isKeyword('SECONDARY', 1)) {
@@ -709,7 +719,7 @@ final class TableDdlParser
 
                 case 'DEFAULT':
                     $tokens->next();
-                    $default = $this->parseDefaultValue();
+                    $defaults[] = $this->parseDefaultValue();
                     continue 2;
 
                 case 'ON':
@@ -723,12 +733,14 @@ final class TableDdlParser
                 case 'AUTO_INCREMENT':
                     $tokens->next();
                     $autoIncrement = true;
+                    $nullability = $nullability === ColumnNullability::Null ? ColumnNullability::OverriddenNull : $nullability;
                     continue 2;
 
                 case 'SERIAL':
                     $tokens->next();
                     $tokens->expectKeywords('DEFAULT', 'VALUE');
                     $serialDefaultValue = true;
+                    $nullability = $nullability === ColumnNullability::Null ? ColumnNullability::OverriddenNull : $nullability;
                     continue 2;
 
                 case 'PRIMARY':
@@ -754,6 +766,9 @@ final class TableDdlParser
                     continue 2;
 
                 case 'COLLATE':
+                    if ($collation !== null) {
+                        throw $tokens->error('a column has only one COLLATE clause');
+                    }
                     $tokens->next();
                     $collation = $dataTypes->parseCollationName();
                     continue 2;
@@ -808,14 +823,17 @@ final class TableDdlParser
             }
         }
 
-        $reference = $tokens->isKeyword('REFERENCES') ? $this->parseReference() : null;
+        $reference = $referenceAllowed && $tokens->isKeyword('REFERENCES') ? $this->parseReference() : null;
+
+        $default = $this->findEffectiveDefault($defaults);
 
         return $tokens->locate(
             new ColumnDefinition(
                 $name,
                 $type,
-                $nullable,
+                $nullability,
                 $default,
+                array_values(array_filter($defaults, static fn (Expression $value): bool => $value !== $default)),
                 $onUpdate,
                 $autoIncrement,
                 $serialDefaultValue,
@@ -836,6 +854,27 @@ final class TableDdlParser
             ),
             $start,
         );
+    }
+
+    /**
+     * The last value wins, but DEFAULT NULL does not override an expression
+     *
+     * @param list<Expression> $defaults
+     */
+    private function findEffectiveDefault(array $defaults): ?Expression
+    {
+        $last = array_pop($defaults);
+        if (!$last instanceof Literal || $last->type !== LiteralType::Null) {
+            return $last;
+        }
+
+        foreach (array_reverse($defaults) as $value) {
+            if ($value instanceof Parenthesized) {
+                return $value;
+            }
+        }
+
+        return $last;
     }
 
     private function withEnforcement(
@@ -1040,9 +1079,8 @@ final class TableDdlParser
                     } while ($tokens->trySymbol(','));
                 }
                 $tokens->expectSymbol(')');
-                $tableNames = array_map(static fn (TableName $table): string => $table->getFullName(), $tables);
 
-                return $tokens->locate(new TableOption($name, implode(', ', $tableNames), TableOptionValueKind::TableList, $tables), $start);
+                return $tokens->locate(new TableOption($name, '', TableOptionValueKind::TableList, $tables), $start);
 
             case 'DEFAULT':
             case 'CHARSET':
@@ -1084,17 +1122,19 @@ final class TableDdlParser
 
             case 'AUTOEXTEND_SIZE':
                 $tokens->trySymbol('=');
-                $size = $tokens->peek();
-                if ($size->type === TokenType::Word && !$tokens->isIdentifier()) {
-                    throw $tokens->error('expected size');
+                $position = $tokens->getPosition();
+                $size = $tokens->tryIdentifier();
+                if ($size === null) {
+                    return $tokens->locate(new TableOption($name, $this->parseInteger(), TableOptionValueKind::Number, []), $start);
                 }
-                if ($size->type === TokenType::Word) {
-                    $tokens->next();
-
-                    return $tokens->locate(new TableOption($name, $size->text, TableOptionValueKind::Number, []), $start);
+                // the server also reads a size without digits as zero, and spaces and a sign before the digits in a quoted name
+                if (preg_match('~^(?:[ \t]*(?:\+?\d+|-0+))?[KMG]$~Di', $size) !== 1) {
+                    $tokens->rewind($position);
+                    throw $tokens->error('expected size, a number or a number with K, M or G');
                 }
+                $kind = preg_match('~^\d*[KMG]$~Di', $size) === 1 ? TableOptionValueKind::Number : TableOptionValueKind::Name;
 
-                return $tokens->locate(new TableOption($name, $this->parseNumber(), TableOptionValueKind::Number, []), $start);
+                return $tokens->locate(new TableOption($name, $size, $kind, []), $start);
 
             default:
                 throw new LogicException("Unknown table option {$name}");
@@ -1556,7 +1596,7 @@ final class TableDdlParser
                 }
 
                 $tokens->tryKeyword('COLUMN');
-                $column = $this->parseColumnDefinition();
+                $column = $this->parseColumnDefinition(referenceAllowed: true);
 
                 return $tokens->locate(new AddColumn($column, $this->tryColumnPosition()), $start);
 
@@ -1564,14 +1604,14 @@ final class TableDdlParser
                 $tokens->next();
                 $tokens->tryKeyword('COLUMN');
                 $oldName = $tokens->expectIdentifier('column name');
-                $column = $this->parseColumnDefinition();
+                $column = $this->parseColumnDefinition(referenceAllowed: false);
 
                 return $tokens->locate(new ChangeColumn($oldName, $column, $this->tryColumnPosition()), $start);
 
             case 'MODIFY':
                 $tokens->next();
                 $tokens->tryKeyword('COLUMN');
-                $column = $this->parseColumnDefinition();
+                $column = $this->parseColumnDefinition(referenceAllowed: false);
 
                 return $tokens->locate(new ModifyColumn($column, $this->tryColumnPosition()), $start);
 

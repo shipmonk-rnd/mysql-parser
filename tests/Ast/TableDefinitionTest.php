@@ -22,6 +22,7 @@ use ShipMonk\MySqlParser\Ast\Ddl\IndexDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexKind;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexPart;
 use ShipMonk\MySqlParser\Ast\Ddl\IndexType;
+use ShipMonk\MySqlParser\Ast\Ddl\KeyColumn;
 use ShipMonk\MySqlParser\Ast\Ddl\ReferenceDefinition;
 use ShipMonk\MySqlParser\Ast\Ddl\TableCreationStatement;
 use ShipMonk\MySqlParser\Ast\Expression\Literal;
@@ -220,7 +221,7 @@ final class TableDefinitionTest extends TestCase
                 self::createColumn('a', null),
                 self::createColumn('b', new GeneratedColumn($parsed->generated->expression, GeneratedColumnStorage::Virtual)),
                 new IndexDefinition(IndexKind::Unique, 'c', null, [new IndexPart('a', null, null, null)], IndexType::Hash, null, null, null, null, null, null),
-                new ForeignKeyDefinition(null, 'f', ['a'], new ReferenceDefinition(new TableName(null, 'u'), ['id'], null, null, null)),
+                new ForeignKeyDefinition(null, 'f', [new KeyColumn('a', null, null)], new ReferenceDefinition(new TableName(null, 'u'), ['id'], null, null, null)),
                 new CheckDefinition('d', $one, enforced: false),
                 new CheckDefinition(null, $one, enforced: null),
             ],
@@ -266,8 +267,9 @@ final class TableDefinitionTest extends TestCase
         return new ColumnDefinition(
             $name,
             new DataType('INT', [], [], [], null),
-            nullable: null,
+            nullability: null,
             default: null,
+            overriddenDefaults: [],
             onUpdate: null,
             autoIncrement: false,
             serialDefaultValue: false,

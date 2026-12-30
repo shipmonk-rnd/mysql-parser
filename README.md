@@ -127,6 +127,7 @@ CREATE TABLE book (
 ```
 
 - Table and index statements are written from their structure. `KEY` is printed as `INDEX`, and `CONSTRAINT` without a name is left out.
+- `CREATE TABLE ... SELECT` takes the name of a column without an alias from the text of its expression. The printer writes one space for each run of whitespace, also in that expression, thus the name can change.
 - `SELECT` and `INSERT ... SELECT` keep their text, and each clause starts on a new line.
 - All other statements keep their text on one line.
 - A statement with a comment keeps its text, thus no comment is lost.
@@ -148,6 +149,7 @@ The server is the reference. The tests send each statement to MySQL with a serve
 In the repository:
 
 - [accepted.sql](tests/Data/accepted.sql) and [rejected.sql](tests/Data/rejected.sql): the server and the parser must agree on each statement. The CI does this with the oldest supported version and with the newest 8.0 version. The subdirectories of [tests/Data](tests/Data) have the statements for other values of `sql_mode`.
+- Printed definitions: the test runs the original text and the printed text of each table and index definition. Both must give the same tables, or the same error.
 - Mutants: the test deletes, duplicates, swaps or replaces one token of each accepted statement. The parser must accept each mutant that the server accepts.
 
 Outside of the repository, we compare the parser with the server on the statements of the MySQL 8.0.40 test suite:
@@ -156,9 +158,9 @@ Outside of the repository, we compare the parser with the server on the statemen
 |---|---|
 | Compared | 174,405 |
 | The server accepts, the parser rejects | 0 |
-| The server rejects, the parser accepts | 206 (0.12 %) |
+| The server rejects, the parser accepts | 201 (0.12 %) |
 
-145 of the 206 statements are of a kind that the parser recognizes by its leading keywords only.
+145 of the 201 statements are of a kind that the parser recognizes by its leading keywords only.
 
 ## Backward compatibility
 
