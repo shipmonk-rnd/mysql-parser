@@ -2,9 +2,9 @@
 
 namespace ShipMonk\MySqlParserTests\Ast;
 
-use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ShipMonk\MySqlParser\Ast\Expression\Identifier;
+use ShipMonk\MySqlParser\Ast\Expression\Placeholder;
 use ShipMonk\MySqlParser\Ast\Node;
 use ShipMonk\MySqlParser\Ast\Statement\DiagnosticsArea;
 use ShipMonk\MySqlParser\Ast\Statement\GetDiagnosticsStatement;
@@ -33,6 +33,7 @@ use ShipMonk\MySqlParser\Ast\StoredProgram\RepeatStatement;
 use ShipMonk\MySqlParser\Ast\StoredProgram\SqlStateCondition;
 use ShipMonk\MySqlParser\Ast\StoredProgram\VariableDeclaration;
 use ShipMonk\MySqlParser\Ast\StoredProgram\WhileStatement;
+use ShipMonk\MySqlParser\SqlSyntaxException;
 use ShipMonk\MySqlParserTests\TestParser;
 use function array_map;
 use function get_object_vars;
@@ -117,10 +118,39 @@ final class StoredProgramTest extends TestCase
         // these are not in accepted.sql: PDO changes `:LOOP` to `?` before it sends the statement to the server
         yield ['l :LOOP DO 1; END LOOP', 'l: LOOP DO 1; END LOOP'];
         yield ['`l` :begin END l', 'l: BEGIN END'];
+        yield ['l :WHILE`a` DO DO 1; END WHILE', 'l: WHILE a DO DO 1; END WHILE'];
         yield ['FETCH NEXT FROM c INTO v', 'FETCH c INTO v'];
         yield ['FETCH FROM c INTO v', 'FETCH c INTO v'];
         yield ["SIGNAL SQLSTATE VALUE '45000'", "SIGNAL SQLSTATE '45000'"];
         yield ['GET CURRENT DIAGNOSTICS @a = NUMBER', 'GET DIAGNOSTICS @a = NUMBER'];
+    }
+
+    /**
+     * These are not in rejected.sql: PDO changes `:LOOP` to `?` before it sends the statement to the server.
+     */
+    #[DataProvider('provideInvalidLabelsWithSpace')]
+    public function testLabelWithSpaceBeforeColonIsRejected(string $body): void
+    {
+        $this->expectException(SqlSyntaxException::class);
+
+        self::parseBody($body);
+    }
+
+    /**
+     * @return iterable<array{string}>
+     */
+    public static function provideInvalidLabelsWithSpace(): iterable
+    {
+        yield ['xa :BEGIN END'];
+        yield ['BEGIN xa :LOOP DO 1; END LOOP; END'];
+        yield ['l :IF 1 THEN DO 1; END IF'];
+        yield ['l :WHILEé DO DO 1; END WHILE'];
+        yield ['l :WHILE$ok DO DO 1; END WHILE'];
+    }
+
+    public function testPlaceholderWithNameOfKeyword(): void
+    {
+        self::assertSame([':begin'], self::getTexts(self::parseBody('DO :begin')->find(Placeholder::class)));
     }
 
     public function testBranchesHoldTheirStatements(): void

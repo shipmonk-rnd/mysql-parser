@@ -155,17 +155,16 @@ final class CompoundStatementParser
         $keyword = $token->upper;
 
         $label = null;
-        if ($this->isLabel() && $tokens->isSymbol(':', 1)) {
-            $label = TokenStream::identifierName($token);
-            $tokens->skip(2);
+        if ($tokens->isIdentifier() && $tokens->isSymbol(':', 1)) {
+            $label = $this->expectLabel();
+            $tokens->next();
             $token = $tokens->peek();
             $keyword = $token->upper;
             if ($token->type !== TokenType::Word || !isset(self::LABELED_STATEMENTS[$keyword])) {
                 throw $tokens->error('expected BEGIN, LOOP, REPEAT or WHILE after the label');
             }
-        } elseif ($this->isLabel() && $this->isLabeledKeywordAfterColon()) {
-            $label = TokenStream::identifierName($token);
-            $tokens->next();
+        } elseif ($tokens->isIdentifier() && !$tokens->isKeyword('DO') && $this->isLabeledKeywordAfterColon()) {
+            $label = $this->expectLabel();
             $keyword = strtoupper(substr($tokens->peek()->text, 1));
         } elseif ($token->type !== TokenType::Word) {
             return $this->session->statements->parseStatement();
@@ -309,12 +308,16 @@ final class CompoundStatementParser
 
     /**
      * In `label :LOOP`, the lexer reads `:LOOP` as a named placeholder.
+     * The name of a placeholder ends before `$` and `é`, but a keyword does not: `:LOOPé` is not LOOP.
      */
     private function isLabeledKeywordAfterColon(): bool
     {
         $token = $this->tokens->peek(1);
+        $next = $this->tokens->peek(2);
 
-        return $token->type === TokenType::Placeholder && isset(self::LABELED_STATEMENTS[strtoupper(substr($token->text, 1))]);
+        return $token->type === TokenType::Placeholder
+            && isset(self::LABELED_STATEMENTS[strtoupper(substr($token->text, 1))])
+            && ($next->type !== TokenType::Word || $next->offset > $token->offset + strlen($token->text));
     }
 
     /**
