@@ -102,6 +102,8 @@ A space before `(` or a schema gives a `PlainFunctionCall`, also for `COUNT (a)`
 
 `MATCH ... AGAINST` is a `MatchAgainst`, not a call. `a AT TIME ZONE ...` in `CAST` and an aliased argument of a loadable function are not calls either.
 
-Forms with the same meaning have the same AST. These words are left out: `ALL` in an aggregate, `INTEGER` after `SIGNED` and `UNSIGNED`, `INTERVAL` after `AT TIME ZONE`, `FROM` and `FOR` in `SUBSTRING`, `IN` in `POSITION`. `GET_FORMAT(TIMESTAMP, ...)` is the same as `GET_FORMAT(DATETIME, ...)`. `getSql()` has the exact text.
+Forms with the same meaning have the same AST. The tree does not hold the ODBC escape `{OJ ...}` of a join: `a LEFT JOIN {OJ b JOIN c} ON 1` is a `JoinedTable` whose `$right` is the `JoinedTable` of `b JOIN c`. Text that you write from the tree needs parentheses there.
+
+These words in function calls are left out: `ALL` in an aggregate, `INTEGER` after `SIGNED` and `UNSIGNED`, `INTERVAL` after `AT TIME ZONE`, `FROM` and `FOR` in `SUBSTRING`, `IN` in `POSITION`. `GET_FORMAT(TIMESTAMP, ...)` is the same as `GET_FORMAT(DATETIME, ...)`. `getSql()` has the exact text.
 
 `DataType` is the type of a column and also the target type of `CAST` and `JSON_VALUE`. Thus `find(DataType::class)` in a table definition also returns the types of casts in its expressions. Read `ColumnDefinition::$type` for the types of the columns only.

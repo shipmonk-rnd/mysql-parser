@@ -1303,6 +1303,8 @@ SELECT ADDDATE(a, INTERVAL(1, 2) + 1), a + INTERVAL(1, 2) COLLATE utf8mb4_bin
 ;
 SELECT INTERVAL(1, 2) DAY
 ;
+SELECT * FROM ({OJ a} JOIN {OJ b}), ({OJ c}, d), {OJ {OJ e} JOIN f}, {OJ g JOIN {OJ h}}, {OJ (SELECT 1) i}, {OJ (j)}
+;
 CREATE USER u IDENTIFIED WITH 'rollup' BY 'a', v IDENTIFIED WITH `rollup`
 ;
 SELECT a, st_collect(b) FROM (SELECT 1, 2) st_collect(a, b) GROUP BY a

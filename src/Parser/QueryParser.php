@@ -90,6 +90,13 @@ final class QueryParser
      */
     private array $queryExpressionResults = [];
 
+    /**
+     * Escapes `{OJ table_reference}` by the end offset of the table reference in them: start and end offset of the escape
+     *
+     * @var array<int, array{int, int}>
+     */
+    private array $joinEscapes = [];
+
     public function __construct(
         private readonly ParserSession $session,
     )
@@ -1004,9 +1011,17 @@ final class QueryParser
             return $this->parseTableFactor();
         }
 
+        $startOffset = $tokens->peek()->offset;
         $tokens->skip(2);
+        $contentOffset = $tokens->peek()->offset;
         $reference = $this->parseTableReference();
+        if ($reference->getStartOffset() !== $contentOffset) {
+            // the tree does not hold an escape, thus the node of a single one starts after its first token
+            throw $tokens->error('expected a join after the escape');
+        }
+        $endOffset = $tokens->peek()->offset + 1;
         $tokens->expectSymbol('}');
+        $this->joinEscapes[$reference->getEndOffset()] = [$startOffset, $endOffset];
 
         return $reference;
     }
@@ -1103,7 +1118,10 @@ final class QueryParser
             : new JoinedTable($left, $type, $right, on: null, using: []);
 
         $this->tokens->locate($joined, $start);
-        $joined->setSource($this->tokens->source, $joined->getStartOffset(), $right->getEndOffset());
+        $startOffset = $joined->getStartOffset();
+        $escape = $this->joinEscapes[$right->getEndOffset()] ?? null;
+        $endOffset = $escape !== null && $escape[0] >= $startOffset ? $escape[1] : $right->getEndOffset();
+        $joined->setSource($this->tokens->source, $startOffset, $endOffset);
 
         return $joined;
     }
@@ -1123,8 +1141,10 @@ final class QueryParser
             }
 
             $tokens->expectSymbol('(');
+            $contentOffset = $tokens->peek()->offset;
             $references = $this->parseTableReferenceList();
-            if (count($references) === 1 && ($references[0] instanceof DerivedTable || $references[0] instanceof JsonTable)) {
+            $isEscape = $references[0]->getStartOffset() !== $contentOffset;
+            if (count($references) === 1 && ($isEscape || $references[0] instanceof DerivedTable || $references[0] instanceof JsonTable)) {
                 // the grammar allows only a named table, a join or a list in parentheses
                 throw $tokens->error('expected a join or another table');
             }
