@@ -719,13 +719,13 @@ final class TableDdlParser
 
                 case 'DEFAULT':
                     $tokens->next();
-                    $default = $this->parseDefaultValue();
-                    if ($default instanceof Parenthesized) {
-                        $defaultExpression = $default;
-                    } elseif ($defaultExpression !== null && $default instanceof Literal && $default->type === LiteralType::Null) {
-                        // DEFAULT NULL does not remove an expression, but it removes a literal
-                        $default = $defaultExpression;
+                    $value = $this->parseDefaultValue();
+                    if ($value instanceof Parenthesized) {
+                        $defaultExpression = $value;
                     }
+                    // DEFAULT NULL removes a literal, but it does not remove an expression
+                    $isNull = $value instanceof Literal && $value->type === LiteralType::Null;
+                    $default = $isNull && $defaultExpression !== null ? $defaultExpression : $value;
                     continue 2;
 
                 case 'ON':
