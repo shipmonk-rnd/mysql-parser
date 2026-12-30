@@ -1119,6 +1119,9 @@ final class TableDdlParser
 
                     return $tokens->locate(new TableOption($name, $size->text, TableOptionValueKind::Number, []), $start);
                 }
+                if ($size->type === TokenType::QuotedIdentifier) {
+                    return $tokens->locate(new TableOption($name, $tokens->expectIdentifier('size'), TableOptionValueKind::Name, []), $start);
+                }
 
                 return $tokens->locate(new TableOption($name, $this->parseNumber(), TableOptionValueKind::Number, []), $start);
 
