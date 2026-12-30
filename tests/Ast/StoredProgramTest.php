@@ -4,13 +4,17 @@ namespace ShipMonk\MySqlParserTests\Ast;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use ReflectionClass;
 use ShipMonk\MySqlParser\Ast\Expression\Identifier;
 use ShipMonk\MySqlParser\Ast\Expression\Placeholder;
 use ShipMonk\MySqlParser\Ast\Node;
 use ShipMonk\MySqlParser\Ast\Statement\DiagnosticsArea;
+use ShipMonk\MySqlParser\Ast\Statement\DiagnosticsAssignment;
 use ShipMonk\MySqlParser\Ast\Statement\GetConditionInformationStatement;
+use ShipMonk\MySqlParser\Ast\Statement\GetDiagnosticsStatement;
 use ShipMonk\MySqlParser\Ast\Statement\GetStatementInformationStatement;
 use ShipMonk\MySqlParser\Ast\Statement\ResignalStatement;
+use ShipMonk\MySqlParser\Ast\Statement\SignalAssignment;
 use ShipMonk\MySqlParser\Ast\Statement\SignalStatement;
 use ShipMonk\MySqlParser\Ast\Statement\Statement;
 use ShipMonk\MySqlParser\Ast\StoredProgram\BlockStatement;
@@ -37,13 +41,148 @@ use ShipMonk\MySqlParser\Ast\StoredProgram\VariableDeclaration;
 use ShipMonk\MySqlParser\Ast\StoredProgram\WhileStatement;
 use ShipMonk\MySqlParser\SqlSyntaxException;
 use ShipMonk\MySqlParserTests\TestParser;
+use UnitEnum;
 use function array_map;
 use function get_object_vars;
+use function implode;
 use function is_array;
+use function is_string;
+use function json_encode;
 use function str_repeat;
+use const JSON_THROW_ON_ERROR;
 
 final class StoredProgramTest extends TestCase
 {
+
+    #[DataProvider('provideTrees')]
+    public function testTree(
+        string $body,
+        string $tree,
+    ): void
+    {
+        $statement = self::parseBody($body);
+
+        self::assertSame($tree, self::print($statement));
+
+        foreach ($statement->find(Node::class) as $node) {
+            $previousEnd = $node->getStartOffset();
+            foreach ($node->getChildren() as $child) {
+                self::assertGreaterThanOrEqual($previousEnd, $child->getStartOffset(), $child->getSql());
+                $previousEnd = $child->getEndOffset();
+            }
+        }
+    }
+
+    /**
+     * @return iterable<array{string, string}>
+     */
+    public static function provideTrees(): iterable
+    {
+        yield [
+            'IF a THEN DO 1; DO 2; ELSEIF b THEN DO 3; DO 4; ELSE DO 5; DO 6; END IF',
+            'IfStatement(branches: [IfStatementBranch(condition: a, statements: [DO 1, DO 2]), IfStatementBranch(condition: b, statements: [DO 3, DO 4])], else: [DO 5, DO 6])',
+        ];
+        yield [
+            'CASE a WHEN 1 THEN DO 1; DO 2; WHEN 2 THEN DO 3; ELSE DO 4; DO 5; END CASE',
+            'CaseStatement(subject: a, branches: [CaseStatementBranch(when: 1, statements: [DO 1, DO 2]), CaseStatementBranch(when: 2, statements: [DO 3])], else: [DO 4, DO 5])',
+        ];
+        yield [
+            'CASE WHEN a THEN DO 1; END CASE',
+            'CaseStatement(subject: null, branches: [CaseStatementBranch(when: a, statements: [DO 1])], else: null)',
+        ];
+        yield [
+            'l: LOOP DO 1; DO 2; END LOOP l',
+            "LoopStatement(label: 'l', statements: [DO 1, DO 2])",
+        ];
+        yield [
+            'l: REPEAT DO 1; DO 2; UNTIL a END REPEAT',
+            "RepeatStatement(label: 'l', statements: [DO 1, DO 2], until: a)",
+        ];
+        yield [
+            'l: WHILE a DO DO 1; DO 2; END WHILE',
+            "WhileStatement(label: 'l', condition: a, statements: [DO 1, DO 2])",
+        ];
+        yield [
+            'l: BEGIN DECLARE a INT; DECLARE b INT; LEAVE l; ITERATE l; END',
+            "BlockStatement(label: 'l', declarations: [VariableDeclaration(names: ['a'], type: INT, collation: null, default: null), VariableDeclaration(names: ['b'], type: INT, collation: null, default: null)], statements: [LeaveStatement(label: 'l'), IterateStatement(label: 'l')])",
+        ];
+        yield [
+            'RETURN a + 1',
+            'ReturnStatement(value: a + 1)',
+        ];
+        yield [
+            'OPEN c',
+            "OpenCursorStatement(cursor: 'c')",
+        ];
+        yield [
+            'CLOSE c',
+            "CloseCursorStatement(cursor: 'c')",
+        ];
+        yield [
+            'FETCH c INTO a, b',
+            "FetchCursorStatement(cursor: 'c', variables: [a, b])",
+        ];
+        yield [
+            "BEGIN DECLARE a, b CHAR(5) CHARSET utf8mb4 COLLATE utf8mb4_bin DEFAULT 'x'; END",
+            "BlockStatement(label: null, declarations: [VariableDeclaration(names: ['a', 'b'], type: CHAR(5) CHARSET utf8mb4, collation: 'utf8mb4_bin', default: 'x')], statements: [])",
+        ];
+        yield [
+            "BEGIN DECLARE a CONDITION FOR 1062; DECLARE b CONDITION FOR SQLSTATE '45000'; END",
+            "BlockStatement(label: null, declarations: [ConditionDeclaration(name: 'a', condition: ErrorCodeCondition(code: 1062)), ConditionDeclaration(name: 'b', condition: SqlStateCondition(sqlState: '45000'))], statements: [])",
+        ];
+        yield [
+            'BEGIN DECLARE c CURSOR FOR SELECT 1; END',
+            "BlockStatement(label: null, declarations: [CursorDeclaration(name: 'c', query: SELECT 1)], statements: [])",
+        ];
+        yield [
+            "BEGIN DECLARE EXIT HANDLER FOR SQLWARNING, SQLEXCEPTION, NOT FOUND, a, 1062, SQLSTATE '23000' DO 1; END",
+            "BlockStatement(label: null, declarations: [HandlerDeclaration(action: Exit, conditions: [CategoryCondition(category: SqlWarning), CategoryCondition(category: SqlException), CategoryCondition(category: NotFound), NamedCondition(name: 'a'), ErrorCodeCondition(code: 1062), SqlStateCondition(sqlState: '23000')], statement: DO 1)], statements: [])",
+        ];
+        yield [
+            'BEGIN DECLARE CONTINUE HANDLER FOR SQLWARNING DO 1; END',
+            'BlockStatement(label: null, declarations: [HandlerDeclaration(action: Continue, conditions: [CategoryCondition(category: SqlWarning)], statement: DO 1)], statements: [])',
+        ];
+        yield [
+            "SIGNAL a SET CLASS_ORIGIN = 'x', SUBCLASS_ORIGIN = b, CONSTRAINT_CATALOG = @c, CONSTRAINT_SCHEMA = @@d, CONSTRAINT_NAME = NULL, CATALOG_NAME = 1",
+            "SignalStatement(condition: NamedCondition(name: 'a'), assignments: [SignalAssignment(item: ClassOrigin, value: 'x'), SignalAssignment(item: SubclassOrigin, value: b), SignalAssignment(item: ConstraintCatalog, value: @c), SignalAssignment(item: ConstraintSchema, value: @@d), SignalAssignment(item: ConstraintName, value: NULL), SignalAssignment(item: CatalogName, value: 1)])",
+        ];
+        yield [
+            'SIGNAL a SET SCHEMA_NAME = 1, TABLE_NAME = 2, COLUMN_NAME = 3, CURSOR_NAME = 4, MESSAGE_TEXT = 5, MYSQL_ERRNO = 6',
+            "SignalStatement(condition: NamedCondition(name: 'a'), assignments: [SignalAssignment(item: SchemaName, value: 1), SignalAssignment(item: TableName, value: 2), SignalAssignment(item: ColumnName, value: 3), SignalAssignment(item: CursorName, value: 4), SignalAssignment(item: MessageText, value: 5), SignalAssignment(item: MySqlErrno, value: 6)])",
+        ];
+        yield [
+            "SIGNAL SQLSTATE '45000'",
+            "SignalStatement(condition: SqlStateCondition(sqlState: '45000'), assignments: [])",
+        ];
+        yield [
+            "RESIGNAL a SET TABLE_NAME = 'x', COLUMN_NAME = 'y'",
+            "ResignalStatement(condition: NamedCondition(name: 'a'), assignments: [SignalAssignment(item: TableName, value: 'x'), SignalAssignment(item: ColumnName, value: 'y')])",
+        ];
+        yield [
+            "RESIGNAL SQLSTATE '45000'",
+            "ResignalStatement(condition: SqlStateCondition(sqlState: '45000'), assignments: [])",
+        ];
+        yield [
+            'RESIGNAL',
+            'ResignalStatement(condition: null, assignments: [])',
+        ];
+        yield [
+            'GET DIAGNOSTICS @a = NUMBER, b = ROW_COUNT',
+            'GetStatementInformationStatement(area: Current, assignments: [StatementInformationAssignment(target: @a, item: Number), StatementInformationAssignment(target: b, item: RowCount)])',
+        ];
+        yield [
+            'GET STACKED DIAGNOSTICS CONDITION 1 @a = RETURNED_SQLSTATE, b = MESSAGE_TEXT',
+            'GetConditionInformationStatement(area: Stacked, conditionNumber: 1, assignments: [ConditionInformationAssignment(target: @a, item: ReturnedSqlState), ConditionInformationAssignment(target: b, item: MessageText)])',
+        ];
+        yield [
+            'GET DIAGNOSTICS CONDITION a @a = CLASS_ORIGIN, @a = SUBCLASS_ORIGIN, @a = CONSTRAINT_CATALOG, @a = CONSTRAINT_SCHEMA, @a = CONSTRAINT_NAME, @a = CATALOG_NAME',
+            'GetConditionInformationStatement(area: Current, conditionNumber: a, assignments: [ConditionInformationAssignment(target: @a, item: ClassOrigin), ConditionInformationAssignment(target: @a, item: SubclassOrigin), ConditionInformationAssignment(target: @a, item: ConstraintCatalog), ConditionInformationAssignment(target: @a, item: ConstraintSchema), ConditionInformationAssignment(target: @a, item: ConstraintName), ConditionInformationAssignment(target: @a, item: CatalogName)])',
+        ];
+        yield [
+            'GET DIAGNOSTICS CONDITION @c @a = SCHEMA_NAME, @a = TABLE_NAME, @a = COLUMN_NAME, @a = CURSOR_NAME, @a = MYSQL_ERRNO',
+            'GetConditionInformationStatement(area: Current, conditionNumber: @c, assignments: [ConditionInformationAssignment(target: @a, item: SchemaName), ConditionInformationAssignment(target: @a, item: TableName), ConditionInformationAssignment(target: @a, item: ColumnName), ConditionInformationAssignment(target: @a, item: CursorName), ConditionInformationAssignment(target: @a, item: MySqlErrno)])',
+        ];
+    }
 
     #[DataProvider('provideDifferentBodies')]
     public function testDifferentMeaningGivesDifferentTree(
@@ -123,6 +262,7 @@ final class StoredProgramTest extends TestCase
         yield ['REPEAT until :BEGIN END; UNTIL 1 END REPEAT', 'REPEAT until: BEGIN END; UNTIL 1 END REPEAT'];
         yield ['REPEAT DO 1; until :LOOP LEAVE until; END LOOP; UNTIL 1 END REPEAT', 'REPEAT DO 1; until: LOOP LEAVE until; END LOOP; UNTIL 1 END REPEAT'];
         yield ['REPEAT until :WHILE (1) DO DO 1; END WHILE; UNTIL 1 END REPEAT', 'REPEAT until: WHILE (1) DO DO 1; END WHILE; UNTIL 1 END REPEAT'];
+        yield ['REPEAT until :WHILE NOT a DO DO 1; END WHILE; UNTIL 1 END REPEAT', 'REPEAT until: WHILE NOT a DO DO 1; END WHILE; UNTIL 1 END REPEAT'];
         yield ['REPEAT until :REPEAT DO 1; UNTIL 1 END REPEAT; UNTIL 1 END REPEAT', 'REPEAT until: REPEAT DO 1; UNTIL 1 END REPEAT; UNTIL 1 END REPEAT'];
         yield ['FETCH NEXT FROM c INTO v', 'FETCH c INTO v'];
         yield ['FETCH FROM c INTO v', 'FETCH c INTO v'];
@@ -344,6 +484,41 @@ final class StoredProgramTest extends TestCase
     private static function getTexts(array $nodes): array
     {
         return array_map(static fn (Node $node): string => $node->getSql(), $nodes);
+    }
+
+    /**
+     * Class and properties of the nodes of a stored program, source text of the other nodes
+     */
+    private static function print(mixed $value): string
+    {
+        if ($value instanceof UnitEnum) {
+            return $value->name;
+        }
+        if (is_array($value)) {
+            return '[' . implode(', ', array_map(self::print(...), $value)) . ']';
+        }
+        if (!$value instanceof Node) {
+            return is_string($value) ? "'{$value}'" : json_encode($value, JSON_THROW_ON_ERROR);
+        }
+
+        $class = new ReflectionClass($value);
+        $isPrinted = $class->getNamespaceName() === (new ReflectionClass(BlockStatement::class))->getNamespaceName()
+            || $value instanceof SignalStatement
+            || $value instanceof ResignalStatement
+            || $value instanceof SignalAssignment
+            || $value instanceof GetDiagnosticsStatement
+            || $value instanceof DiagnosticsAssignment;
+        if (!$isPrinted) {
+            return $value->getSql();
+        }
+
+        $properties = [];
+        foreach ($class->getConstructor()?->getParameters() ?? [] as $parameter) {
+            $name = $parameter->getName();
+            $properties[] = "{$name}: " . self::print($class->getProperty($name)->getValue($value));
+        }
+
+        return "{$class->getShortName()}(" . implode(', ', $properties) . ')';
     }
 
     /**

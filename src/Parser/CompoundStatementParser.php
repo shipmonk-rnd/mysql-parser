@@ -328,7 +328,8 @@ final class CompoundStatementParser
     }
 
     /**
-     * The end label is not in the tree: the server rejects a label that is not equal to the first one.
+     * The end label is not in the tree. The server rejects a label that is not equal to the first one,
+     * but it is not a syntax error, thus the parser accepts it.
      */
     private function tryEndLabel(?string $label): void
     {

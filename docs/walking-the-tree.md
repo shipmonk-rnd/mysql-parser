@@ -106,8 +106,8 @@ foreach ($procedure->find(IfStatement::class) as $if) {
 - `$else` is `null` without `ELSE`. An empty `ELSE` is a syntax error.
 - A `DECLARE` is a `Declaration`, not a `Statement`: `find(Statement::class)` does not return it, but it returns the statement of a handler.
 - The names of labels, cursors, conditions and declared variables are strings, as written but without quotes. The server ignores the case of a label.
-- A variable that a statement reads or writes is an `Identifier`, also after `FETCH ... INTO`.
-- The label after `END` is not in the tree. The server rejects it when it is not the label of the statement.
+- A local variable or a parameter is an `Identifier` in the statements, also after `FETCH ... INTO`. A user variable such as `@a` is a `UserVariable`, and a system variable such as `@@version` is a `SystemVariable`.
+- The label after `END` is not in the tree. The parser does not check it, but the server rejects a label that is not the label of the statement.
 
 ## Function calls
 
