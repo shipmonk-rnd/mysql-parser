@@ -1113,12 +1113,13 @@ final class TableDdlParser
                 if ($size === null) {
                     return $tokens->locate(new TableOption($name, $this->parseInteger(), TableOptionValueKind::Number, []), $start);
                 }
-                if (preg_match('~^\d+[KMG]$~Di', $size) !== 1) {
+                // the server also reads a size without digits as zero, and spaces and a sign before the digits in a quoted name
+                if (preg_match('~^(?:[ \t]*(?:\+?\d+|-0+))?[KMG]$~Di', $size) !== 1) {
                     $tokens->rewind($position);
                     throw $tokens->error('expected size, a number or a number with K, M or G');
                 }
 
-                return $tokens->locate(new TableOption($name, $size, TableOptionValueKind::Number, []), $start);
+                return $tokens->locate(new TableOption($name, $size, $kind, []), $start);
 
             default:
                 throw new LogicException("Unknown table option {$name}");
@@ -1131,6 +1132,7 @@ final class TableDdlParser
      * @return array{string, TableOptionValueKind}
      *
      * @throws SqlSyntaxException
+                $kind = preg_match('~^\d*[KMG]$~Di', $size) === 1 ? TableOptionValueKind::Number : TableOptionValueKind::Name;
      */
     private function parseNameOrString(string $what): array
     {

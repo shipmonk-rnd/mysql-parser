@@ -8,6 +8,7 @@ use ShipMonk\MySqlParser\Ast\Ddl\CreateTableStatement;
 use ShipMonk\MySqlParser\Ast\Ddl\TableOption;
 use ShipMonk\MySqlParser\Ast\Ddl\TableOptionValueKind;
 use ShipMonk\MySqlParser\Ast\TableName;
+use ShipMonk\MySqlParser\Printer\SqlPrinter;
 use ShipMonk\MySqlParser\SqlSyntaxException;
 use ShipMonk\MySqlParserTests\TestParser;
 use function array_map;
@@ -19,27 +20,35 @@ final class TableOptionTest extends TestCase
     public function testAutoextendSize(
         string $sql,
         string $value,
+        TableOptionValueKind $kind,
+        string $printed,
     ): void
     {
         $option = self::parseOption("AUTOEXTEND_SIZE = {$sql}");
 
-        self::assertSame([$value, TableOptionValueKind::Number], [$option->value, $option->valueKind]);
+        self::assertSame([$value, $kind], [$option->value, $option->valueKind]);
+        self::assertSame("AUTOEXTEND_SIZE = {$sql}", $option->getSql());
+        self::assertSame("CREATE TABLE t (\n    a INT\n) AUTOEXTEND_SIZE {$printed}", self::printOption("AUTOEXTEND_SIZE = {$sql}"));
     }
 
     /**
-     * @return iterable<array{string, string}>
+     * @return iterable<string, array{string, string, TableOptionValueKind, string}>
      */
     public static function provideAutoextendSizes(): iterable
     {
-        yield ['4194304', '4194304'];
-        yield ['0x400000', '0x400000'];
-        yield ['4M', '4M'];
-        yield ['1g', '1g'];
-        yield ['`4096K`', '4096K'];
+        foreach (['4194304', '0x400000', '4M', '1g', 'M', 'k'] as $size) {
+            yield $size => [$size, $size, TableOptionValueKind::Number, $size];
+            if ($size !== '4194304' && $size !== '0x400000') {
+                yield "`{$size}`" => ["`{$size}`", $size, TableOptionValueKind::Number, $size];
+            }
+        }
+        foreach ([' 4M', "\t4M", '+4M', ' +8M', '-0M', '+0k'] as $size) {
+            yield "`{$size}`" => ["`{$size}`", $size, TableOptionValueKind::Name, "`{$size}`"];
+        }
     }
 
     /**
-     * The server stops at these sizes with error 1531, which is not a syntax error, thus they are not in rejected.sql.
+     * The server stops at these sizes with error 1531 or 1532, which are not syntax errors, thus they are not in rejected.sql.
      */
     #[DataProvider('provideInvalidSizes')]
     public function testInvalidAutoextendSize(string $sql): void
@@ -61,6 +70,9 @@ final class TableOptionTest extends TestCase
         yield ['4MB'];
         yield ['`4`'];
         yield ['`4 M`'];
+        yield ['` M`'];
+        yield ['`+M`'];
+        yield ['`-4M`'];
     }
 
     public function testUnionHoldsItsTablesOnlyAsNodes(): void
@@ -72,6 +84,8 @@ final class TableOptionTest extends TestCase
         self::assertSame(['a, b'], array_map(static fn (TableName $table): string => $table->getFullName(), $oneTable->tables));
         self::assertSame('', $twoTables->value);
         self::assertSame(['a', 's.b'], array_map(static fn (TableName $table): string => $table->getFullName(), $twoTables->tables));
+        self::assertSame("CREATE TABLE t (\n    a INT\n) UNION (`a, b`)", self::printOption('UNION = (`a, b`)'));
+        self::assertSame("CREATE TABLE t (\n    a INT\n) UNION (a, s.b)", self::printOption('UNION = (a, s.b)'));
     }
 
     private static function parseOption(string $sql): TableOption
@@ -80,6 +94,11 @@ final class TableOptionTest extends TestCase
         self::assertInstanceOf(CreateTableStatement::class, $statement);
 
         return $statement->options[0];
+    }
+
+    private static function printOption(string $sql): string
+    {
+        return (new SqlPrinter())->print(TestParser::create()->parseSingleStatement("CREATE TABLE t (a INT) {$sql}"));
     }
 
 }
